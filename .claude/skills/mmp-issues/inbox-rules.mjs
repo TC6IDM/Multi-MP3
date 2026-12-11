@@ -10,6 +10,35 @@ export const withLog = (body, text) => body.includes(LOGGED)
   ? `${body.trimEnd()}\n${LOGGED} ${text}`
   : `${body.trimEnd()}\n\n---\n${LOGGED} ${text}`;
 
+/** "Math", "Math and Client", "Math, Client or Site". */
+const list = (names, word) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${word} ${names.at(-1)}`;
+
+/**
+ * The pinned Inbox issue's title and text: one shape in every repo (the owner, 2026-12-11: every
+ * Inbox reads like the main repo's). Only the parts, the example and the privacy lines come from the
+ * repo's config.mjs: PLATFORM, PUBLIC_BOARD and the optional INBOX = { example, keepOut }.
+ */
+export function inboxIssue({ PLATFORM = {}, PUBLIC_BOARD = false, INBOX = {} } = {}) {
+  const parts = Object.values(PLATFORM);
+  const example = INBOX.example || 'the button does nothing on my phone';
+  const split = parts.length > 1 ? `a parent issue with one sub-issue per part when it touches more than one (${list(parts, 'or')}), ` : '';
+  return {
+    title: '📥 Inbox: drop new ideas and problems here (from your phone)',
+    body: [
+      'A quick place to capture ideas, bugs and changes from the GitHub app on your phone, without having to organise them.',
+      '## How it works',
+      [
+        `1. **Comment here, one idea per comment.** Rough is fine ("${example}", a screenshot, a voice-to-text ramble, a TikTok or YouTube link).`,
+        `2. **Next session, Claude turns each comment into proper issues:** ${split}with labels, priority, size, milestone and who it waits on, and adds them to the board.`,
+        '3. **Claude writes what each comment became under the comment itself** (`✅ Logged: #N`). A comment without that line is still waiting.',
+      ].join('\n'),
+      'To start that, tell Claude: *"go through the inbox"*.',
+      ...(PUBLIC_BOARD ? [`**This repo is public**, so anyone can read these comments: ${INBOX.keepOut || 'no passwords, contact details or anything else private'}.`] : []),
+      'Keep this issue open and pinned.',
+    ].join('\n\n'),
+  };
+}
+
 /** Stand-in replies, and the comments still waiting to be logged. */
 export const sortInbox = list => ({
   standIns: list.filter(c => STAND_IN.test(c.body)),
