@@ -13,6 +13,11 @@ export const PREFIX = 'mmp';                                 // skill names: <pr
 export const PROJECT = '6';                                     // the Project board's number (bootstrap.mjs fills it)
 export const PROJECT_URL = `https://github.com/users/${OWNER}/projects/${PROJECT}`;
 export const PUBLIC_BOARD = true;                              // true: nothing private may go in an issue, comment or PR
+// What the pinned Inbox says here; the rest of its text is the same in every repo (claude-workflow).
+export const INBOX = {
+  example: 'the gym playlist comes out way quieter than the others',
+  keepOut: 'no passwords, tokens or private playlist links',
+};
 export const NEEDS_LIVE_TEXT = 'not yet checked in a real download run or on the iPhone';  // what `finish --needs-live` tells the PR
 // Commands the guard hook always denies in this repo (it already asks before commit/push and blocks force-push):
 //   [{ re: String.raw`\bnpm\s+run\s+build\b`, reason: 'A 10-minute build: the owner runs it.' }]

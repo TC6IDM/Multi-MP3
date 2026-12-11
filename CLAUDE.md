@@ -348,51 +348,17 @@ transcode) is a possible future option once tested on the phone.
 
 ## Known issues and next steps
 
-Logged 2026-10-10, after the `(0001) Song` / levelling / `_removed` work. Fix,
-verify, or strike through as they're dealt with.
+The to-do list is [GitHub issues](https://github.com/TC6IDM/Multi-MP3/issues), on the
+[Multi-MP3 board](https://github.com/users/TC6IDM/projects/6): the `mmp-issues` skill logs and
+works them, `mmp-sprint` works through them unattended. Don't keep a second list here. This file
+holds the why and the gotchas, and names an issue where one matters (the list that used to be here,
+logged 2026-10-10, became #4 to #18).
 
-**Not verified yet (needs a real run or the phone)**
-- The first real run with renaming and finishing. It was rehearsed only on
-  copies of three playlists (152 files, all correct). The whole 16 GB library
-  takes ~15–20 min to tag and level once.
-- That CopyTrans → Apple Music on the iPhone reads TSOT from ID3v2.3 and sorts
-  by it. ffprobe reads it as `title-sort`; iTunes writes it the same way.
-- The spotdl handshake under `-X utf8` was checked only with `--version`. Look
-  for correct accents in the record after the next Spotify run.
-
-- The YouTube fallback in a real run. Rehearsed on GYM BANGERS' 13 DRM tracks
-  (search only: 13/13 matched, lengths within 3 s) and one real download.
-  The first SoundCloud run after it backfills lengths: ~1 request per 50 tracks.
-
-**Bugs or risks to fix**
-- `SpotifyDownloader.find_folder` relies on `Path.is_dir()`, which is False for
-  folder names ending in a space or dot. Such a playlist could get a second
-  folder. Fall back to `os.listdir` of the parent.
-- Two playlists whose folder names are the same (two YouTube playlists both
-  titled "Music") share a folder, and their numbers collide. Tidy's sweep is
-  off for shared folders, but the files still mix. Give the second one a
-  suffixed folder.
-- After a Reset, `_copy_duplicate` / `_copy_spotify_duplicates` copy the track
-  from another playlist instead of downloading it again. So a reset doesn't
-  refresh a song that also lives elsewhere. Skip copying from playlists that
-  were reset too, or from all playlists when a reset is meant to refresh.
-- Spotify artist and single-track links have no position, so their files keep
-  spotdl's `Song - Artist.mp3` and get no sort title.
-- Leftovers of interrupted spotdl runs (`*.webm`, `*.webp` beside the MP3s,
-  e.g. in Speed Garage 2026) are never cleaned up. Cleanup could remove ones
-  older than a day.
-- CI has no ffmpeg, so `tests/test_loudness.py` is skipped there. Add
-  `sudo apt-get install -y ffmpeg` to the workflow.
-
-**Ideas the owner has heard and not ruled out**
-- Scheduled sync (e.g. daily) so additions and removals happen without
-  pressing Download.
-- AAC/.m4a output, once tested through CopyTrans on the phone (see Format).
-- Library housekeeping in the owner's `downloads/`: `- backup` folders,
-  `run-20260717-…`, `testing`, the trailing-space folder. That's the owner's
+- **Built but not seen for real yet (#4):** the first full run with renaming and levelling (#5),
+  playlist order in Apple Music on the iPhone (#6), accents in the Spotify record (#7) and the
+  YouTube fallback (#8). Don't describe these as proven.
+- **The owner's library** has backup and test folders in `downloads/` (#17). That's the owner's
   call; never delete without asking.
-- The Finisher's MP3 frame walk is pure Python and GIL-bound (~1 s per hour of
-  audio). Fine for now, but it's the place to optimise if levelling gets slow.
 
 ## Installed skills (`.claude/skills/`)
 
@@ -405,6 +371,10 @@ verify, or strike through as they're dealt with.
 | `python-testing-patterns` | pytest patterns for `tests/` |
 | `yt-dlp` | User-facing download helper; triggers on video URLs — not a dev reference |
 | `find-skills` | `npx skills find <query>` |
+| `mmp-issues` | Log, pick up, finish and close GitHub issues; the Inbox; this repo's `config.mjs` |
+| `mmp-sprint` | Work the board unattended within the usage budget |
+| `mmp-untangle` | A read-only pass over one area, which logs each fix as an issue |
+| `mmp-workflow-sync` | Release claude-workflow and sync every repo |
 
 ## Shared workflow library (claude-workflow)
 
