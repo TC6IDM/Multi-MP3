@@ -1,0 +1,740 @@
+// The sprint's verdicts and finish's refusals.
+// Run: node --test .claude/tests/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  judge, defaultLines, largeAllowed, averageCost, finishRefusal, isLarge,
+  DEFAULT_SMALL_AT, DEFAULT_NEW_AT, DEFAULT_STOP_AT, DEFAULT_WEEKLY_NEW_AT, DEFAULT_WEEKLY_STOP_AT, FABLE_LINES, LARGE_SESSION_AT, LARGE_WEEKLY_UNDER,
+} from '../skills/mmp-sprint/verdict.mjs';
+
+// keep-awake.mjs: the machine keeps working while a sprint is on, screens free to go dark.
+import { sprintLive, holdCommand, LIVE_MINUTES } from '../skills/mmp-sprint/keep-awake.mjs';
+
+test('keep-awake: held while the sprint is live, let go when it ends or goes quiet', () => {
+  const now = Date.parse('2026-12-04T03:00:00Z');
+  assert.equal(sprintLive({ exists: true, mtimeMs: now - 10 * 60e3, ended: false }, now), true);
+  assert.equal(sprintLive({ exists: true, mtimeMs: now - 10 * 60e3, ended: true }, now), false, 'ended');
+  assert.equal(sprintLive({ exists: false, mtimeMs: now, ended: false }, now), false, 'state gone');
+  assert.equal(sprintLive({ exists: true, mtimeMs: now - (LIVE_MINUTES + 1) * 60e3, ended: false }, now), false, 'a closed session lets go');
+  // A long issue with no sprint command: the hook's heartbeat keeps it held.
+  assert.equal(sprintLive({ exists: true, mtimeMs: now - 3 * 3600e3, beatMs: now - 2 * 60e3, ended: false }, now), true, 'the heartbeat holds');
+  assert.equal(sprintLive({ exists: true, mtimeMs: now - 3 * 3600e3, beatMs: now - (LIVE_MINUTES + 1) * 60e3, ended: false }, now), false, 'a stopped heartbeat lets go');
+  assert.equal(sprintLive({ exists: true, mtimeMs: now - 3 * 3600e3, beatMs: now, ended: true }, now), false, 'ended wins over a heartbeat');
+  assert.ok(LIVE_MINUTES * 60 > 3600, 'longer than the longest keep-going wake');
+});
+
+test('keep-awake: the system is held, never the display', () => {
+  const [win, winArgs] = holdCommand('win32');
+  assert.equal(win, 'powershell.exe');
+  const script = winArgs.at(-1);
+  assert.match(script, /SetThreadExecutionState\(\[uint32\]2147483649\)/, 'ES_CONTINUOUS | ES_SYSTEM_REQUIRED, as a positive number');
+  assert.equal(2147483649, 0x80000000 + 0x1);
+  assert.doesNotMatch(script, /2147483651/, 'no ES_DISPLAY_REQUIRED');
+  assert.deepEqual(holdCommand('darwin'), ['caffeinate', ['-i']]);
+  assert.equal(holdCommand('freebsd'), null);
+});
+
+const soon = new Date(Date.now() + 3600e3).toISOString();
+const u = (session, weekly) => ({ session, weekly, sessionResets: soon, weeklyResets: soon });
+const v = (session, weekly, lines) => judge(u(session, weekly), lines).verdict;
+
+test('default lines: GO / SMALL / WRAP / STOP on the 5-hour window', () => {
+  assert.deepEqual([DEFAULT_SMALL_AT, DEFAULT_NEW_AT, DEFAULT_STOP_AT], [80, 94, 96]);
+  assert.equal(v(10, 10), 'GO');
+  assert.equal(v(79, 0), 'GO');
+  assert.equal(v(80, 0), 'SMALL');
+  assert.equal(v(94, 0), 'WRAP');
+  assert.equal(v(95, 50), 'WRAP');
+  assert.equal(v(96, 0), 'STOP');
+});
+
+test('the weekly limit has its own lines (the owner, 2026-11-25): S and M until 98%, L under 92%', () => {
+  assert.deepEqual([DEFAULT_WEEKLY_NEW_AT, DEFAULT_WEEKLY_STOP_AT, LARGE_WEEKLY_UNDER], [98, 99, 92]);
+  assert.equal(v(10, 81), 'GO', 'past 80% of the week, medium issues still start');
+  assert.equal(v(10, 93), 'GO', 'and past 92%');
+  assert.equal(v(10, 97), 'GO');
+  assert.equal(v(10, 98), 'WRAP');
+  assert.equal(v(10, 99), 'STOP');
+  assert.equal(largeAllowed(u(5, 91), { keepGoing: true }).ok, true);
+  assert.equal(largeAllowed(u(5, 92), { keepGoing: true }).ok, false, 'size:L stops at 92% of the week');
+  assert.equal(judge(u(10, 97)).room, 2, 'room is to the nearer checkpoint line');
+  assert.equal(judge(u(90, 20)).room, 6);
+  assert.equal(judge(u(10, 98)).binding, 'weekly', 'the week set the verdict, so its reset is the one to wait for');
+  assert.equal(v(10, 95, { smallAt: 80, newAt: 94, stopAt: 96, weeklyNewAt: 90, weeklyStopAt: 95 }), 'STOP', 'named weekly lines win');
+  assert.equal(v(10, 95, { smallAt: 80, newAt: 94, stopAt: 96 }), 'GO', 'a sprint started before the weekly lines gets the defaults');
+  assert.match(judge(u(10, 10)).line, /weekly: size:L under 92%, no new issue from 98%, checkpoint at 99%/);
+});
+
+test('a missing figure counts as 0, an error is UNKNOWN', () => {
+  assert.equal(v(null, 50), 'GO');
+  const j = judge({ error: 'no Claude login found on this machine' });
+  assert.equal(j.verdict, 'UNKNOWN');
+  assert.equal(j.used, null);
+  assert.match(j.line, /^UNKNOWN: no Claude login/);
+});
+
+test('Fable gets the lower lines; other models and unknown keep the usual ones', () => {
+  assert.deepEqual(FABLE_LINES, { smallAt: 70, newAt: 82, stopAt: 88 });
+  const fable = defaultLines({ id: 'claude-fable-5-2', name: 'Fable 5.2' });
+  assert.deepEqual([fable.smallAt, fable.newAt, fable.stopAt], [70, 82, 88]);
+  assert.equal(v(71, 0, fable), 'SMALL');
+  assert.equal(v(83, 0, fable), 'WRAP');
+  assert.equal(v(88, 0, fable), 'STOP');
+  for (const m of [{ id: 'claude-opus-5-5', name: 'Opus 5.5' }, null]) {
+    const l = defaultLines(m);
+    assert.deepEqual([l.smallAt, l.newAt, l.stopAt], [80, 94, 96]);
+  }
+});
+
+test('named lines win, and small never sits above new', () => {
+  const lines = { smallAt: 99, newAt: 12, stopAt: 15 };
+  assert.equal(v(11, 0, lines), 'GO');
+  assert.equal(v(12, 0, lines), 'WRAP');
+  assert.equal(v(15, 0, lines), 'STOP');
+  assert.equal(judge(u(0, 0), lines).smallAt, 12);
+});
+
+test('the line names the binding limit and when to resume', () => {
+  const j = judge(u(20, 60));
+  assert.equal(j.binding, 'weekly');
+  assert.ok(j.resumeInSeconds > 3600 && j.resumeInSeconds < 3600 + 200, String(j.resumeInSeconds));
+  assert.match(j.line, /5-hour 20% .* weekly 60%/);
+  assert.match(judge({ ...u(20, 10), stale: 'endpoint 429' }).line, /stale: endpoint 429/);
+});
+
+test('size:L only in a keep-going sprint with a fresh window and weekly room', () => {
+  assert.equal(isLarge([{ name: 'size:L' }]), true);
+  assert.equal(isLarge(['size:M']), false);
+  assert.equal(largeAllowed(u(5, 10), { keepGoing: false }).ok, false);
+  assert.equal(largeAllowed(u(LARGE_SESSION_AT, 10), { keepGoing: true }).ok, true);
+  assert.equal(largeAllowed(u(LARGE_SESSION_AT + 1, 10), { keepGoing: true }).ok, false);
+  assert.equal(largeAllowed(u(LARGE_SESSION_AT + 1, 10), { keepGoing: true }, true).ok, true, '--asked skips the fresh-window rule');
+  assert.equal(largeAllowed(u(5, LARGE_WEEKLY_UNDER), { keepGoing: true }, true).ok, false, 'but never the weekly one');
+  assert.equal(largeAllowed({ error: 'x' }, { keepGoing: true }).ok, false);
+});
+
+test('average cost counts only measured issues', () => {
+  assert.equal(averageCost({ done: [] }), null);
+  assert.equal(averageCost({ done: [{ cost: 10 }, { cost: null }, { cost: 0 }, { cost: 15 }] }), 13);
+  assert.equal(averageCost(null), null);
+});
+
+test('finish refuses a dirty tree, a commit that does not name #N, and no note', () => {
+  assert.equal(finishRefusal({ n: 48, dirty: ' M a.mjs', subject: '', note: 'x' }).code, 2);
+  assert.equal(finishRefusal({ n: 48, dirty: '', subject: 'Tests for the guard (#4)', note: 'x' }).code, 2);
+  assert.equal(finishRefusal({ n: 4, dirty: '', subject: 'Tests for the guard (#48)', note: 'x' }).code, 2, '#4 is not #48');
+  assert.equal(finishRefusal({ n: 48, dirty: '', subject: 'Tests for the guard (#48)', note: '' }).code, 1);
+  assert.equal(finishRefusal({ n: 48, dirty: '', subject: 'Tests for the guard (#48)', note: 'x' }), null);
+});
+
+import { takenAway } from '../skills/mmp-sprint/verdict.mjs';
+
+test('an issue taken or closed while the sprint was paused is no longer its own', () => {
+  assert.equal(takenAway({ state: 'OPEN', assignees: ['me'], me: 'me' }), null);
+  assert.equal(takenAway({ state: 'OPEN', assignees: [], me: 'me' }), null, 'unassigned: still free to finish');
+  assert.equal(takenAway({ state: 'OPEN', assignees: ['me', 'other'], me: 'me' }), null);
+  assert.equal(takenAway({ state: 'OPEN', assignees: ['other'], me: 'me', also: ['other'] }), null, 'take-from');
+  assert.equal(takenAway({ state: 'OPEN', assignees: ['other'], me: 'me' }), 'assigned to other');
+  assert.equal(takenAway({ state: 'CLOSED', assignees: ['me'], me: 'me' }), 'closed', 'someone else built and merged it');
+});
+
+// ---------- usage per issue (#49) ----------
+import { issueUsage, usageNote, sizeAverages, expectedCost, misSized, MEASURED_AFTER, DEFAULT_ISSUE_COST } from '../skills/mmp-sprint/verdict.mjs';
+
+test('issue usage is the rise since begin; a reset or a missing reading is null', () => {
+  const start = { sessionAtStart: 48, weeklyAtStart: 53 };
+  assert.deepEqual(issueUsage(start, { session: 52, weekly: 54 }), { session: 4, weekly: 1 });
+  assert.deepEqual(issueUsage(start, { session: 3, weekly: 54 }), { session: null, weekly: 1 }, 'the 5-hour window reset meanwhile');
+  assert.deepEqual(issueUsage(start, { error: 'x' }), { session: null, weekly: null });
+  assert.deepEqual(issueUsage(null, { session: 1, weekly: 1 }), { session: null, weekly: null });
+});
+
+test('the usage note names what was measured', () => {
+  assert.equal(usageNote({ session: 4, weekly: 1 }), 'used about 4% of the 5-hour window, 1% of the week');
+  assert.equal(usageNote({ session: null, weekly: 0 }), 'used about 0% of the week');
+  assert.equal(usageNote({ session: null, weekly: null }), null);
+});
+
+test('per-size averages from the board ignore unmeasured and unsized rows', () => {
+  const rows = [{ size: 'S', usage: 4 }, { size: 'size:S', usage: 3 }, { size: 'M', usage: 9 }, { size: 'M', usage: null }, { size: null, usage: 5 }];
+  assert.deepEqual(sizeAverages(rows), { S: { n: 2, avg: 3.5 }, M: { n: 1, avg: 9 } });
+});
+
+test('expected cost: the measured average from MEASURED_AFTER issues, else a scaled guess', () => {
+  const few = { M: { n: MEASURED_AFTER - 1, avg: 30 } };
+  assert.deepEqual(expectedCost('size:M', few), { cost: DEFAULT_ISSUE_COST * 2, measured: false, n: MEASURED_AFTER - 1 });
+  assert.deepEqual(expectedCost('size:M', few, 3), { cost: 6, measured: false, n: MEASURED_AFTER - 1 }, "this sprint's average beats the default");
+  assert.deepEqual(expectedCost('size:M', { M: { n: MEASURED_AFTER, avg: 30 } }), { cost: 30, measured: true, n: MEASURED_AFTER });
+  assert.equal(expectedCost(undefined, {}).cost, DEFAULT_ISSUE_COST, 'unsized counts as an S');
+});
+
+test('mis-sized issues sit nearer another size average', () => {
+  const rows = [
+    ...[3, 4, 5].map((usage, i) => ({ n: i + 1, size: 'S', usage })),
+    ...[10, 12, 14].map((usage, i) => ({ n: i + 10, size: 'M', usage })),
+    { n: 20, size: 'S', usage: 13 },
+    { n: 21, size: 'L', usage: 4 },
+  ];
+  const odd = misSized(rows, sizeAverages(rows));
+  assert.deepEqual(odd.map(o => [o.n, o.looks]), [[20, 'M']], 'L has too few measured to judge');
+  assert.deepEqual(misSized(rows.slice(0, 3), sizeAverages(rows.slice(0, 3))), [], 'one size alone says nothing');
+});
+
+// ---------- the checkpoint's decisions and the reset times ----------
+import { resetLabel, readingLine, usageLines, decisionsComment, answersSince, DECISIONS_MARK } from '../skills/mmp-sprint/verdict.mjs';
+
+test('reset times: the time alone on the same day, the weekday on another', () => {
+  const now = new Date('2026-11-20T15:00:00Z');
+  assert.equal(resetLabel('2026-11-20T20:00:00Z', now, 'UTC'), '8:00 PM');
+  assert.equal(resetLabel('2026-11-22T09:00:00Z', now, 'UTC'), 'Sun 9:00 AM');
+  assert.equal(resetLabel(null, now, 'UTC'), null);
+  assert.equal(resetLabel('not a date', now, 'UTC'), null);
+});
+
+test('a reading says when each window resets, and leaves it out when unknown', () => {
+  const now = new Date('2026-11-20T15:00:00Z');
+  assert.equal(readingLine({ session: 77, sessionResets: '2026-11-20T20:00:00Z', weekly: 39, weeklyResets: '2026-11-22T09:00:00Z' }, now, 'UTC'),
+    '5-hour 77% (resets 8:00 PM), weekly 39% (resets Sun 9:00 AM)');
+  assert.equal(readingLine({ session: 5, weekly: null }, now, 'UTC'), '5-hour 5%, weekly ?%');
+});
+
+test('usage: the start, every checkpoint, then the latest reading unless it is the last checkpoint', () => {
+  const r = (at, session, step) => ({ at, session, weekly: 10, step });
+  const start = r('2026-11-20T06:00:00Z', 5, 'start');
+  const one = r('2026-11-20T09:00:00Z', 95, 'checkpoint');
+  const mid = r('2026-11-20T12:00:00Z', 30, 'finish');
+  const two = r('2026-11-20T14:00:00Z', 96, 'checkpoint');
+  const late = r('2026-11-20T15:00:00Z', 12, 'finish');
+  const labels = lines => lines.slice(1).map(l => l.match(/^- ([^(]+?) \(/)?.[1] ?? l);
+
+  assert.deepEqual(usageLines([]), []);
+  assert.deepEqual(labels(usageLines([start], 0, 'UTC')), ['At the start']);
+  assert.deepEqual(labels(usageLines([start, one, mid, two, late], 0, 'UTC')), ['At the start', 'Checkpoint 1', 'Checkpoint 2', 'Latest reading']);
+  assert.deepEqual(labels(usageLines([start, one, mid, two], 0, 'UTC')), ['At the start', 'Checkpoint 1', 'Checkpoint 2'], 'no repeat of the last checkpoint');
+  const lines = usageLines([start, one, late], 2, 'UTC');
+  assert.equal(lines[0], '## Usage');
+  assert.match(lines[2], /^- Checkpoint 1 \(.+\): 5-hour 95%, weekly 10%$/);
+  assert.equal(lines.at(-1), '- The 5-hour window reset 2× during the sprint');
+});
+
+test('the decisions comment: options lettered, the recommended one marked, the link, nothing when none are open', () => {
+  assert.equal(decisionsComment([]), null);
+  assert.equal(decisionsComment([{ text: 'old', posted: true, answered: true }]), null, 'answered: not asked again');
+  assert.equal(decisionsComment([{ text: 'old', posted: true, settled: { why: 'x' } }]), null, 'settled: not asked again');
+  const c = decisionsComment([
+    { issue: 12, text: 'Which header?', options: ['Compact', 'Large'], recommend: 'A', link: 'https://example.com/mock' },
+    { text: 'Merge conflict in x', recommend: 'keep main' },
+  ], 'attrib');
+  assert.ok(c.startsWith(DECISIONS_MARK));
+  assert.match(c, /1\. \*\*#12:\*\* Which header\?/);
+  assert.match(c, /A\. Compact \*\*\(recommended\)\*\*/);
+  assert.doesNotMatch(c, /B\. Large \*\*/);
+  assert.match(c, /Mock-ups: https:\/\/example\.com\/mock/);
+  assert.match(c, /2\. Merge conflict in x\n   - Recommended: keep main/);
+  assert.ok(c.endsWith('attrib'));
+});
+
+import { answeredTexts, answeredNumbers, postedQuestions, openQuestions, numberQuestions } from '../skills/mmp-sprint/verdict.mjs';
+
+test('every decisions post carries all open questions; an unanswered one is asked again under its own number (claude-workflow#7)', () => {
+  const qs = [
+    { at: '2026-11-22T20:00:00Z', issue: 793, text: 'Sheets: full height, floating, or our own?', options: ['Full', 'Floating', 'Own'] },
+    { at: '2026-11-22T20:05:00Z', issue: 162, text: 'Storage: pass sealed files on, or not?', options: ['Sealed', 'Plain'] },
+  ];
+  const first = decisionsComment(qs, '');
+  assert.match(first, /^1\. \*\*#793:\*\* Sheets/m);
+  assert.match(first, /^2\. \*\*#162:\*\* Storage/m);
+  for (const q of qs) { q.posted = true; q.firstPosted = '2026-11-22T21:00:00Z'; }
+  qs.push({ at: '2026-11-23T03:00:00Z', issue: 811, text: 'Keep the greeting?', options: ['Keep', 'Day'] });
+  // Only #811's question is answered: the owner replied "3 A" under the second post.
+  const thread = [
+    { association: 'COLLABORATOR', body: first },
+    { association: 'NONE', body: '1 A' }, // a stranger: does not count
+    { association: 'COLLABORATOR', body: decisionsComment(qs, '') },
+    { association: 'OWNER', body: '3. A' },
+  ];
+  const answered = answeredTexts(thread);
+  assert.deepEqual([...answered], ['Keep the greeting?']);
+  const third = decisionsComment(qs, '', answered);
+  assert.match(third, /including 2 asked before and not answered yet/);
+  assert.match(third, /^1\. \*\*#793:\*\* Sheets/m, 'the buried one is asked again, same number');
+  assert.match(third, /^2\. \*\*#162:\*\* Storage/m);
+  assert.match(third, /_Asked before \(first .+\), still open\._/);
+  assert.doesNotMatch(third, /greeting/, 'the answered one is gone');
+  assert.deepEqual(openQuestions(qs, answered).map(q => q.n), [1, 2]);
+});
+
+test('answers count against the post above them, in that post\'s own numbering', () => {
+  // An old-style post numbered per post: "1." there was #802, whatever its stable number.
+  const old = `${DECISIONS_MARK}\n## Decisions waiting\nx\n\n1. **#802:** Lock screen shows?\n   - A. Timer\n   - B. Set\n2. Merge conflict in x\n   - Recommended: keep main`;
+  assert.deepEqual([...postedQuestions(old)], [[1, 'Lock screen shows?'], [2, 'Merge conflict in x']]);
+  const listed = postedQuestions(old);
+  assert.deepEqual([...answeredNumbers('1.B', listed)], [1]);
+  assert.deepEqual([...answeredNumbers('1. A\n2. B', listed)], [1, 2]);
+  assert.deepEqual([...answeredNumbers('2 keep main', listed)], [2]);
+  assert.deepEqual([...answeredNumbers('see PR 784 A and #1 B', listed)], [], 'other numbers and #issue refs are not answers');
+  assert.deepEqual([...answeredNumbers('looks good to me', listed)], [], 'two questions: a reply without a number answers neither');
+  assert.deepEqual([...answeredNumbers('yes, do it', postedQuestions(`${DECISIONS_MARK}\n1. Only one?`))], [1], 'one question: any reply answers it');
+  assert.deepEqual(numberQuestions([{ n: 4 }, {}, {}]).map(q => q.n), [4, 5, 6], 'new questions number on from the highest');
+});
+
+test('answers are the comments after the last decisions post, minus the ones seen', () => {
+  const list = [
+    { at: '2026-11-20T10:00:00Z', body: 'before' },
+    { at: '2026-11-20T11:00:00Z', body: `${DECISIONS_MARK} first` },
+    { at: '2026-11-20T12:00:00Z', body: 'stale answer' },
+    { at: '2026-11-20T13:00:00Z', body: `${DECISIONS_MARK} second` },
+    { at: '2026-11-20T14:00:00Z', body: '1 A' },
+    { at: '2026-11-20T15:00:00Z', body: '2 keep main' },
+  ];
+  assert.deepEqual(answersSince(list).map(c => c.body), ['1 A', '2 keep main']);
+  assert.deepEqual(answersSince(list, '2026-11-20T14:00:00Z').map(c => c.body), ['2 keep main']);
+  assert.deepEqual(answersSince(list.slice(0, 1)), []);
+});
+
+import { nowLine, withDone, findStalls, stallSummary, toolLabel } from '../skills/mmp-sprint/verdict.mjs';
+
+test('the PR names the issue being built while the sprint runs, and drops the line at a checkpoint', () => {
+  const at = new Date(Date.now() - 42 * 60000).toISOString();
+  const s = { current: { n: 723, title: 'Android: TikTok in Follow us', at }, done: [] };
+  const line = nowLine(s, true);
+  assert.match(line, /^\*\*Now working on:\*\* #723 Android: TikTok in Follow us · since /);
+  assert.match(line, /\(42 min at the last update\)$/);
+  assert.match(nowLine({ current: null, done: [{ n: 1, at }] }, true), /^\*\*Now:\*\* between issues \(last one finished /);
+  assert.equal(nowLine({ current: null, done: [] }, true), '**Now:** between issues');
+  assert.match(nowLine(s, false), /^\*\*Status:\*\* ⏸ Checkpointed · no wake-up scheduled · 0 done$/, 'a checkpointed PR says so');
+  assert.match(nowLine({ done: [], status: { reason: 'limit', at }, readings: [{ session: 97, sessionResets: new Date(Date.now() + 3600e3).toISOString() }] }, false), /no wake-up scheduled · 5-hour limit resets [^·]*[AP]M · 0 done$/, 'no /loop: the reset is named, no check-up promised');
+  assert.match(nowLine({ current: { n: 5, at: new Date(Date.now() - 125 * 60000).toISOString() } }, true), /2 h 05 min/);
+});
+
+import { stopReason } from '../skills/mmp-sprint/verdict.mjs';
+
+test('the top of the PR always shows a status: working, waiting on an answer, or why it stopped', () => {
+  const at = new Date(Date.now() - 5 * 60000).toISOString();
+  assert.match(nowLine({ current: { n: 817, title: 'Prompt audit', at, waitingOn: { id: 'P2', at } } }, true),
+    /^\*\*Now:\*\* ⏳ waiting on a permission answer on this PR \(P2, asked .+\) for #817 Prompt audit\. Reply `allow` or `deny` under it\.$/);
+  const base = { done: [{ n: 1 }, { n: 2 }, { n: 9, repo: 'other' }], handedOff: [{ n: 3 }], questions: [{ text: 'a' }, { text: 'b', answered: true }, { text: 'c', settled: {} }] };
+  assert.match(nowLine({ ...base, status: { reason: 'limit', at } }, false),
+    /^\*\*Status:\*\* ⏸ Usage limit reached, checkpointed .+ · no wake-up scheduled · 2 done · 1 waiting on a person · 1 decision open/);
+  // Both times: the next wake-up (each 55-minute wake moves it), and the check-up at the limit's reset.
+  const soon = new Date(Date.now() + 55 * 60000).toISOString(), reset = new Date(Date.now() + 200 * 60000).toISOString(), later = new Date(Date.now() + 4 * 86400e3).toISOString();
+  const limited = { ...base, status: { reason: 'limit', at }, nextWake: soon };
+  assert.match(nowLine({ ...limited, readings: [{ session: 97, sessionResets: reset, weekly: 40, weeklyResets: later }] }, false),
+    /checkpointed .+ · next wake-up .*\d{1,2}:\d\d [AP]M · 5-hour limit resets .*\d{1,2}:\d\d [AP]M: the check-up then resumes work · 2 done/);
+  assert.match(nowLine({ ...limited, readings: [{ session: 20, sessionResets: reset, weekly: 99, weeklyResets: later }] }, false),
+    / · next wake-up .+ · weekly limit resets [A-Z][a-z]{2} \d{1,2}:\d\d [AP]M: the check-up then resumes work · /, 'the weekly limit, on another day');
+  assert.doesNotMatch(nowLine({ ...base, status: { reason: 'nothing-left', at }, readings: [{ session: 97, sessionResets: soon }] }, false), /resets/, 'not stopped by a limit: no reset named');
+  assert.match(nowLine({ ...base, status: { reason: 'nothing-left', at } }, false), /✅ Work done: nothing left this sprint can take/);
+  assert.match(nowLine({ ...base, status: { reason: 'wind-down', at } }, false), /⏹ Wound down on request/);
+  assert.match(nowLine({ ...base, ended: true, nextWake: at, status: { reason: 'ended', at } }, false), /^\*\*Status:\*\* ⏹ Sprint ended [^·]+ · 2 done/, 'ended: no wake-up named');
+  assert.equal(stopReason({ verdict: 'STOP' }), 'limit');
+  assert.equal(stopReason({ verdict: 'WRAP', windDown: true }), 'limit', 'the limit is the reason when both');
+  assert.equal(stopReason({ verdict: 'GO', windDown: { at } }), 'wind-down');
+  assert.equal(stopReason({ verdict: 'GO', nothingLeftAt: at }), 'nothing-left');
+  assert.equal(stopReason({ verdict: 'GO' }), 'checkpoint');
+  assert.equal(stopReason({ given: 'nothing-left', verdict: 'STOP' }), 'nothing-left', 'the person\'s --reason wins');
+  assert.equal(stopReason({ given: 'made-up', verdict: 'GO' }), 'checkpoint');
+});
+
+test('a finish run again replaces its own line and keeps what the first run knew', () => {
+  const first = withDone([{ n: 1, cost: 2 }], { n: 716, title: 'Android: Follow us', cost: 3, weeklyCost: 1 });
+  const marked = first.map(d => (d.n === 716 ? { ...d, reviewed: true } : d));
+  const again = withDone(marked, { n: 716, title: 'Android: Follow us', cost: null, weeklyCost: null, device: true });
+  assert.equal(again.length, 2, 'no second #716 line');
+  assert.deepEqual(again[1], { n: 716, title: 'Android: Follow us', cost: 3, weeklyCost: 1, reviewed: true, device: true });
+  assert.equal(withDone(again, { n: 716, repo: 'other' }).length, 3, 'the same number in a linked repo is another issue');
+});
+
+// Transcript lines as Claude Code writes them (only the fields the finder reads).
+const t0 = Date.parse('2026-11-22T06:00:00Z');
+const at = min => new Date(t0 + min * 60000).toISOString();
+const toolUse = (min, name, input) => ({ type: 'assistant', timestamp: at(min), message: { content: [{ type: 'tool_use', name, input }] } });
+const result = min => ({ type: 'user', timestamp: at(min), message: { content: [{ type: 'tool_result', content: 'x' }] } });
+const reply = min => ({ type: 'assistant', timestamp: at(min), message: { content: [{ type: 'text', text: 'done' }] } });
+const prompt = (min, text) => ({ type: 'user', timestamp: at(min), message: { content: text } });
+
+test('stalls: a hung tool, an ended turn and a slow reply are told apart', () => {
+  const entries = [
+    prompt(0, 'go'),
+    toolUse(1, 'Bash', { command: 'node .claude/skills/x-sprint/sprint.mjs finish 723 --note "Android: a TikTok row"' }),
+    result(25),                                         // the finish hung for 24 min
+    toolUse(26, 'Bash', { command: './gradlew :app:testDebugUnitTest', run_in_background: true }),
+    result(26),
+    toolUse(27, 'ScheduleWakeup', { delaySeconds: 3300 }),
+    result(27),
+    reply(27),                                          // the turn ends here
+    prompt(82, '<command-name>/x-sprint</command-name> keep going'),
+    reply(90),                                          // 8 min for a reply
+    { type: 'assistant', timestamp: at(60), isSidechain: true, message: { content: [{ type: 'text', text: 'a subagent' }] } },
+  ];
+  const stalls = findStalls(entries, { minMinutes: 5 });
+  assert.deepEqual(stalls.map(g => [g.minutes, g.cause]), [[24, 'tool'], [55, 'idle'], [8, 'model']]);
+  assert.match(stalls[0].what, /^Bash: node \.claude\/skills\/x-sprint\/sprint\.mjs finish 723/);
+  assert.match(stalls[1].what, /the turn ended with ScheduleWakeup 3300 s, leaving Bash: \.\/gradlew :app:testDebugUnitTest \(in the background\); woken by the loop prompt/);
+  const summary = stallSummary(stalls, 90).join('\n');
+  assert.match(summary, /^session span: 1 h 30 min\nidle, the turn had ended: 55 min\nwaiting on a tool: 24 min\nwaiting on Claude's reply: 8 min\nlongest:/);
+});
+
+test('stalls: labels say what ran, never what a file or message held', () => {
+  assert.equal(toolLabel({ name: 'Write', input: { file_path: 'C:/repo/app/secret-plan.md', content: 'private' } }), 'Write: secret-plan.md');
+  assert.equal(toolLabel({ name: 'ScheduleWakeup', input: { stop: true } }), 'ScheduleWakeup stop');
+  assert.ok(toolLabel({ name: 'Bash', input: { command: 'x'.repeat(500) } }).length < 80);
+  assert.deepEqual(findStalls([prompt(0, 'a'), reply(1)], { minMinutes: 5 }), []);
+});
+
+import { takeable, nothingLeft, HANDED_OFF } from '../skills/mmp-sprint/verdict.mjs';
+
+const issue = (labels, assignees = []) => ({ labels, assignees });
+const greedy = { me: 'bora', keepGoing: true, greedy: true };
+const tierOf = (i, status, o = greedy) => takeable(i, status ?? null, o).tier;
+
+test('keep going takes, in order: yours, unassigned, another developer\'s, Claude\'s part of shared ones, the owner\'s', () => {
+  assert.equal(tierOf(issue(['who:claude'], ['bora'])), 0);
+  assert.equal(tierOf(issue(['who:claude'])), 1);
+  assert.equal(tierOf(issue(['who:claude'], ['tc'])), 2);
+  assert.equal(tierOf(issue(['who:together'], ['tc'])), 3);
+  assert.equal(tierOf(issue(['who:claude', 'type:decision'])), 3, 'a decision: Claude builds the options, then hands off');
+  assert.equal(tierOf(issue([])), 3, 'no who label: treated as shared');
+  assert.equal(tierOf(issue(['who:you'], ['tc'])), 4);
+  assert.equal(tierOf(issue(['who:lawyer'])), 4);
+});
+
+test('never someone else\'s In Progress, anything waiting on a person, in review, a parent or the Inbox', () => {
+  const left = (i, status) => takeable(i, status, greedy);
+  assert.deepEqual(left(issue(['who:claude'], ['tc']), 'In Progress'), { tier: null, why: 'in progress under tc' });
+  assert.equal(left(issue(['who:claude']), 'In Progress').why, 'in progress', 'unassigned but someone moved it: leave it');
+  assert.equal(left(issue(['who:claude'], ['bora']), 'In Progress').tier, 0, 'your own In Progress is yours to carry on');
+  assert.equal(left(issue(['who:together', 'status:needs-decision']), null).why, 'waiting on a person (status:needs-decision)');
+  assert.equal(left(issue(['who:you', HANDED_OFF]), null).why, `waiting on a person (${HANDED_OFF})`, 'a handed-off issue is not done twice');
+  assert.equal(left(issue(['who:claude']), 'In Review').why, 'in review');
+  assert.equal(left(issue(['type:epic', 'who:claude']), null).tier, null);
+  assert.equal(left(issue(['inbox']), null).tier, null);
+});
+
+test('without keep going (or with --no-greedy) a sprint stays with yours and unassigned who:claude issues', () => {
+  for (const o of [{ me: 'bora' }, { me: 'bora', keepGoing: true, greedy: false }]) {
+    assert.equal(tierOf(issue(['who:claude']), null, o), 1);
+    assert.equal(takeable(issue(['who:claude'], ['tc']), null, o).why, 'assigned to tc');
+    assert.equal(takeable(issue(['who:together']), null, o).why, 'who:together');
+    assert.equal(tierOf(issue(['who:claude', 'type:decision']), null, o), 3, 'a who:claude decision: Claude prepares the options in any sprint, then hands off');
+    assert.equal(takeable(issue(['who:claude', 'type:decision'], ['tc']), null, o).why, 'a decision', "someone else's decision waits for keep going");
+  }
+  assert.equal(takeable(issue(['who:claude']), null, { me: 'bora', mine: true }).why, 'unassigned (--mine)');
+  assert.equal(tierOf(issue(['who:claude'], ['tc']), null, { me: 'bora', also: ['tc'] }), 0, 'take-from still makes theirs yours');
+});
+
+import { WATCHED, watchedLines } from '../skills/mmp-sprint/verdict.mjs';
+
+test('an issue skipped for want of a permission answer is still offered to later sprints, and the PR says it was on purpose (claude-workflow#8)', () => {
+  // The permission hook asks on the PR now, so the label no longer keeps sprints off an issue.
+  assert.equal(tierOf(issue(['who:claude', WATCHED]), null, { me: 'bora' }), 1);
+  assert.equal(tierOf(issue(['who:claude', WATCHED])), 1, 'keep going too');
+  assert.equal(takeable(issue(['type:epic', WATCHED]), null, { me: 'bora' }).tier, null, 'a parent stays a parent');
+  assert.deepEqual(watchedLines([]), [], 'no section without one');
+  const lines = watchedLines([{ n: 817, title: 'Prompt audit', why: 'edits the agents and skills' }]);
+  assert.equal(lines[1], '## Left for a watched session (on purpose)');
+  assert.match(lines[2], /skipped them deliberately/);
+  assert.match(lines[2], /allow P<n>/);
+  assert.match(lines[2], /needs:watched-session/);
+  assert.equal(lines[3], '- #817 Prompt audit: edits the agents and skills');
+  assert.equal(watchedLines([{ n: 5 }])[3], '- #5');
+});
+
+test('the done line counts why every open issue was left', () => {
+  assert.equal(nothingLeft(['in review', 'in review', 'waiting on a person (status:needs-decision)', 'in progress under tc', 'in progress under bora', 'assigned to tc']),
+    'NOTHING LEFT on the board that this sprint can work on: 2 in review · 2 in progress · 1 waiting on a person (status:needs-decision) · 1 assigned to someone else.');
+  assert.equal(nothingLeft([]), 'NOTHING LEFT on the board that this sprint can work on.');
+});
+
+import { wakeAt, pauseLine } from '../skills/mmp-sprint/verdict.mjs';
+import { readFileSync as readSource } from 'node:fs';
+
+test('a paused sprint PR names its next wake; an ended one says no wake follows (claude-workflow#4)', () => {
+  const now = Date.parse('2026-11-22T20:00:00Z');
+  assert.equal(wakeAt({ wakeIn: '3300' }, now), '2026-11-22T20:55:00.000Z');
+  assert.equal(wakeAt({ nextWake: '2026-11-23T04:50:00Z' }, now), '2026-11-23T04:50:00.000Z');
+  assert.equal(wakeAt({}, now), null, 'none given, none said');
+  assert.equal(wakeAt({ wakeIn: 'soon' }, now), null, 'an unreadable delay names no wake');
+  assert.equal(wakeAt({ wakeIn: '-5' }, now), null);
+  assert.equal(wakeAt({ nextWake: 'tomorrow-ish' }, now), null);
+  const paused = pauseLine({ nextWake: '2026-11-22T20:55:00.000Z' });
+  assert.match(paused, /^_The sprint is paused: next wake about .+\. Then it reads the answers under its questions and the Inbox, and carries on\._$/);
+  assert.match(pauseLine({ ended: true, nextWake: '2026-11-22T20:55:00.000Z' }), /^_The sprint has ended: no wake follows\./, 'ended wins over a stale wake');
+  assert.match(pauseLine({}), /^_The sprint has checkpointed:/);
+});
+
+test('work.mjs accepts every action it handles after the issue lookup, handoff included (claude-workflow#5)', () => {
+  const source = readSource(new URL('../skills/mmp-issues/work.mjs', import.meta.url), 'utf8');
+  const accepted = JSON.parse(source.match(/export const ISSUE_ACTIONS = (\[[^\]]*\])/)[1].replace(/'/g, '"'));
+  const lookup = source.indexOf('const issue = ghJson(');
+  const handled = [...source.slice(lookup).matchAll(/action === '([a-z-]+)'/g)].map(m => m[1]);
+  assert.ok(handled.includes('handoff'));
+  for (const name of handled) assert.ok(accepted.includes(name), `work.mjs ${name} is handled but refused by the usage check`);
+});
+
+// claude-workflow#14: the PR is the sprint; a restart carries on from the record in its body.
+import { sprintRecord, readRecord, resumableSprint, resumeState, keptReadings } from '../skills/mmp-sprint/verdict.mjs';
+
+const earlier = {
+  startedAt: '2026-12-01T20:00:00Z', branch: 'sprint/2026-12-01-2000', keepGoing: true, queue: [5], title: 'Ten fixes',
+  done: [{ n: 3, title: 'A fix — with "quotes" and -->', cost: 4, weeklyCost: 1, device: true, pr: 40 }, { n: 4, title: 'Another', cost: 2, pr: 40 }],
+  skipped: [{ n: 9, why: 'needs a decision' }], questions: [{ n: 1, text: 'Which?' }], intro: { pr: 40, text: 'What they add up to' }, pr: 40,
+  readings: [{ at: '2026-12-01T20:00:00Z', session: 5, step: 'start' }, { at: '2026-12-01T21:00:00Z', session: 30, step: 'finish' }, { at: '2026-12-01T22:00:00Z', session: 95, step: 'checkpoint' }, { at: '2026-12-01T22:05:00Z', session: 96, step: 'budget' }],
+};
+const bodyWith = s => `## Done\n- …\n\n${sprintRecord(s)}`;
+const fresh = () => ({ startedAt: '2026-12-02T08:00:00Z', branch: 'sprint/2026-12-01-2000', keepGoing: false, queue: [7, 8], done: [], skipped: [], current: null, readings: [{ at: '2026-12-02T08:00:00Z', session: 2, step: 'start' }] });
+
+test('record: written into the body and read back whole, whatever the titles hold', () => {
+  const r = readRecord(bodyWith(earlier));
+  assert.deepEqual(r.done, earlier.done);
+  assert.deepEqual(r.skipped, earlier.skipped);
+  assert.equal(r.startedAt, earlier.startedAt);
+  assert.equal(r.pr, 40);
+  assert.equal(r.queue, undefined, "the flags are the new start's");
+  assert.deepEqual(r.readings.map(x => x.step), ['start', 'checkpoint', 'budget'], 'the first, each checkpoint and the last');
+  assert.equal(readRecord('no record here'), null);
+  assert.equal(readRecord('<!-- sprint-record !!! -->'), null);
+  assert.equal(readRecord('<!-- sprint-record bm90IGpzb24= -->'), null, 'not JSON');
+  assert.deepEqual(keptReadings([]), []);
+});
+
+test('record: resume after a checkpoint carries on the same sprint with the new flags', () => {
+  const s = resumeState(readRecord(bodyWith(earlier)), fresh(), 40);
+  assert.equal(s.startedAt, earlier.startedAt, 'its first start');
+  assert.deepEqual(s.done.map(d => d.n), [3, 4], 'one Done list for the whole sprint');
+  assert.equal(s.done[0].cost, 4);
+  assert.deepEqual(s.skipped, earlier.skipped);
+  assert.deepEqual(s.questions, earlier.questions);
+  assert.deepEqual(s.queue, [7, 8], 'the new start\'s issues');
+  assert.equal(s.keepGoing, false, 'the new start\'s flags');
+  assert.equal(s.pr, 40);
+  assert.equal(s.readings[0].at, earlier.readings[0].at, 'usage at its first start');
+  assert.equal(s.readings.at(-1).at, '2026-12-02T08:00:00Z', 'then the restart\'s reading');
+  assert.equal(s.ended, undefined);
+  assert.equal(s.resumedAt, '2026-12-02T08:00:00Z');
+});
+
+test('record: with no state file the open PR alone is enough; an ended or recordless sprint PR still open is carried on (claude-workflow#15)', () => {
+  const prs = [
+    { number: 39, headRefName: 'sprint/old', body: bodyWith({ ...earlier, ended: true }), updatedAt: '2026-12-01T23:00:00Z' },
+    { number: 38, headRefName: 'sprint/before-records', body: '## Done\n- Fixes #1', updatedAt: '2026-12-01T23:30:00Z' },
+    { number: 37, headRefName: 'chore/claude-workflow-0.14.0', body: bodyWith(earlier), updatedAt: '2026-12-02T00:00:00Z' },
+    { number: 40, headRefName: 'sprint/2026-12-01-2000', body: bodyWith(earlier), updatedAt: '2026-12-01T22:05:00Z' },
+  ];
+  const pick = resumableSprint(prs);
+  assert.equal(pick.number, 40);
+  assert.equal(pick.record.done.length, 2);
+  const ended = resumableSprint(prs.filter(p => p.number !== 40 && p.number !== 38));
+  assert.equal(ended.number, 39, 'an ended sprint whose PR is open is carried on, never a second PR beside it');
+  assert.equal(resumeState(ended.record, fresh(), 39).ended, undefined, 'and it runs again');
+  assert.equal(resumableSprint(prs.filter(p => p.number === 38)).number, 38, 'a PR from before records too');
+  assert.equal(resumableSprint(prs.filter(p => p.number === 37)), null, 'never a branch that is not a sprint');
+  assert.equal(resumableSprint([]), null);
+  const newer = { number: 41, headRefName: 'sprint/2026-12-02-0100', body: bodyWith({ ...earlier, pr: 41 }), updatedAt: '2026-12-02T01:00:00Z' };
+  assert.equal(resumableSprint([...prs, newer]).number, 41, 'the latest of two');
+});
+
+test('record: an entry finished before the PR existed takes the PR number on resume', () => {
+  const s = resumeState({ done: [{ n: 5, title: 'x' }, { n: 6, repo: 'other' }], startedAt: 'then' }, fresh(), 44);
+  assert.equal(s.done[0].pr, 44);
+  assert.equal(s.done[1].pr, undefined, "a linked repo's issue stays on that repo's PR");
+});
+
+// The board's Ready and Awaiting decision columns (PTrainr #1372).
+import { isReady, awaitsDecision, readyMoves, isDecided, answeredLabels, parentReviewMoves, columnFor, READY, AWAITING } from '../skills/mmp-issues/ready-rules.mjs';
+
+test('Ready holds exactly what a keep-going sprint would take', () => {
+  const labelSets = [
+    ['who:claude'], ['who:claude', 'type:task'], ['who:claude', 'type:decision'], ['who:claude', 'type:epic'],
+    ['who:claude', 'inbox'], ['who:claude', 'status:blocked'], ['who:claude', 'status:claude-part-done'],
+    ['who:you'], ['who:together', 'type:decision'], ['who:lawyer'], ['who:you', 'status:needs-decision'], ['type:task'], [],
+  ];
+  for (const labels of labelSets) for (const status of [null, 'Todo']) {
+    const t = takeable({ labels, assignees: [] }, status, { me: 'me', keepGoing: true, greedy: true });
+    assert.equal(isReady({ labels }, status), t.tier !== null, `${labels.join(' ') || 'no labels'} on ${status}`);
+  }
+  assert.equal(isReady({ labels: ['who:claude'], openBlockers: 1 }, 'Todo'), false);
+  // Parents and blocked issues: the picker agrees with Ready whatever the labels (claude-workflow#19).
+  for (const labels of labelSets) for (const extra of [{ openSubIssues: 1 }, { openBlockers: 2 }]) {
+    const t = takeable({ labels, assignees: [], ...extra }, 'Todo', { me: 'me', keepGoing: true, greedy: true });
+    assert.equal(t.tier, null, `${labels.join(' ') || 'no labels'} with ${JSON.stringify(extra)}`);
+    assert.equal(isReady({ labels, ...extra }, 'Todo'), false);
+  }
+  // An answered owner's decision whose build is a sub-issue waiting elsewhere is not offered.
+  const answered = takeable({ labels: ['who:you', 'type:decision'], assignees: [], openSubIssues: 1 }, 'Todo', { me: 'me', keepGoing: true, greedy: true });
+  assert.equal(answered.why, 'a parent (its open sub-issues are the work)');
+});
+
+test('a handed-off decision belongs in Awaiting decision, anything else handed off in Todo (claude-workflow#19)', () => {
+  assert.equal(columnFor({ labels: ['who:claude', 'type:decision', HANDED_OFF], status: null }), AWAITING);
+  assert.equal(columnFor({ labels: ['who:you', HANDED_OFF], status: null }), 'Todo');
+  assert.equal(columnFor({ labels: ['who:together', 'type:decision', HANDED_OFF], status: null, decided: true }), 'Todo');
+});
+
+test('Awaiting decision holds what waits on a decision, and nothing a sprint can do', () => {
+  assert.equal(awaitsDecision({ labels: ['who:you', 'status:needs-decision'] }, 'Todo'), true);
+  assert.equal(awaitsDecision({ labels: ['who:claude', 'type:decision', 'status:claude-part-done'] }, 'Todo'), true);
+  assert.equal(awaitsDecision({ labels: ['who:you', 'status:claude-part-done'] }, 'Todo'), false, 'a real-world step, not a decision');
+  assert.equal(awaitsDecision({ labels: ['who:you', 'status:needs-decision', 'status:blocked'] }, 'Todo'), false);
+  assert.equal(awaitsDecision({ labels: ['status:needs-decision'], openSubIssues: 1 }, 'Todo'), false);
+  assert.equal(awaitsDecision({ labels: ['status:needs-decision'] }, 'In Review'), false);
+});
+
+test('Ready and Awaiting decision leave out parents, closed issues and the columns past Todo', () => {
+  assert.equal(isReady({ labels: ['who:claude'], openSubIssues: 2 }, 'Todo'), false);
+  assert.equal(isReady({ labels: ['who:claude'], state: 'CLOSED' }, 'Todo'), false);
+  assert.equal(isReady({ labels: ['who:claude'] }, READY), true);
+  for (const s of ['In Progress', 'In Review', 'Done']) assert.equal(isReady({ labels: ['who:claude'] }, s), false);
+});
+
+test('readyMoves fills both columns, empties them of what stopped qualifying, and never touches work in hand', () => {
+  const items = [
+    { id: 'a', n: 1, status: 'Todo', labels: ['who:claude'] },
+    { id: 'b', n: 2, status: null, labels: ['who:you'] },
+    { id: 'c', n: 3, status: READY, labels: ['who:claude', 'status:blocked'] },
+    { id: 'd', n: 4, status: READY, labels: ['who:claude'] },
+    { id: 'e', n: 5, status: 'In Progress', labels: ['who:claude'] },
+    { id: 'f', n: 6, status: 'In Review', labels: ['who:claude'] },
+    { id: 'g', n: 7, status: 'Todo', labels: ['who:you', 'status:needs-decision'] },
+    { id: 'h', n: 8, status: READY, labels: ['who:you', 'status:claude-part-done'] },
+    { id: 'i', n: 9, status: AWAITING, labels: ['who:you'] },
+  ];
+  assert.deepEqual(readyMoves(items).map(m => [m.n, m.to]), [[1, READY], [2, READY], [3, 'Todo'], [7, AWAITING], [8, 'Todo'], [9, READY]]);
+  // A board with only Ready: decisions stay on Todo.
+  assert.deepEqual(readyMoves(items, [READY]).map(m => [m.n, m.to]), [[1, READY], [2, READY], [3, 'Todo'], [8, 'Todo'], [9, READY]]);
+});
+
+test('an answered decision goes to Ready, not Awaiting decision (claude-workflow#18)', () => {
+  const prepared = ['who:you', 'type:decision', 'status:claude-part-done'];
+  assert.equal(awaitsDecision({ labels: prepared, decided: true }, AWAITING), false);
+  assert.equal(isDecided([{ body: '**Decided on PR #985 (owner): A.** Built in #990.', authorAssociation: 'OWNER' }]), true);
+  assert.equal(isDecided([{ body: 'Decided (maintainer, 2026-12-04): A.', authorAssociation: 'COLLABORATOR' }]), true);
+  assert.equal(isDecided([{ body: 'Decided: A, please', authorAssociation: 'NONE' }]), false, 'only someone with write access answers');
+  assert.equal(isDecided([{ body: "Claude's part is done; the rest waits until it is decided.", authorAssociation: 'OWNER' }]), false, 'the line must start with Decided');
+  const items = [
+    { id: 'a', n: 1, state: 'OPEN', status: AWAITING, labels: prepared, decided: true },
+    { id: 'b', n: 2, state: 'OPEN', status: AWAITING, labels: prepared },
+    { id: 'c', n: 3, state: 'OPEN', status: 'Todo', labels: prepared, decided: true, openSubIssues: 1 },
+    { id: 'd', n: 4, state: 'OPEN', status: AWAITING, labels: ['who:you', 'status:needs-decision'], decided: true },
+    { id: 'e', n: 5, state: 'OPEN', status: 'Todo', labels: ['who:you', 'status:claude-part-done'], decided: true },
+    { id: 'f', n: 6, state: 'OPEN', status: 'In Progress', labels: prepared, decided: true },
+  ];
+  assert.deepEqual(items.map(i => answeredLabels(i)), [['status:claude-part-done'], [], [], ['status:needs-decision'], [], []],
+    'a real-world step keeps its label; a decision with its build under it, or work in hand, is left alone');
+  const after = items.map(i => ({ ...i, labels: i.labels.filter(l => !answeredLabels(i).includes(l)) }));
+  assert.deepEqual(readyMoves(after).map(m => [m.n, m.to]), [[1, READY], [4, READY]]);
+  for (const i of [after[0], after[3]]) {
+    const t = takeable({ labels: i.labels, assignees: [] }, 'Todo', { me: 'me', keepGoing: true, greedy: true });
+    assert.notEqual(t.tier, null, `#${i.n}: Ready means a sprint takes it`);
+  }
+});
+
+test('a parent whose sub-issues are all In Review (or closed) is In Review too', () => {
+  const status = { 11: 'In Review', 12: 'In Review', 13: 'Todo', 14: null };
+  const statusOf = n => status[n] ?? null;
+  const items = [
+    { id: 'p1', n: 1, state: 'OPEN', status: 'Todo', subIssues: [{ n: 11, state: 'OPEN' }, { n: 12, state: 'OPEN' }] },
+    { id: 'p2', n: 2, state: 'OPEN', status: 'In Progress', subIssues: [{ n: 11, state: 'OPEN' }, { n: 15, state: 'CLOSED' }] },
+    { id: 'p3', n: 3, state: 'OPEN', status: 'Todo', subIssues: [{ n: 11, state: 'OPEN' }, { n: 13, state: 'OPEN' }] },
+    { id: 'p4', n: 4, state: 'OPEN', status: 'Todo', subIssues: [{ n: 15, state: 'CLOSED' }] },
+    { id: 'p5', n: 5, state: 'OPEN', status: 'In Review', subIssues: [{ n: 11, state: 'OPEN' }] },
+    { id: 'p6', n: 6, state: 'OPEN', status: 'Todo', subIssues: [{ n: 14, state: 'OPEN' }] },
+    { id: 'p7', n: 7, state: 'OPEN', status: 'Done', subIssues: [{ n: 11, state: 'OPEN' }] },
+    { id: 'p8', n: 8, state: 'OPEN', status: 'Todo', subIssues: [] },
+  ];
+  assert.deepEqual(parentReviewMoves(items, statusOf).map(m => [m.n, m.from, m.to]), [[1, 'Todo', 'In Review'], [2, 'In Progress', 'In Review']],
+    'all open kids In Review moves it; a kid still to do, no card, or all closed (tidy closes those) does not');
+});
+
+test("work.mjs's GraphQL queries close every brace they open (a missing one fails only against GitHub)", () => {
+  const src = readSource(new URL('../skills/mmp-issues/work.mjs', import.meta.url), 'utf8');
+  const queries = [...src.matchAll(/`(query[\s\S]*?)`/g)].map(m => m[1]);
+  assert.ok(queries.length >= 4);
+  for (const q of queries) {
+    const bare = q.replace(/\$\{[^}]*\}/g, '');
+    assert.equal((bare.match(/\{/g) || []).length, (bare.match(/\}/g) || []).length, q.slice(0, 80));
+  }
+});
+
+import { closedSettles, answerPrs, ciResult, bodyDue, labelChanges, sameBody, owedReviews, checksFor, dryWake, DRY_AFTER, clarifyComment, CLARIFY_MARK, needsClarify, newerLock, conflictPlan, LOCK_FILE } from '../skills/mmp-sprint/verdict.mjs';
+
+test('answers that name several questions at once are read (claude-workflow#10)', () => {
+  const listed = new Map(Array.from({ length: 12 }, (_, i) => [i + 1, `Question ${i + 1}?`]));
+  const all = [...listed.keys()];
+  const got = text => [...answeredNumbers(text, listed)].sort((a, b) => a - b);
+  for (const text of ['1 through 12, all of them pick the recommended option', 'Decisions 1,2,3,4,5,6,7,8,9,10,11,12 pick the recommended option',
+    '1-12 recommended', '1–12: the recommended ones', '1 to 12 go with the recommended', 'all', 'All of them.', 'all of them: the recommended option', 'the recommended option for all of them', 'every one as recommended']) assert.deepEqual(got(text), all, text);
+  assert.deepEqual(got('1-4 A'), [1, 2, 3, 4]);
+  assert.deepEqual(got('1, 2 and 5 yes'), [1, 2, 5]);
+  assert.deepEqual(got('1-3, 7 recommended'), [1, 2, 3, 7]);
+  assert.deepEqual(got('1 B\n3-5 A'), [1, 3, 4, 5]);
+  assert.deepEqual(got('give it 2-3 days'), [], 'a span of days is not an answer');
+  assert.deepEqual(got('see #3, #4 is done'), [], 'issue numbers are not answers');
+  assert.deepEqual(got('13-20 A'), [], 'numbers the post did not ask');
+  assert.deepEqual(got('all good here, thanks'), [], '"all" in passing answers nothing');
+});
+
+test('a closed issue settles only a question about it, and answers are read on every PR that asked (claude-workflow#10)', () => {
+  assert.equal(closedSettles({ issue: 5, text: 'Which colour?' }), false, 'asked while #5 was in hand, about something else');
+  assert.equal(closedSettles({ issue: 5, issueGiven: true, text: 'Which colour?' }), true, 'filed under #5 on purpose');
+  assert.equal(closedSettles({ issue: 5, text: 'Does #5 need a table?' }), true);
+  assert.equal(closedSettles({ issue: 5, text: 'Does #51 need a table?' }), false);
+  assert.equal(closedSettles({ text: 'No issue' }), false);
+  assert.deepEqual(answerPrs([{ postedOn: 40 }, { postedOn: 41 }, { postedOn: 39, answered: true }, { text: 'new' }], 41), [41, 40]);
+  assert.deepEqual(answerPrs([], null), []);
+});
+
+test("the checkpoint's CI result: failed with its link, pending, passed, or nothing to say (claude-workflow#12)", () => {
+  const run = (name, conclusion, started_at = '2026-01-01T00:00:00Z') => ({ name, status: conclusion ? 'completed' : 'in_progress', conclusion, started_at, html_url: `https://ci/${name}` });
+  assert.deepEqual(ciResult([]), { state: 'none', line: null });
+  assert.equal(ciResult([run('web', 'skipped')]).state, 'none', 'a running sprint skips CI on purpose');
+  const red = ciResult([run('web', 'failure'), run('android', 'success'), run('slow', null)]);
+  assert.equal(red.state, 'failed');
+  assert.equal(red.line, 'CI FAILED: web https://ci/web');
+  assert.equal(ciResult([run('web', 'failure'), run('web', 'success', '2026-01-01T01:00:00Z')]).state, 'passed', 'run again and green');
+  assert.equal(ciResult([run('web', 'success'), run('android', null)]).state, 'pending');
+  assert.match(ciResult([run('web', 'success'), run('old', 'cancelled')]).line, /1 check\(s\) passed, 1 cancelled/);
+});
+
+test('GitHub is written to only when something changes (claude-workflow#13)', () => {
+  assert.deepEqual(labelChanges(['on'], 'on', 'off'), { add: false, remove: false });
+  assert.deepEqual(labelChanges(['off'], 'on', 'off'), { add: true, remove: true });
+  assert.ok(sameBody('a\r\nb\n', 'a\nb'));
+  assert.ok(!sameBody('a', 'b'));
+  const now = Date.parse('2026-01-01T01:00:00Z');
+  assert.ok(bodyDue(null, now));
+  assert.ok(!bodyDue('2026-01-01T00:59:00Z', now));
+  assert.ok(bodyDue('2026-01-01T00:50:00Z', now));
+  assert.deepEqual(owedReviews([{ n: 1, owed: { at: '2026-01-01T00:50:00Z' } }, { n: 2, owed: { at: '2026-01-01T00:59:50Z' } }, { n: 3 }], now).map(d => d.n), [1], 'just refused: left for the next step');
+});
+
+test('checks run for the files a commit touched, and a wait with nothing new grows (claude-workflow#11)', () => {
+  const checks = [{ name: 'web', paths: '^app/', run: 'a' }, { name: 'any', run: 'b' }, { name: 'ios', paths: '^ios/', run: 'c' }];
+  assert.deepEqual(checksFor(checks, ['app/x.js']).map(c => c.name), ['web', 'any']);
+  assert.deepEqual(checksFor([], ['app/x.js']), []);
+  assert.equal(dryWake(1), 1800);
+  assert.equal(dryWake(DRY_AFTER), 3300);
+  assert.ok(dryWake(99) < 3600, 'inside the prompt cache');
+});
+
+test('the clarify pass: M and up, one fixed comment, nothing assumed in silence (claude-workflow#17)', () => {
+  assert.ok(needsClarify([{ name: 'size:M' }]) && needsClarify(['size:L']) && !needsClarify(['size:S']) && !needsClarify([]));
+  const text = clarifyComment([{ assumption: 'Phone | web', answer: 'both', source: 'CLAUDE.md' }, { assumption: 'Colour', question: 4, default: 'blue' }], 'by me');
+  assert.ok(text.startsWith(CLARIFY_MARK));
+  assert.match(text, /\| Phone \\\| web \| both \| CLAUDE\.md \|/);
+  assert.match(text, /\| Colour \| blue \(for now\) \| Asked as decision 4/);
+  assert.match(text, /by me$/);
+  assert.throws(() => clarifyComment([{ assumption: 'Colour', answer: 'blue' }]), /needs an answer with its source/);
+  assert.throws(() => clarifyComment([]), /no assumptions/);
+});
+
+test('a conflict with main: the newer lock is taken, anything else is named (claude-workflow#16)', () => {
+  const lock = version => JSON.stringify({ version });
+  assert.equal(newerLock(lock('0.19.1'), lock('0.20.0')), 'theirs');
+  assert.equal(newerLock(lock('0.20.0'), lock('0.9.0')), 'ours');
+  assert.equal(newerLock(lock('0.20.0'), lock('0.20.0')), null);
+  assert.equal(newerLock('<<<<', lock('0.20.0')), null);
+  assert.deepEqual(conflictPlan([LOCK_FILE], { ours: lock('0.19.1'), theirs: lock('0.20.0') }), { take: 'theirs' });
+  assert.match(conflictPlan(['src/a.js', LOCK_FILE], { ours: lock('0.1.0'), theirs: lock('0.2.0') }).say, /src\/a\.js, .*undone.*by hand/s);
+  assert.match(conflictPlan([LOCK_FILE, '.claude/skills/x/SKILL.md'], { synced: ['.claude/skills/x/SKILL.md'], prefix: 'demo' }).say, /demo-workflow-sync/);
+});

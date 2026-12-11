@@ -1,0 +1,26 @@
+name: Feature or change
+description: Something new, or a change to how something works
+labels: ["type:feature"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What you want
+      description: What it should do, and for whom. Screenshots or sketches welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: The problem it solves, or what it makes easier.
+  - type: dropdown
+    id: priority
+    attributes:
+      label: How soon
+      options:
+        - "P0: broken now / blocks the next release"
+        - "P1: next up"
+        - "P2: soon"
+        - "P3: nice to have"
+        - "Not sure"

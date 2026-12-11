@@ -1,0 +1,41 @@
+# After a merge: closed issues' cards to Done, parents whose sub-issues are all closed get closed,
+# finished cards archived, and the Ready / Awaiting decision columns refreshed (work.mjs tidy, from
+# claude-workflow). Written once by sync.mjs; from then on it is this repo's own file.
+#
+# A Project owned by a user account is out of reach of the built-in GITHUB_TOKEN, so it needs a
+# PROJECT_TOKEN repository secret: a classic personal access token with the `repo`, `project`,
+# `read:org` and `read:discussion` scopes (gh asks for the last two to move a card). Adding a scope
+# to a token you have: "Update token", never "Regenerate", which changes its value.
+# Without the secret the run says so and passes.
+name: Board tidy
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: board-tidy
+  cancel-in-progress: false
+jobs:
+  tidy:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    # Usually under a minute. Each finished card takes a second or two to archive, so a big merge needs more;
+    # a run cut off part way is finished by the next one.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Tidy the board
+        env:
+          GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice title=Board tidy skipped::No PROJECT_TOKEN secret (see the top of board-tidy.yml). By hand: node .claude/skills/mmp-issues/work.mjs tidy"
+            exit 0
+          fi
+          node .claude/skills/mmp-issues/work.mjs tidy

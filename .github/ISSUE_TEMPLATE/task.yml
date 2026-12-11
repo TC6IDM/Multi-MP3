@@ -1,0 +1,29 @@
+name: Task, decision or research
+description: Setup, accounts, a decision to make, or something to find out
+labels: ["type:task"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - Task (setup, accounts, checks, upgrades)
+        - Decision (someone has to choose)
+        - Research (find out and recommend)
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What needs doing
+      description: For a decision, the options you see. Use "- [ ]" lines for steps.
+    validations:
+      required: true
+  - type: dropdown
+    id: who
+    attributes:
+      label: Who it waits on
+      options:
+        - The owner
+        - Claude
+        - Both together

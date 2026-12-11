@@ -1,0 +1,24 @@
+name: Bug
+description: Something is broken or looks wrong
+labels: ["type:bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Rough is fine. Claude adds the priority, size, milestone and sub-issues.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead. Screenshots help (paste them here).
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: The page, screen or part of the project.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it again (optional)
