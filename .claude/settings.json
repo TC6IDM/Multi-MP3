@@ -3,5 +3,91 @@
     "allow": [
       "Bash(python -c \"import py_compile; py_compile.compile\\('src/downloaders/spotify.py', doraise=True\\); py_compile.compile\\('src/downloaders/base.py', doraise=True\\); py_compile.compile\\('src/downloaders/soundcloud.py', doraise=True\\); py_compile.compile\\('src/coordinator.py', doraise=True\\); py_compile.compile\\('web_app.py', doraise=True\\); print\\('All Python OK'\\)\")"
     ]
+  },
+  "hooks": {
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/permission.mjs\"",
+            "timeout": 1200,
+            "statusMessage": "During a sprint: asking this on its PR (15 min, then skip)..."
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.mjs\"",
+            "timeout": 10,
+            "statusMessage": "Checking the commit rule..."
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/mmp-sprint/sprint.mjs\" budget --hook",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/mmp-sprint/sprint.mjs\" precompact",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/stay-awake.mjs\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/mmp-sprint/sprint.mjs\" aftercompact",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/mmp-issues/inbox.mjs\" count --hook",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/mmp-sprint/sprint.mjs\" statusline"
   }
 }

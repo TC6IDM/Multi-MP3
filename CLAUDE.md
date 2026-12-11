@@ -405,3 +405,16 @@ verify, or strike through as they're dealt with.
 | `python-testing-patterns` | pytest patterns for `tests/` |
 | `yt-dlp` | User-facing download helper; triggers on video URLs — not a dev reference |
 | `find-skills` | `npx skills find <query>` |
+
+## Shared workflow library (claude-workflow)
+
+The issue, Inbox and sprint scripts, the commit guard hook, their tests are **not written in this repo**: they come from the owner's `claude-workflow` repo (https://github.com/TC6IDM/claude-workflow, public) and are copied in by its `sync.mjs`. `.claude/workflow.lock.json` says which version this repo has.
+
+- **Synced files (never edit them here):** `.claude/skills/mmp-issues/*.mjs` except `config.mjs`, `.claude/skills/mmp-sprint/*.mjs`, the `SKILL.md` files (generated, `mmp-workflow-sync` included), `.claude/hooks/guard*.mjs`, `.claude/hooks/permission*.mjs`, `.claude/hooks/repo.mjs`, `.claude/hooks/stay-awake.mjs`, `.claude/tests/*.test.mjs`. A hand edit is overwritten by the next sync, and `node <claude-workflow>/sync.mjs . --check` fails on it.
+- **This repo's own files (edit freely, a sync never touches them):** `.claude/skills/mmp-issues/config.mjs` (repo, board, milestones, labels, names), `.claude/skills/mmp-issues/SKILL.repo.md` and `.claude/skills/mmp-sprint/SKILL.repo.md` (the repo-specific half of each SKILL.md: change these, then sync to regenerate `SKILL.md`).
+- **To change how the shared system behaves** (a script bug, a new sprint flag, a guard rule, shared SKILL text): change it in `claude-workflow`, not here. There: edit and `npm test`; then the `mmp-workflow-sync` skill (`sync-all.mjs`) releases it and opens or updates a sync PR in every repo, behind **one** yes for the whole run (the commit guard asks once). Fixing it only in this repo would be lost on the next sync, and the other repos would never get it.
+- **To change only what is specific to this repo** (a label, a milestone, the Project number, the checks a sprint runs, the repo's rules in the SKILL text): edit `config.mjs` or the `SKILL.repo.md` file here. No library change.
+- **Found a problem in the shared part from here?** Say so to the owner (or log it as an issue in `claude-workflow`) with the repo, the command and the output. Do not patch the synced copy to get unstuck except as a throwaway test, and revert it.
+- **Behind?** `node <path to claude-workflow>/sync.mjs . --check` says whether this repo's synced files match the library. Run it before starting a sprint on a long-idle repo, and after pulling the library.
+- **claude-workflow is public: nothing about this repo's users, secrets, data or private details goes into it (files, issues, PRs or commit messages). This repo's own values stay in its config.mjs and SKILL.repo.md files. Describe a problem by its shape.**
+- The first-time setup of another repo is in `claude-workflow`'s README ("Adding a repo").

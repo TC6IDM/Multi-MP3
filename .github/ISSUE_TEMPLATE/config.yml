@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Quick idea from your phone
+    url: https://github.com/TC6IDM/Multi-MP3/issues?q=is%3Aissue+is%3Aopen+label%3Ainbox
+    about: Comment on the pinned Inbox issue instead; Claude turns comments into proper issues.
