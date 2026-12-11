@@ -1,10 +1,35 @@
 import logging
+import threading
 from pathlib import Path
+from typing import Any
 
-from src.downloaders.ytdlp_engine import EngineProfile
+import yt_dlp
+from yt_dlp.utils import DownloadCancelled
+
+from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine
+from src.match import Candidate, Scored, Want, best
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import Lane, env_int
 from src.utils import deno_path
+
+
+def youtube_args(logger: logging.Logger | None = None) -> list[str]:
+    """yt-dlp flags for an MP3 from YouTube — the playlists, and the fallback
+    search below."""
+    # yt-dlp needs a JS runtime for YouTube's challenge — without one every
+    # request is HTTP 403. Point it at the venv's deno explicitly, since the
+    # venv's Scripts directory is only on PATH when activated.
+    deno = deno_path()
+    if not deno and logger is not None:
+        logger.warning("⚠️ deno not found — YouTube downloads will likely fail with HTTP 403. "
+                       "Install it with `pip install deno`.")
+    return [
+        "-x", "--audio-format", "mp3", "--audio-quality", "1",
+        "--embed-thumbnail", "--embed-metadata",
+        "--js-runtimes", f"deno:{deno}" if deno else "deno",
+        "--retries", "5",
+        "--extractor-retries", "1",
+    ]
 
 
 class YouTubeDownloader:
@@ -22,22 +47,77 @@ class YouTubeDownloader:
         self.logger = logger
 
     def profile(self, lane: Lane, limiter: AdaptiveRateLimiter) -> EngineProfile:
-        # yt-dlp needs a JS runtime for YouTube's challenge — without one every
-        # request is HTTP 403. Point it at the venv's deno explicitly, since the
-        # venv's Scripts directory is only on PATH when activated.
-        deno = deno_path()
-        if not deno:
-            self.logger.warning("⚠️ deno not found — YouTube downloads will likely fail with HTTP 403. "
-                                "Install it with `pip install deno`.")
-        args = [
-            "-x", "--audio-format", "mp3", "--audio-quality", "1",
-            "--embed-thumbnail", "--embed-metadata",
-            "--js-runtimes", f"deno:{deno}" if deno else "deno",
-            "--retries", "5",
-            "--extractor-retries", "1",
-        ]
         return EngineProfile(
-            provider="youtube", label="YouTube", ydl_args=args, outtmpl=self.OUTTMPL,
-            workers=lane.workers, limiter=limiter,
+            provider="youtube", label="YouTube", ydl_args=youtube_args(self.logger),
+            outtmpl=self.OUTTMPL, workers=lane.workers, limiter=limiter,
             max_attempts=env_int("YOUTUBE_MAX_ATTEMPTS", 3),
         )
+
+
+class _Quiet:
+    """yt-dlp logger that keeps the fallback's chatter out of the console;
+    failures still arrive as exceptions."""
+
+    def debug(self, msg: str) -> None:
+        pass
+
+    info = warning = error = debug
+
+
+class YouTubeMatcher:
+    """Finds a song on YouTube when its own source can't deliver it.
+
+    Used for SoundCloud tracks that SoundCloud only streams encrypted (DRM),
+    uploads that are gone or blocked at the source, and Spotify tracks whose
+    YouTube video spotdl picked wouldn't download. One search request returns
+    up to RESULTS candidates; src/match.py decides which, if any, is the song.
+    """
+
+    RESULTS = 10
+
+    def __init__(self, output_dir: Path, cancel: threading.Event | None = None) -> None:
+        self.cancel = cancel or threading.Event()
+        self._params: dict[str, Any] = dict(yt_dlp.parse_options(youtube_args() + ["--no-playlist"]).ydl_opts)
+        self._params.update({
+            "cachedir": str(output_dir.resolve() / ".cache" / "yt-dlp"),
+            "logger": _Quiet(), "quiet": True, "no_warnings": True, "noprogress": True,
+            "ignoreerrors": False, "overwrites": True, "outtmpl_na_placeholder": "",
+            "progress_hooks": [self._progress_hook],
+        })
+
+    def _progress_hook(self, d: dict[str, Any]) -> None:
+        if self.cancel.is_set():
+            raise DownloadCancelled("Cancelled")
+
+    def find(self, want: Want, exclude: set[str] | None = None) -> tuple[Scored | None, Scored | None]:
+        """(the match to download or None, the closest candidate). One search
+        request, or two when the first finds nothing close (Want.queries).
+
+        `exclude`: video ids not to offer — a blocked YouTube video turns up in
+        a search for its own title.
+        """
+        params = {**self._params, "extract_flat": "in_playlist", "skip_download": True,
+                  "postprocessors": [], "progress_hooks": []}
+        candidates: dict[str, Candidate] = {}
+        found, closest = None, None
+        for query in want.queries:
+            with yt_dlp.YoutubeDL(params) as ydl:
+                info = ydl.extract_info(f"ytsearch{self.RESULTS}:{query}", download=False) or {}
+            for e in info.get("entries") or []:
+                c = Candidate.from_entry(e) if e else None
+                if c is not None and c.id not in (exclude or set()):
+                    candidates.setdefault(c.id or c.url, c)
+            found, closest = best(want, list(candidates.values()))
+            if found is not None:
+                break
+        return found, closest
+
+    def download(self, url: str, folder: Path, stem: str) -> Path | None:
+        """Download `url` as `folder/stem.mp3`; the file, or None if none appeared."""
+        folder.mkdir(parents=True, exist_ok=True)
+        params = {**self._params, "paths": {"home": str(folder)},
+                  "outtmpl": {"default": f"{stem}.%(ext)s"}}
+        with yt_dlp.YoutubeDL(params) as ydl:
+            info = ydl.extract_info(url, download=True)
+        path = YtDlpEngine._final_path(info)
+        return path if path is not None and path.is_file() else None

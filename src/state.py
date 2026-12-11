@@ -308,9 +308,11 @@ class PlaylistState:
                 t["error"] = ""
                 if file:
                     t["file"] = self._rel(file)
-                    # A new file: its tags and volume haven't been seen to yet.
+                    # A new file: its tags and volume haven't been seen to yet,
+                    # and it came from the source unless `match=` says YouTube.
                     t.pop("tagged", None)
                     t.pop("gain", None)
+                    t.pop("match", None)
             elif status == FAILED:
                 t["attempts"] = int(t.get("attempts") or 0) + 1
                 t["error"] = (error or "Download failed")[:300]

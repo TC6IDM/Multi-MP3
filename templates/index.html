@@ -95,7 +95,7 @@
       <label><input type="radio" name="speed" value="balanced" checked><span>Balanced</span></label>
       <label><input type="radio" name="speed" value="fast"><span>Fast</span></label>
     </fieldset>
-    <button id="btn-start" class="btn btn-primary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span id="btn-start-label">Download</span></button>
+    <button id="btn-start" class="btn btn-primary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span class="btn-lines"><span id="btn-start-label">Download</span> <span id="btn-start-from" class="btn-from"></span></span></button>
   </div>
 </section>
 
@@ -461,13 +461,24 @@ async function loadLinks() {
   renderLinks();
 }
 
+let saveSeq = 0;
+let rerenderOnSave = false;
 async function saveEntries({ rerender } = {}) {
+  // The chips and the start button follow a switch or a removal at once,
+  // not a server round trip later.
+  renderChips();
+  renderStartButton();
+  const seq = ++saveSeq;
+  rerenderOnSave = rerenderOnSave || !!rerender;
   try {
     const d = await api('/api/links', { method: 'PUT', body: {
       entries: linkEntries.map(e => ({ line: e.line, url: e.url, label: e.label, enabled: e.enabled, markdown: e.markdown })),
     } });
+    // A quicker second click is already on its way with this edit in it too;
+    // applying this older answer would undo that click on screen.
+    if (seq !== saveSeq) return;
     applyLinksData(d);
-    if (rerender) renderLinks();
+    if (rerenderOnSave) { rerenderOnSave = false; renderLinks(); }
   } catch (e) { toast('Couldn’t save links: ' + e.message, 'bad'); }
 }
 
@@ -482,6 +493,11 @@ function renderLinks() {
   root.textContent = '';
   $('links-empty').hidden = linkEntries.length > 0;
   linkEntries.forEach((e, i) => {
+    // Every save swaps linkEntries for the server's copy, so the handlers
+    // look their entry up when they run. Holding on to `e` meant that after
+    // the first save of a visit, switches and labels changed a stale copy:
+    // the button's count didn't move and links.txt never heard about it.
+    const entry = () => linkEntries[i] || e;
     const row = mk('div', 'link-row' + (e.enabled ? '' : ' off'));
     row.setAttribute('role', 'listitem');
     const name = e.label || (e.record && e.record.name) || shortUrl(e.url);
@@ -493,7 +509,7 @@ function renderLinks() {
     cb.checked = e.enabled;
     cb.setAttribute('aria-label', `Include “${name}” in downloads`);
     cb.addEventListener('change', () => {
-      e.enabled = cb.checked;
+      entry().enabled = cb.checked;
       row.classList.toggle('off', !cb.checked);
       saveEntries();
     });
@@ -509,7 +525,7 @@ function renderLinks() {
     label.value = e.label;
     label.placeholder = (e.record && e.record.name) || 'Add a label';
     label.setAttribute('aria-label', 'Label for ' + shortUrl(e.url));
-    label.addEventListener('change', () => { e.label = label.value.trim(); saveEntries(); });
+    label.addEventListener('change', () => { entry().label = label.value.trim(); saveEntries(); });
     label.addEventListener('keydown', ev => { if (ev.key === 'Enter') label.blur(); });
     main.appendChild(label);
     const a = mk('a', 'link-url', shortUrl(e.url));
@@ -532,6 +548,7 @@ function renderLinks() {
     rm.appendChild(icon('trash'));
     rm.addEventListener('click', () => {
       linkEntries.splice(i, 1);
+      renderLinks();     // the rows' indexes have to match linkEntries again
       saveEntries({ rerender: true });
       toast(`Removed “${name}”. Its downloaded files are untouched.`);
     });
@@ -622,12 +639,20 @@ function renderChips() {
     setText(chip.lastChild, String(n));
   }
 }
+function listJoin(items) {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+// "Download 4 playlists from SoundCloud": what a click will start, kept in
+// step with the switches and the From chips.
 function renderStartButton() {
   const providers = selectedProviders();
-  const n = linkEntries.filter(e => e.enabled && providers.includes(e.provider)).length;
+  const picked = linkEntries.filter(e => e.enabled && providers.includes(e.provider));
+  const from = PROVIDER_ORDER.filter(p => picked.some(e => e.provider === p)).map(p => PROVIDER_BRANDS[p].label);
   const busy = runState === 'running' || runState === 'stopping';
-  setText($('btn-start-label'), busy ? `Queue ${plural(n, 'playlist')}` : `Download ${plural(n, 'playlist')}`);
-  $('btn-start').disabled = n === 0;
+  setText($('btn-start-label'), picked.length
+    ? `${busy ? 'Queue' : 'Download'} ${plural(picked.length, 'playlist')}` : 'No playlists selected');
+  setText($('btn-start-from'), picked.length ? `from ${listJoin(from)}` : '');
+  $('btn-start').disabled = picked.length === 0;
 }
 function selectedSpeed() {
   const r = document.querySelector('input[name="speed"]:checked');
@@ -961,6 +986,7 @@ function applyTrackEvent(info, d) {
     if (target) {
       if (isPlaceholder(target.title)) setTrackTitle(info, target, title);
       if (d.recovered) target.recovered = true;
+      if (d.match) target.match = d.match;
       if (d.copied) target.copied = true;
       if (d.archived) target.archived = true;
       setTrackStatus(info, target, 'downloaded');
@@ -1080,6 +1106,7 @@ const TRACK_WORD = { downloaded: 'Downloaded', downloading: 'Downloading', faile
 
 function trackNote(t) {
   if (t.status === 'failed' || t.status === 'unavailable') return t.error || (t.status === 'failed' ? 'Download failed' : 'Not available at the source');
+  if (t.recovered && t.match) return `From YouTube: “${t.match.title}” · ${Math.round(t.match.score * 100)}% match`;
   if (t.recovered) return 'Recovered by searching YouTube after spotdl’s match failed';
   if (t.copied) return 'Copied from another playlist that already had it';
   return '';
@@ -1126,17 +1153,19 @@ function getTrackList(provider, linkId, info, id) {
 }
 
 function renderTrackHeader(entry, info) {
-  let done = 0, bad = 0, na = 0, had = 0, copied = 0;
+  let done = 0, bad = 0, na = 0, had = 0, copied = 0, youtube = 0;
   for (const t of info.tracks) {
     if (t.status === 'downloaded') done++;
     else if (t.status === 'failed') bad++;
     else if (t.status === 'unavailable') na++;
     if (t.archived) had++;
     if (t.copied) copied++;
+    if (t.recovered && t.status === 'downloaded') youtube++;
   }
   const parts = [`${done} of ${info.tracks.length} downloaded`];
   if (had) parts.push(`${had} from earlier runs`);
   if (copied) parts.push(`${copied} copied from other playlists`);
+  if (youtube) parts.push(`${youtube} found on YouTube`);
   if (bad) parts.push(`${bad} failed`);
   if (na) parts.push(`${na} unavailable`);
   setText(entry.header, parts.join(' · '));

@@ -97,15 +97,21 @@ class SoundCloudDownloader:
         return bool(client_id)
 
     def _backfill_titles(self, engine: YtDlpEngine, tracks: list[dict[str, Any]]) -> None:
-        """Fill in titles the playlist call didn't return.
+        """Fill in titles and lengths the playlist call didn't return.
 
         SoundCloud only sends full data for the first few tracks of a set; the
         rest arrive as bare ids, which would leave the track list reading
         "Track 6, Track 7, …" until each one downloads. A batched /tracks?ids=
         lookup fixes that for ~1 request per 50 tracks, and only on a
         playlist's first run — titles are kept in its record after that.
+
+        The same lookup records each track's length: it's what tells the right
+        YouTube upload from a same-named song when SoundCloud won't serve one
+        (DRM — see YtDlpEngine._from_youtube). Records from before that get it
+        once, on their next run.
         """
-        missing = [t for t in tracks if not t.get("title") and str(t.get("id") or "").isdigit()]
+        missing = [t for t in tracks if (not t.get("title") or t.get("duration_ms") is None)
+                   and str(t.get("id") or "").isdigit()]
         if not missing:
             return
         client_id = self._client_id()
@@ -129,9 +135,11 @@ class SoundCloudDownloader:
             by_id = {str(d.get("id")): d for d in data if isinstance(d, dict)} if isinstance(data, list) else {}
             for t in chunk:
                 d = by_id.get(str(t["id"]))
-                if not d:
+                # 0: asked, and SoundCloud didn't say (deleted, private) — don't ask every run.
+                t["duration_ms"] = int((d or {}).get("full_duration") or (d or {}).get("duration") or 0)
+                if not d or t.get("title"):
                     continue
-                t["title"] = d.get("title") or t.get("title") or ""
+                t["title"] = d.get("title") or ""
                 user = (d.get("user") or {}).get("username")
                 if user:
                     t["artists"] = [user]

@@ -380,3 +380,100 @@ def test_lane_gives_up_after_repeated_cooldowns(tmp_path):
     st = store.open("soundcloud", LINK)
     assert st.summary()["pending"] >= 1       # recorded as still to do, not failed
     assert st.summary()["failed"] == 0
+
+
+# ── Songs the source can't deliver: DRM, gone, blocked ────────────────
+
+def drm_error(tid: str = "3") -> DownloadError:
+    return DownloadError(f"ERROR: [soundcloud] {tid}: This video is DRM protected")
+
+
+class FakeMatcher:
+    """Stands in for YouTubeMatcher: a search that finds (or doesn't) the song."""
+
+    def __init__(self, found: bool = True) -> None:
+        self.found = found
+        self.searched: list[str] = []
+
+    def find(self, want, exclude=None):
+        from src.match import Candidate, Scored
+        self.searched.append(want.title)
+        c = Candidate(url="https://www.youtube.com/watch?v=yt1", title=f"Someone - {want.title} (Official Audio)",
+                      channel="Someone", duration=120, id="yt1")
+        s = Scored(c, 0.93 if self.found else 0.41, "test")
+        return (s if self.found else None), s
+
+    def download(self, url, folder, stem):
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{stem}.mp3"
+        path.write_bytes(b"mp3 from youtube")
+        return path
+
+
+def test_classify_drm():
+    assert classify(drm_error()).kind == "drm"
+
+
+def test_drm_track_is_fetched_from_youtube_without_retrying_soundcloud(tmp_path):
+    fake = FakeYdl(tmp_path, {"3": [drm_error(), drm_error(), drm_error()]})
+    engine, store = make_engine(tmp_path, fake)
+    engine.matcher = FakeMatcher()
+    [result] = engine.run([LINK])
+    assert result.code == CODE_OK
+    assert fake.calls.count("3") == 1          # encrypted is encrypted: no retries
+    t = store.open("soundcloud", LINK).track("3")
+    assert t["status"] == DONE and t["drm"] is True
+    assert t["match"]["url"].endswith("v=yt1") and t["match"]["score"] == 0.93
+    assert (tmp_path / "Test Set" / "(0003) T3.mp3").read_bytes().endswith(b"mp3 from youtube")   # tagged
+
+
+def test_drm_track_without_a_match_fails_and_skips_soundcloud_next_time(tmp_path):
+    fake = FakeYdl(tmp_path, {"3": [drm_error()]})
+    engine, store = make_engine(tmp_path, fake)
+    engine.matcher = FakeMatcher(found=False)
+    [result] = engine.run([LINK])
+    assert result.code == CODE_PARTIAL
+    t = store.open("soundcloud", LINK).track("3")
+    assert t["status"] == "failed" and t["drm"] is True
+    assert "DRM" in t["error"] and "closest" in t["error"]
+    assert engine._failures == []               # not yt-dlp breakage: no "update" advice
+
+    # Next run: straight to YouTube, no SoundCloud request for it.
+    again = FakeYdl(tmp_path, {})
+    engine2, store2 = make_engine(tmp_path, again)
+    engine2.matcher = matcher = FakeMatcher()
+    [result2] = engine2.run([LINK])
+    assert result2.code == CODE_OK
+    assert again.calls == []
+    assert matcher.searched == ["T3"]
+    assert store2.open("soundcloud", LINK).track("3")["status"] == DONE
+
+
+def test_unavailable_track_is_looked_for_on_youtube(tmp_path):
+    fake = FakeYdl(tmp_path, {"5": [http_error(404)]})
+    engine, store = make_engine(tmp_path, fake)
+    engine.matcher = FakeMatcher()
+    [result] = engine.run([LINK])
+    assert result.code == CODE_OK
+    t = store.open("soundcloud", LINK).track("5")
+    assert t["status"] == DONE and "drm" not in t and t["match"]
+
+
+def test_unavailable_without_a_match_stays_unavailable_with_the_reason(tmp_path):
+    fake = FakeYdl(tmp_path, {"5": [http_error(404)]})
+    engine, store = make_engine(tmp_path, fake)
+    engine.matcher = FakeMatcher(found=False)
+    engine.run([LINK])
+    t = store.open("soundcloud", LINK).track("5")
+    assert t["status"] == UNAVAILABLE and "no close match on YouTube" in t["error"]
+
+
+def test_a_normal_redownload_forgets_the_youtube_match(tmp_path):
+    fake = FakeYdl(tmp_path, {"5": [http_error(404)]})
+    engine, store = make_engine(tmp_path, fake)
+    engine.matcher = FakeMatcher()
+    engine.run([LINK])
+    store.open("soundcloud", LINK).reset()
+    engine2, store2 = make_engine(tmp_path, FakeYdl(tmp_path, {}))
+    engine2.run([LINK])
+    assert "match" not in store2.open("soundcloud", LINK).track("5")

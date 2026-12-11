@@ -162,7 +162,7 @@ def run_spotify(tmp_path, fake, link=LINK):
     coord = make_coord(tmp_path)
     d = coord._get_spotify()
     d.download = fake            # type: ignore[method-assign]
-    d.search_and_download = lambda **kw: False   # type: ignore[method-assign]
+    d.search_and_download = lambda **kw: (None, "not in tests")   # type: ignore[method-assign]
     result = coord._download_spotify_link(link, 1, 1)
     coord.finisher.close()
     return result, coord

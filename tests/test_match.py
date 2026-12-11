@@ -1,0 +1,76 @@
+"""Scoring YouTube search results against the song a playlist wants.
+
+The candidates are real: a flat `ytsearch` for one of the SoundCloud tracks
+that failed with "This video is DRM protected" (Ryan C. produced it; on
+YouTube it's Freddie Dredd's).
+"""
+
+from src.match import ACCEPT, Candidate, Want, best, score
+
+DARKO = [
+    Candidate("u1", "Freddie Dredd - Darko (Official Video)", "Freddie Dredd", 110, 10947475),
+    Candidate("u2", "Freddie Dredd - Darko (PROD. RYAN C)", "Underground Zone", 110, 307),
+    Candidate("u4", "Freddie Dredd - Darko (Official Audio)", "Freddie Dredd", 109, 1134375),
+    Candidate("u5", "FREDDIE DREDD - Darko (PROD. RYAN C)", "sᴋɪʟʟ火", 91, 569),
+    Candidate("u6", "DARKO -  ROMANCE", "R y a n C e l s i u s ° S o u n d s", 172, 148173),
+]
+
+
+def test_finds_the_song_when_the_uploader_was_only_its_producer():
+    found, _ = best(Want("Darko", ["Ryan C."], 110), DARKO)
+    assert found is not None and "Darko" in found.candidate.title
+    assert found.candidate.url in ("u1", "u2", "u4")
+
+
+def test_length_rules_out_a_cut_and_a_same_named_song():
+    want = Want("Darko", ["Ryan C."], 110)
+    assert score(want, DARKO[3]).score < ACCEPT     # 19 s short
+    assert score(want, DARKO[4]).score < ACCEPT     # another song called Darko
+
+
+def test_without_a_length_a_short_title_needs_the_artist_too():
+    want = Want("Darko", ["Ryan C."], None)
+    assert score(want, DARKO[0]).score < ACCEPT     # right song, but nothing confirms it
+    assert score(want, DARKO[4]).score < ACCEPT
+    assert score(want, DARKO[1]).score >= ACCEPT    # credits the producer
+
+
+def test_a_different_version_is_not_the_song():
+    want = Want("Blinding Lights", ["The Weeknd"], 200)
+    assert score(want, Candidate("x", "The Weeknd - Blinding Lights (Slowed + Reverb)", "edits", 205)).score < ACCEPT
+    assert score(want, Candidate("x", "The Weeknd - Blinding Lights (Live at the Grammys)", "TW", 201)).score < ACCEPT
+    assert score(want, Candidate("x", "Blinding Lights", "The Weeknd - Topic", 201)).score >= ACCEPT
+
+
+def test_a_remix_is_fine_when_the_song_is_the_remix():
+    want = Want("Turn On The Lights again.. (Fred again.. Remix)", ["Swedish House Mafia"], 245)
+    c = Candidate("x", "Swedish House Mafia - Turn On The Lights again.. (Fred again.. Remix)", "SHM", 244)
+    assert score(want, c).score >= ACCEPT
+
+
+def test_credits_and_remaster_tags_dont_count_against_a_match():
+    want = Want("Bohemian Rhapsody - Remastered 2011", ["Queen"], 355)
+    video = Candidate("x", "Queen – Bohemian Rhapsody (Official Video Remastered)", "Queen Official", 359)
+    assert score(want, video).score >= ACCEPT
+    feat = Want("Stay (with Justin Bieber)", ["The Kid LAROI", "Justin Bieber"], 141)
+    audio = Candidate("x", "The Kid LAROI, Justin Bieber - STAY (Official Audio)", "TKL", 142)
+    assert score(feat, audio).score >= ACCEPT
+
+
+def test_song_and_artist_the_other_way_round():
+    want = Want("Darko", ["Freddie Dredd"], 110)
+    assert score(want, Candidate("x", "Darko - Freddie Dredd", "someone", 110)).score >= ACCEPT
+
+
+def test_accents_and_case_dont_matter():
+    want = Want("Inéz", ["Someone"], 180)
+    assert score(want, Candidate("x", "SOMEONE - INEZ", "Someone", 181)).score >= ACCEPT
+
+
+def test_nothing_to_choose_from():
+    assert best(Want("Song", ["A"], 100), []) == (None, None)
+
+
+def test_a_second_query_leaves_out_what_youtube_wont_search_for():
+    assert Want("Phonk Fucker", ["Faceless 1-7"], 93).queries == ["Faceless 1-7 Phonk Fucker", "Faceless 1-7 Phonk"]
+    assert Want("Darko", ["Ryan C."], 110).queries == ["Ryan C. Darko"]

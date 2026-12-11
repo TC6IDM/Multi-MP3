@@ -14,6 +14,8 @@ from typing import Any
 
 import psutil
 
+from src.downloaders.youtube import YouTubeMatcher
+from src.match import Scored, Want
 from src.utils import deno_path, subprocess_env
 
 # High-frequency subprocess output that must never reach the SSE stream.
@@ -260,19 +262,23 @@ class BaseDownloader(ABC):
     def search_and_download(self, title: str, artists: list[str],
                             playlist_dir: str, position: int | None = None,
                             padding: int = 2, timeout: int = 600,
-                            on_log: Callable[[str], None] | None = None) -> bool:
+                            duration: float | None = None,
+                            on_log: Callable[[str], None] | None = None) -> tuple[Scored | None, str]:
         """Last-resort recovery for a single track.
 
         spotdl picks a YouTube match itself and gives up if that one URL fails,
         so a track can be unavailable purely because of the candidate it chose.
-        Searching YouTube directly often finds a working alternative.
+        Searching YouTube directly often finds a working alternative. This used
+        to download the first result of `ytsearch1:` on trust; now ten results
+        are scored against the song (src/match.py) and only a close one is used.
 
-        Returns True if a file was produced.
+        Returns (the match that was downloaded, "") or (None, why not).
         """
         artist_str = ", ".join(a for a in artists if a)
-        query = f"{artist_str} {title}".strip() if artist_str else title.strip()
+        want = Want(title.strip(), [a for a in artists if a], duration)
+        query = want.query
         if not query:
-            return False
+            return None, "no title to search for"
 
         stem = f"{title} - {artist_str}" if artist_str else title
         if position:
@@ -288,6 +294,27 @@ class BaseDownloader(ABC):
         temp_stem = f".{stem}.recovering"
         temp = out_dir / f"{temp_stem}.mp3"
 
+        # Retry chatter belongs to the playlist that owns the track, not the
+        # global log, so it goes through on_log when one is supplied.
+        def say(msg: str, warn: bool = False) -> None:
+            if on_log:
+                on_log(msg)
+            else:
+                (self.logger.warning if warn else self.logger.info)(msg)
+
+        say(f"🔁 Retrying via YouTube search: {query}")
+        try:
+            found, closest = YouTubeMatcher(self.output_dir, self.cancel).find(want)
+        except Exception as e:
+            say(f"❌ YouTube search failed for {query}: {str(e)[:150]}", warn=True)
+            return None, f"the YouTube search failed ({str(e)[:150]})"
+        if found is None:
+            why = (f"no close match on YouTube (closest: {closest.describe()})" if closest
+                   else "nothing for it on YouTube")
+            say(f"❌ {query}: {why}", warn=True)
+            return None, why
+        say(f"🎯 {found.describe()} — {found.why}")
+
         deno = deno_path()
         cmd = [
             # This interpreter's yt-dlp, not whatever `yt-dlp` is on PATH — a
@@ -301,18 +328,9 @@ class BaseDownloader(ABC):
             "--ignore-errors", "--no-abort-on-error",
             "--force-overwrites",
             "--output", str(out_dir / f"{temp_stem}.%(ext)s"),
-            f"ytsearch1:{query}",
+            found.candidate.url,
         ]
 
-        # Retry chatter belongs to the playlist that owns the track, not the
-        # global log, so it goes through on_log when one is supplied.
-        def say(msg: str, warn: bool = False) -> None:
-            if on_log:
-                on_log(msg)
-            else:
-                (self.logger.warning if warn else self.logger.info)(msg)
-
-        say(f"🔁 Retrying via YouTube search: {query}")
         try:
             proc = subprocess.run(
                 cmd, cwd=str(self.output_dir), timeout=timeout, env=subprocess_env(),
@@ -322,27 +340,27 @@ class BaseDownloader(ABC):
         except subprocess.TimeoutExpired:
             say(f"⏰ Retry timed out: {query}", warn=True)
             self._remove_temp(out_dir, temp_stem)
-            return False
+            return None, "the YouTube match timed out"
         except Exception as e:
             say(f"Retry failed to start: {e}", warn=True)
-            return False
+            return None, f"the YouTube download didn't start ({e})"
 
-        # yt-dlp exits 0 even when a search yields nothing, so confirm the file
+        # yt-dlp can exit 0 without a file, so confirm there is one
         if temp.exists() and temp.stat().st_size > 0:
             try:
                 temp.replace(target)
             except OSError as e:
                 say(f"❌ Couldn't move the recovered file into place: {e}", warn=True)
                 self._remove_temp(out_dir, temp_stem)
-                return False
+                return None, f"couldn't move it into place ({e})"
             self._remove_temp(out_dir, temp_stem)
             say(f"✅ Recovered: {stem}")
-            return True
+            return found, ""
 
         self._remove_temp(out_dir, temp_stem)
         tail = (proc.stdout or "").strip().splitlines()[-1:] or [""]
-        say(f"❌ No YouTube match for {query}: {tail[0][:120]}", warn=True)
-        return False
+        say(f"❌ The YouTube match for {query} didn't download: {tail[0][:120]}", warn=True)
+        return None, f"the YouTube match didn't download ({tail[0][:120]})"
 
     @staticmethod
     def _remove_temp(folder: Path, temp_stem: str) -> None:

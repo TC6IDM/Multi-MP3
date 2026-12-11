@@ -256,9 +256,11 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── job_manager.py            # job lifecycle, queue, history
 │   ├── notify.py                 # ntfy / Discord notifications
 │   ├── maintenance.py            # versions, yt-dlp update, cleanup
+│   ├── match.py                  # is this YouTube upload the song? (scoring)
 │   └── downloaders/
 │       ├── ytdlp_engine.py       # in-app yt-dlp worker pool (SoundCloud + YouTube)
-│       ├── soundcloud.py / youtube.py
+│       ├── soundcloud.py         # client id, title + length backfill
+│       ├── youtube.py            # YouTube profile + search-and-match fallback
 │       ├── spotify.py            # spotdl + records against disk
 │       ├── spotdl_runner.py      # spotdl with the track-list handshake
 │       └── base.py               # subprocess runner, YouTube-search recovery

@@ -77,6 +77,9 @@ main.py / web_app.py
        ├─ YouTube    ─┐
        └─ SoundCloud ─┴─ YtDlpEngine (in-process yt-dlp, worker pool)
                               └─ AdaptiveRateLimiter (one per provider)
+       YouTubeMatcher (downloaders/youtube.py + src/match.py): songs the source
+       can't deliver (SoundCloud DRM, gone, blocked; spotdl's failed pick) are
+       searched on YouTube, scored, and downloaded only if clearly the same song
        DoneIndex (src/dedupe.py): a track in several playlists is fetched once,
        then copied (and retagged) into the others
        tidy_playlist (src/tidy.py): each playlist's files renamed to "(0001) Song",
@@ -97,6 +100,7 @@ main.py / web_app.py
 | `src/dedupe.py` | Done-track index across all records; copy + retag into another playlist. |
 | `src/tidy.py` | Clean titles, `(0001) Song.mp3` names, tags (`plan_for`), folder tidying + `_removed/`, background `Finisher`. |
 | `src/loudness.py` | Lossless levelling: ffmpeg ebur128 measure, MP3 global_gain shift (mp3gain's method). |
+| `src/match.py` | Pure scoring of YouTube search results against a wanted song (title, length, artist, version words); `ACCEPT` threshold. |
 | `src/health.py` | Per-provider failure history in `.cache/health.json` → "update yt-dlp" advice. |
 | `src/links.py` | links.txt ⇄ entries (label, on/off, markdown) preserving raw lines. |
 | `src/event_bus.py` | Replayable log: every event has a seq; readers keep cursors. |
@@ -106,7 +110,8 @@ main.py / web_app.py
 | `src/downloaders/ytdlp_engine.py` | yt-dlp as a library: resolve → reconcile → queue → workers → staging → promote. |
 | `src/downloaders/spotify.py` | spotdl command, track list from songs, file matching, set-aside/restore, reconcile. |
 | `src/downloaders/spotdl_runner.py` | Runs inside spotdl's venv; must not import `src`. |
-| `src/downloaders/soundcloud.py` | client_id resolution/cache, title backfill, engine profile. |
+| `src/downloaders/soundcloud.py` | client_id resolution/cache, title + length backfill, engine profile. |
+| `src/downloaders/youtube.py` | YouTube engine profile (`youtube_args`), and `YouTubeMatcher`: search → score → download, for the fallback and Spotify recovery. |
 | `src/downloaders/base.py` | Subprocess runner (spotdl) with handshake, YouTube-search recovery, kill-tree. |
 | `web_app.py` | REST + SSE + pages. User paths go through `_safe_path()`. Optional `BasicAuth` (pure ASGI). |
 | `templates/index.html` / `static/style.css` | The SPA (vanilla JS) and its single token-based stylesheet. |
@@ -125,7 +130,8 @@ connection replays from 0 (that's how a refreshed page rebuilds the Live tab),
 - `link.complete {provider, link, name, code}` — 0 done, 1 failed, 2 partial,
   3 cancelled (`src/models.py`).
 - `track.progress {provider, link, event, ...}` — `track`, `track_active`,
-  `track_complete` (engine: exact `index`; may carry `copied`/`recovered`),
+  `track_complete` (engine: exact `index`; may carry `copied`/`recovered`, and
+  `match {url,title,channel,score}` when the file came from a YouTube search),
   `track_failed` (`unavailable: true` for gone-at-source), `track_retry`,
   `searching`, `tally`, `error`.
 - `track.log {provider, link, line}` — per-playlist output. Sheddable.
@@ -263,6 +269,15 @@ until its replacement is complete. This bit us once:
   backfilled via `/tracks?ids=` in batches of 50.
 - Files are tagged album = playlist, album artist = playlist owner, track =
   position (`plan_for`); copies into another playlist are retagged.
+- **DRM:** SoundCloud streams many label/distributor releases only as
+  `ctr-`/`cbc-` encrypted HLS, and yt-dlp refuses them ("This video is DRM
+  protected" — 13 of GYM BANGERS' 182, mostly Ryan C.). That's the `drm`
+  failure kind: never retried on SoundCloud, looked for on YouTube instead
+  (`YtDlpEngine._from_youtube`); the record keeps `drm: true` so later runs
+  skip SoundCloud for it. The uploader is often the producer ("Darko" by Ryan
+  C. is Freddie Dredd's), which is why matching leans on the length.
+- Playlist entries carry no length; the backfill's `/tracks?ids=` call records
+  `duration_ms` (0 = asked, SoundCloud didn't say), once per track.
 - yt-dlp's SoundCloud `track` field is just the upload title again; only its
   `artists` (a label's publisher metadata) adds anything. YouTube's `track` is
   the real song (YouTube Music / "Music in this video") and is used as the title.
@@ -270,6 +285,12 @@ until its replacement is complete. This bit us once:
 **YouTube**
 - yt-dlp prints `Destination:` twice per track; needs Deno + `yt-dlp-ejs`.
 - Playlist URLs are usually `watch?v=…&list=…` — the key is the `list` id.
+- **Search** (`YouTubeMatcher.find`): a flat `ytsearch10:` is one request and
+  carries title, channel, length and views. YouTube Music's search URL returns
+  titles only (no artist, no length) — useless for matching. A query with a
+  swear word in it returns *nothing*, so the second query leaves those out.
+- Recovery used to take `ytsearch1:` on trust. Never go back to a blind first
+  result: it's often a music video with a skit, or a slowed + reverb edit.
 
 **Spotify**
 - **spotdl is the primary source** — no Spotify developer app needed. Spotify
@@ -338,6 +359,10 @@ verify, or strike through as they're dealt with.
   by it. ffprobe reads it as `title-sort`; iTunes writes it the same way.
 - The spotdl handshake under `-X utf8` was checked only with `--version`. Look
   for correct accents in the record after the next Spotify run.
+
+- The YouTube fallback in a real run. Rehearsed on GYM BANGERS' 13 DRM tracks
+  (search only: 13/13 matched, lengths within 3 s) and one real download.
+  The first SoundCloud run after it backfills lengths: ~1 request per 50 tracks.
 
 **Bugs or risks to fix**
 - `SpotifyDownloader.find_folder` relies on `Path.is_dir()`, which is False for

@@ -265,7 +265,13 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 }
 .run-bar fieldset { border: 0; margin: 0; padding: 0; display: flex; align-items: center; gap: 6px; }
 .run-bar legend { float: left; margin-right: 8px; font: 600 0.85rem var(--font-ui); color: var(--text-3); }
-.run-bar .btn-primary { margin-left: auto; min-height: 42px; padding: 0 20px; font-size: 1rem; }
+.run-bar .btn-primary { margin-left: auto; min-height: 42px; padding: 5px 20px; font-size: 1rem; }
+/* "Download 13 playlists" over "from YouTube, SoundCloud and Spotify": the
+   sources on one line beside it pushed the button onto a row of its own. */
+.btn-lines { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.25; }
+.btn-from { font-weight: 500; font-size: 0.8rem; }
+.btn-from:empty { display: none; }
+#provider-chips { flex-wrap: wrap; }
 .chip {
   display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
   padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line-strong);

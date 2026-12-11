@@ -9,7 +9,7 @@ from src import health
 from src.dedupe import DoneIndex, copy_track
 from src.downloaders.soundcloud import SoundCloudDownloader
 from src.downloaders.spotify import SpotifyDownloader, link_kind
-from src.downloaders.youtube import YouTubeDownloader
+from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher
 from src.downloaders.ytdlp_engine import YtDlpEngine
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, CODE_PARTIAL, LinkResult
 from src.ratelimit import AdaptiveRateLimiter
@@ -91,7 +91,8 @@ class Coordinator:
         self.tui.provider_status(provider, "rate", {"rate": round(limiter.rate, 1),
                                                     "workers": cfg.workers})
         engine = YtDlpEngine(profile, self.output_dir, self.logger, self.store, self.tui, self.cancel,
-                             done_index=self.done_index, finisher=self.finisher)
+                             done_index=self.done_index, finisher=self.finisher,
+                             matcher=YouTubeMatcher(self.output_dir, self.cancel))
         return engine.run(links)
 
     # ── Spotify ──────────────────────────────────────────────────────
@@ -325,23 +326,25 @@ class Coordinator:
                 continue
             if emit:
                 emit("track_retry", {"track_id": tid, "title": title})
+            ms = t.get("duration_ms")
             try:
-                ok = downloader.search_and_download(
+                found, why = downloader.search_and_download(
                     title=title, artists=artists, playlist_dir=playlist_dir,
-                    position=t.get("file_index"), padding=padding, on_log=say,
+                    position=t.get("file_index"), padding=padding,
+                    duration=ms / 1000 if ms else None, on_log=say,
                 )
             except Exception as e:
                 say(f"Retry crashed for {title}: {e}")
-                ok = False
+                found, why = None, f"the retry crashed ({e})"
 
-            if ok:
+            if found is not None:
                 recovered += 1
                 if emit:
-                    emit("track_complete", {"title": title, "recovered": True})
+                    emit("track_complete", {"title": title, "recovered": True, "match": found.record()})
             elif emit:
                 emit("track_failed", {
                     "track_id": tid, "title": title,
-                    "error": "No working source found on spotdl's match or a YouTube search",
+                    "error": f"spotdl's YouTube video wouldn't download, and {why}",
                 })
 
         say(f"🔁 Recovered {recovered}/{len(targets)} previously failed track(s)")

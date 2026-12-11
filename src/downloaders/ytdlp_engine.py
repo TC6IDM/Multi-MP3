@@ -32,7 +32,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yt_dlp
 from yt_dlp.networking.exceptions import HTTPError
@@ -40,11 +40,15 @@ from yt_dlp.utils import DownloadCancelled
 
 from src import health
 from src.dedupe import DoneIndex, copy_track
+from src.match import Want
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, CODE_PARTIAL, LinkResult
 from src.ratelimit import AdaptiveRateLimiter
 from src.state import DONE, FAILED, PENDING, UNAVAILABLE, PlaylistState, StateStore, read_legacy_archive
-from src.tidy import Finisher, finish_file, match_files, plan_for, replace_superseded, tidy_playlist
+from src.tidy import Finisher, finish_file, match_files, plan_for, replace_superseded, song_for, tidy_playlist
 from src.tui import DownloadProgress
+
+if TYPE_CHECKING:
+    from src.downloaders.youtube import YouTubeMatcher
 
 # ── Failure classification ──────────────────────────────────────────────
 
@@ -53,6 +57,8 @@ class Failure:
     # rate_limited — the source is pushing back; pause everything and retry
     # forbidden    — 401/403; on SoundCloud a stale client_id or a rate limit
     # unavailable  — gone at the source; retrying can't help
+    # drm          — the source only streams it encrypted (SoundCloud does this
+    #                to label releases); retrying can't help either
     # error        — anything else; retried a few times, then recorded failed
     # cancelled    — Cancel was pressed mid-track; the track stays pending
     kind: str
@@ -86,6 +92,9 @@ def _retry_after(headers: Any) -> float | None:
 def classify(exc: BaseException) -> Failure:
     """Decide what a yt-dlp failure means for the run."""
     message = re.sub(r"^ERROR:\s*", "", str(exc)).strip() or exc.__class__.__name__
+    # yt-dlp's bug-report boilerplate filled the 300 characters a record keeps
+    # for the reason, and pushed what the YouTube fallback found off the end.
+    message = re.sub(r";?\s*please report this issue on\b.*$", "", message, flags=re.I | re.S).strip() or message
     status, headers = None, None
     # The HTTP status is the most reliable signal, but yt-dlp wraps it:
     # DownloadError(exc_info) → ExtractorError(.cause) → HTTPError.
@@ -112,6 +121,8 @@ def classify(exc: BaseException) -> Failure:
         return Failure("rate_limited", message, _retry_after(headers))
     if status in (401, 403) or "http error 403" in low or "http error 401" in low:
         return Failure("forbidden", message)
+    if "drm protected" in low or "drm-protected" in low:
+        return Failure("drm", message)
     if "requested format" in low:
         return Failure("error", message)   # "Requested format is not available" isn't the track being gone
     if status in (404, 410) or any(m in low for m in _UNAVAILABLE_MARKERS):
@@ -240,6 +251,11 @@ class _Track:
     index: int
     entry: dict[str, Any]
     attempts: int = 0
+    miss: str = ""          # why the YouTube fallback didn't find it
+
+
+# YouTube's stand-ins for videos it no longer shows: nothing to search for.
+_PLACEHOLDER = re.compile(r"^\[(?:deleted|private|unavailable) video\]$", re.I)
 
 
 class _YdlLogger:
@@ -283,10 +299,14 @@ class YtDlpEngine:
                  store: StateStore, progress: DownloadProgress,
                  cancel: threading.Event | None = None,
                  done_index: DoneIndex | None = None,
-                 finisher: Finisher | None = None) -> None:
+                 finisher: Finisher | None = None,
+                 matcher: YouTubeMatcher | None = None) -> None:
         self.p = profile
         # Tracks already downloaded for another playlist are copied, not fetched.
         self.done_index = done_index
+        # Songs the source can't deliver (encrypted, gone, blocked) are looked
+        # for on YouTube instead of being left out (_from_youtube).
+        self.matcher = matcher
         # Tags and volume for files that predate this run (new downloads are
         # finished by the worker before they're moved into place).
         self.finisher = finisher
@@ -554,14 +574,19 @@ class YtDlpEngine:
             seen.add(key)
             artist = entry.get("uploader") or entry.get("channel") or ""
             known = st.track(key) or {}
+            duration = entry.get("duration")
             tracks.append({
                 "key": key, "index": int(index), "id": entry.get("id"),
                 # Titles a previous run learned beat a stub with none.
                 "title": entry.get("title") or known.get("title") or "",
                 "artists": [artist] if artist else (known.get("artists") or []),
+                # What tells a YouTube match apart from a song of the same
+                # name (src/match.py). 0 = asked, the source didn't say.
+                "duration_ms": (int(duration * 1000) if isinstance(duration, (int, float)) and duration > 0
+                                else known.get("duration_ms")),
                 "entry": entry,
             })
-        if self.p.backfill and any(not t["title"] for t in tracks):
+        if self.p.backfill and any(not t["title"] or t["duration_ms"] is None for t in tracks):
             try:
                 self.p.backfill(self, tracks)
             except Exception as e:
@@ -589,6 +614,7 @@ class YtDlpEngine:
                 "artists": t.get("artists") or [], "id": t["key"],
                 "status": {DONE: "downloaded", UNAVAILABLE: "unavailable"}.get(status, "pending"),
                 "error": t.get("error") or "", "archived": status == DONE,
+                **({"recovered": True, "match": t["match"]} if status == DONE and t.get("match") else {}),
             })
             if status in (PENDING, FAILED):
                 items.append(_Track(pl=pl, key=t["key"], index=int(t.get("index") or 0),
@@ -652,6 +678,14 @@ class YtDlpEngine:
         pl = item.pl
         if self._copy_duplicate(item):
             return
+        known = (pl.state.track(item.key) if pl.state else None) or {}
+        if known.get("drm") and self.matcher is not None:
+            # Encrypted at the source last time: asking SoundCloud again costs
+            # a request from its budget and gets the same answer.
+            self._start_playlist(pl)
+            self._emit(pl, "track", {"current": item.index, "total": pl.total})
+            self._handle_failure(item, Failure("drm", "DRM protected (seen on an earlier run)"), time.time(), queue)
+            return
         if not self.p.limiter.acquire(self._stop):
             queue.put(item, front=True)
             return
@@ -678,8 +712,24 @@ class YtDlpEngine:
                                  issued, queue)
             return
         assert pl.state is not None
+        pl.state.note(item.key, **self._song_meta(info))
+        try:
+            path = self._land(item, staged)
+        except OSError as e:
+            # Typically the old copy is open in a player (Windows locks it).
+            self._handle_failure(item, Failure("error", f"Couldn't replace the existing file: {e}"),
+                                 issued, queue)
+            return
+        self.p.limiter.on_success()
+        self._emit(pl, "track_complete", {"index": item.index, "title": path.stem})
+        self._track_finished(pl)
+
+    def _land(self, item: _Track, staged: Path, **record: Any) -> Path:
+        """Tag, level and move a downloaded file into its playlist folder, and
+        record the track done. Raises OSError if it can't be moved into place."""
+        pl = item.pl
+        assert pl.state is not None
         st = pl.state
-        st.note(item.key, **self._song_meta(info))
         plan = plan_for(st, st.track(item.key) or {})
         finished = None
         try:
@@ -690,24 +740,16 @@ class YtDlpEngine:
         except Exception as e:
             self._log(pl, f"⚠️ #{item.index}: couldn't tag or level it ({e}) — keeping it as downloaded")
         target = (self.output_dir / pl.folder / plan.name) if plan.name and pl.folder else None
-        try:
-            path = self._promote(staged, target)
-        except OSError as e:
-            # Typically the old copy is open in a player (Windows locks it).
-            self._handle_failure(item, Failure("error", f"Couldn't replace the existing file: {e}"),
-                                 issued, queue)
-            return
+        path = self._promote(staged, target)
         # A re-download under a new name replaces the old copy, not joins it.
         replace_superseded(st, item.key, path)
         extra: dict[str, Any] = {"tagged": plan.sig, "gain": finished.gain} if finished else {}
-        st.mark(item.key, DONE, file=path, **extra)
+        st.mark(item.key, DONE, file=path, **extra, **record)
         if self.done_index is not None:
             self.done_index.add(self.provider, item.entry.get("id"), path)
-        self.p.limiter.on_success()
         with self._lock:
             self._downloaded += 1
-        self._emit(pl, "track_complete", {"index": item.index, "title": path.stem})
-        self._track_finished(pl)
+        return path
 
     def _song_meta(self, info: dict[str, Any] | None) -> dict[str, Any]:
         """What the source says the song is, beyond the upload's title."""
@@ -821,11 +863,25 @@ class YtDlpEngine:
             self._emit(pl, "track_retry", {"index": item.index})
             queue.put(item, front=True)
             return
-        if f.kind == "unavailable":
+        if f.kind in ("unavailable", "drm"):
+            if self._from_youtube(item, f):
+                return
+            if self.cancel.is_set():
+                queue.put(item, front=True)   # stays to do, like any track Stop interrupts
+                return
             assert pl.state is not None
-            pl.state.mark(item.key, UNAVAILABLE, error=f.message)
-            self._emit(pl, "track_failed", {"index": item.index, "error": f.message[:200],
-                                            "unavailable": True})
+            miss = f", and {item.miss}" if item.miss else ""
+            if f.kind == "drm":
+                # Failed rather than unavailable, so the next run looks on
+                # YouTube again — but never asks SoundCloud again (_process).
+                message = f"Encrypted on {self.p.label} (DRM){miss}"
+                pl.state.mark(item.key, FAILED, error=message, drm=True)
+                self._emit(pl, "track_failed", {"index": item.index, "error": message[:200]})
+            else:
+                message = f"{f.message[:150]}{miss}"
+                pl.state.mark(item.key, UNAVAILABLE, error=message)
+                self._emit(pl, "track_failed", {"index": item.index, "error": message[:200],
+                                                "unavailable": True})
             self._track_finished(pl)
             return
         item.attempts += 1
@@ -835,6 +891,57 @@ class YtDlpEngine:
             queue.put(item)   # to the back: give whatever it was time to clear
             return
         self._record_failure(item, f.message)
+
+    def _from_youtube(self, item: _Track, f: Failure) -> bool:
+        """Find the song on YouTube when its source can't deliver it.
+
+        SoundCloud streams many label releases encrypted only (13 of GYM
+        BANGERS' 182 tracks: "This video is DRM protected"), and uploads get
+        deleted or region-blocked. Those used to be left out. One search, scored
+        by src/match.py; nothing is downloaded unless a result is clearly the
+        same song. True if the track is now done; if not, item.miss says why.
+        """
+        pl = item.pl
+        if self.matcher is None or pl.state is None or not pl.folder or self._stopping():
+            return False
+        t = pl.state.track(item.key) or {}
+        title, artist = song_for(self.provider, t)
+        if not title or _PLACEHOLDER.match(title) or not plan_for(pl.state, t).name:
+            return False
+        uploaders = [str(a) for a in t.get("artists") or [] if a]
+        ms = t.get("duration_ms")
+        want = Want(title, list(dict.fromkeys(a for a in [artist, *uploaders] if a)),
+                    ms / 1000 if ms else None)
+        why = (f"is encrypted on {self.p.label} (DRM)" if f.kind == "drm"
+               else f"isn't available on {self.p.label}")
+        self._emit(pl, "track_retry", {"index": item.index})
+        self._log(pl, f"🔎 #{item.index} {why} — searching YouTube for “{want.query}”")
+        try:
+            own_id = str(item.entry.get("id") or "")
+            found, closest = self.matcher.find(want, exclude={own_id} if own_id else None)
+            if found is None:
+                item.miss = (f"no close match on YouTube (closest: {closest.describe()})" if closest
+                             else "nothing for it on YouTube")
+                self._log(pl, f"❌ #{item.index}: {item.miss}")
+                return False
+            self._log(pl, f"🎯 #{item.index}: {found.describe()} — {found.why}")
+            staged = self.matcher.download(found.candidate.url, self.staging / "youtube-match",
+                                           re.sub(r"[^\w-]+", "_", item.key)[:80])
+            if staged is None:
+                raise RuntimeError("yt-dlp finished without producing a file")
+            match = found.record()
+            path = self._land(item, staged, match=match, **({"drm": True} if f.kind == "drm" else {}))
+        except Exception as e:
+            failure = classify(e)
+            if failure.kind != "cancelled":
+                item.miss = f"the YouTube match failed ({failure.message[:150]})"
+                self._log(pl, f"❌ #{item.index}: {item.miss}")
+            return False
+        self._log(pl, f"✅ #{item.index} downloaded from YouTube instead")
+        self._emit(pl, "track_complete", {"index": item.index, "title": path.stem,
+                                          "recovered": True, "match": match})
+        self._track_finished(pl)
+        return True
 
     def _record_failure(self, item: _Track, message: str) -> None:
         pl = item.pl

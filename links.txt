@@ -3,18 +3,18 @@
 
 #https://open.spotify.com/playlist/1mmTArDUzA1VKiBNv6aKyE?si=665e0e7bb93a4b18 test
 
-#https://open.spotify.com/artist/1uRVM0wBdtyEuU582EeKJM?si=366b5c1dfa4643cb Notion
-#https://open.spotify.com/playlist/0PvznQUIyMYYr6AqJZsqpb?si=96ed25cc567543d3 country
-#https://open.spotify.com/playlist/4NaUts1C5AFpYs05RgldDM?si=c683809ea71b4f1d Dad Rock
+https://open.spotify.com/artist/1uRVM0wBdtyEuU582EeKJM?si=366b5c1dfa4643cb Notion
+https://open.spotify.com/playlist/0PvznQUIyMYYr6AqJZsqpb?si=96ed25cc567543d3 country
+https://open.spotify.com/playlist/4NaUts1C5AFpYs05RgldDM?si=c683809ea71b4f1d Dad Rock
 #https://open.spotify.com/playlist/7iQO3DjW2vTZHCrmPvPatH?si=ee49945ec9e24620 Grime House
 #https://open.spotify.com/playlist/6c3zwaoKI7hqYe44wp2qju?si=34e90106425543c4 UKG
-#https://open.spotify.com/artist/7sfn5Z6ItzDkOF9cYzxWPZ?si=fd782a0e9b764902 Jigitz
+https://open.spotify.com/artist/7sfn5Z6ItzDkOF9cYzxWPZ?si=fd782a0e9b764902 Jigitz
 #https://open.spotify.com/track/0PBQS0GycsYJ4yJJRjAIXU?si=e78c1e33c48b48dd
 #https://open.spotify.com/album/5nY7Z4vvGxGsnPWaiTQa5y?si=Jazh1hJuRv-RZ54SlEMW3w
-#https://open.spotify.com/playlist/0PvznQUIyMYYr6AqJZsqpb?si=886cd3753c72470a COUNTRY
+https://open.spotify.com/playlist/0PvznQUIyMYYr6AqJZsqpb?si=886cd3753c72470a COUNTRY
 
 
-#https://www.youtube.com/watch?v=9Bx76EQZIew&list=PLQylghHje1b94Yfl5fx8ZHbN99K7gH1xz youtube music
+https://www.youtube.com/watch?v=9Bx76EQZIew&list=PLQylghHje1b94Yfl5fx8ZHbN99K7gH1xz youtube music
 
 #https://soundcloud.com/tc6idm/sets/new-1 new soundcloud link
 
@@ -25,8 +25,9 @@
 https://open.spotify.com/playlist/0SeWUhJeF037ZDWZeBxEZl?si=3304a92f7be143cb Speed Garage
 https://open.spotify.com/playlist/41TrZuBoO5HGF0Xt970jcK?si=d5e0268729314eb1 Speed Garage 2026
 
-https://www.youtube.com/watch?v=VyaRBCLkJ7Y&list=PLKVFRn2tNFqY music 2 playlist 
+https://www.youtube.com/watch?v=VyaRBCLkJ7Y&list=PLKVFRn2tNFqY music 2 playlist
 
 https://soundcloud.com/tc6idm/sets/soundcloud2?si=3baed1ef5a8a4a62b07be0ec54db9933&utm_source=clipboard&utm_medium=text&utm_campaign=social_sharing soundcloud 2
 https://soundcloud.com/tc6idm/sets/gym-bangers?si=694aee8a63c74c298eebbf0085c0ee31&utm_source=clipboard&utm_medium=text&utm_campaign=social_sharing gym bangers
-https://soundcloud.com/user-579726783/sets/tren-twins-anabolic-af tren twins
+#https://soundcloud.com/user-579726783/sets/tren-twins-anabolic-af tren twins
+https://open.spotify.com/playlist/7saDlcibfqzFJCegMUtio5?si=264e0a8bbffe43bd Cotty 26

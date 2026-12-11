@@ -1,0 +1,242 @@
+"""Is this YouTube upload the song we're after?
+
+Recovery used to search with `ytsearch1:` and keep whatever came first. That
+fails in both directions: the top result is often a music video with a skit
+or a slowed + reverb edit (wrong song, kept anyway), and when it doesn't
+download the track is simply left out even though result #3 was the official
+audio.
+
+Now the search returns up to ten candidates, each scored against what the
+playlist says the song is, and the best one is used only if it's close enough:
+
+  - title    — the song's words appear in the upload's title, with few extra
+               ones. "Artist - Song" uploads are split with tidy.clean_title, and
+               either side may be the song ("Darko - Freddie Dredd" happens).
+  - duration — the strongest signal there is. A SoundCloud uploader is often the
+               producer or a label ("Darko" by Ryan C. is "Freddie Dredd - Darko"
+               on YouTube), so a title with a one-word name like that can only
+               be trusted when the length agrees too.
+  - artist   — a bonus when any of the artists shows up in the title or channel.
+  - versions — "remix", "slowed", "live", "1 hour" and the like in the upload
+               but not in the song mean a different recording.
+
+Pure functions only: the searching and downloading live in
+src/downloaders/youtube.py, and tests/test_match.py runs on real results.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from difflib import SequenceMatcher
+from typing import Any
+
+from src.tidy import clean_title, uploader_name
+
+# Good enough to download. Tuned on real searches: right songs land at 0.8+,
+# a same-titled song by someone else at 0.5–0.65 (its length gives it away).
+ACCEPT = 0.70
+
+# Words that say nothing about which song it is.
+_STOP = {"the", "a", "an", "and", "of", "x", "feat", "ft", "featuring", "with", "prod",
+         "produced", "by", "vs", "&"}
+# Upload chatter tidy.clean_title doesn't strip when it isn't in brackets.
+_NOISE = {"official", "video", "audio", "music", "lyric", "lyrics", "visualizer", "visualiser",
+          "hd", "hq", "4k", "mv", "clip", "explicit", "topic", "free", "dl", "download", "premiere",
+          "exclusive", "out", "now", "new", "full", "song", "track"}
+# A song's title can carry these without them changing which song it is
+# ("Song - Remastered 2011", "Song - Radio Edit").
+_OPTIONAL = {"remaster", "remastered", "version", "single", "album", "mono", "stereo", "original",
+             "radio", "edit", "mix", "deluxe", "explicit", "clean"}
+# In the upload but not the song: a different recording.
+_VERSIONS = {"remix", "rmx", "live", "cover", "sped", "speed", "slowed", "reverb", "nightcore",
+             "8d", "instrumental", "karaoke", "acapella", "acoustic", "extended", "loop", "hour",
+             "hours", "boosted", "mashup", "reaction", "tutorial", "type", "bootleg", "flip", "vip",
+             "rework", "chopped", "screwed", "daycore", "piano", "orchestral", "lofi", "concert",
+             "remake", "dub"}
+# "(feat. Someone)", "(prod. Someone)", "ft. Someone" — credits, not title words.
+_CREDIT = re.compile(r"[(\[]\s*(?:feat\.?|ft\.?|featuring|with|prod\.?|produced\s+by)\s+([^)\]]*)[)\]]"
+                     r"|\s(?:feat\.?|ft\.?|featuring)\s+(.*)$", re.I)
+_YEAR = re.compile(r"^(?:19|20)\d\d$")
+_SWEARING = re.compile(r"[\w*]*(?:fuck|f\*ck|shit|cunt|bitch|nigg|pussy|dick|cock|whore|slut)[\w*]*", re.I)
+
+
+def fold(text: str) -> str:
+    """Lowercase, accents off, "&" as "and": the form two titles are compared in."""
+    text = unicodedata.normalize("NFKD", text or "")
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return text.lower().replace("&", " and ").replace("’", "'")
+
+
+def tokens(text: str) -> list[str]:
+    return [w.replace("'", "") for w in re.findall(r"[^\W_]+(?:'[^\W_]+)*", fold(text))]
+
+
+def _credits(title: str) -> tuple[str, list[str]]:
+    """(title without "(feat. X)"-style credits, the credited names)."""
+    names: list[str] = []
+
+    def take(m: re.Match[str]) -> str:
+        names.append(m.group(1) or m.group(2) or "")
+        return " "
+    return _CREDIT.sub(take, title or "").strip(), [n for n in names if n.strip()]
+
+
+def _same(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    # "colour"/"color", "tonite"/"tonight": a near miss on a longer word.
+    return min(len(a), len(b)) >= 4 and SequenceMatcher(None, a, b).ratio() >= 0.85
+
+
+def _hits(want: list[str], have: list[str]) -> int:
+    return sum(1 for w in want if any(_same(w, h) for h in have))
+
+
+@dataclass(frozen=True)
+class Candidate:
+    url: str
+    title: str
+    channel: str = ""
+    duration: float | None = None      # seconds
+    views: int | None = None
+    id: str = ""
+
+    @classmethod
+    def from_entry(cls, e: dict[str, Any]) -> Candidate | None:
+        """A flat yt-dlp search result (one search request, no per-video ones)."""
+        url = e.get("webpage_url") or e.get("url")
+        if not url or not e.get("title"):
+            return None
+        if e.get("live_status") in ("is_live", "is_upcoming"):
+            return None
+        dur = e.get("duration")
+        return cls(url=str(url), title=str(e["title"]),
+                   channel=str(e.get("channel") or e.get("uploader") or ""),
+                   duration=float(dur) if isinstance(dur, (int, float)) and dur > 0 else None,
+                   views=int(e["view_count"]) if isinstance(e.get("view_count"), int) else None,
+                   id=str(e.get("id") or ""))
+
+
+@dataclass
+class Scored:
+    candidate: Candidate
+    score: float
+    why: str = ""
+
+    def describe(self) -> str:
+        return f"“{self.candidate.title}” ({round(self.score * 100)}%)"
+
+    def record(self) -> dict[str, Any]:
+        """What the track's record (and the Live tab) keep about where it came from."""
+        c = self.candidate
+        return {"url": c.url, "title": c.title, "channel": c.channel, "score": round(self.score, 2)}
+
+
+@dataclass
+class Want:
+    """The song as the playlist knows it."""
+    title: str
+    artists: list[str] = field(default_factory=list)
+    duration: float | None = None      # seconds
+
+    @property
+    def query(self) -> str:
+        artist = next((a for a in self.artists if a), "")
+        return f"{artist} {self.title}".strip()
+
+    @property
+    def queries(self) -> list[str]:
+        """What to search for, in order. YouTube answers a query with a swear
+        word in it with nothing at all ("Faceless 1-7 Phonk Fucker": 0 results,
+        "Faceless 1-7 Phonk": the song first), so a second try leaves them out."""
+        first = self.query
+        clean = re.sub(r"\s+", " ", _SWEARING.sub(" ", first)).strip()
+        return [q for q in dict.fromkeys([first, clean]) if q]
+
+
+def _title_score(want: list[str], side: str, explained: set[str]) -> tuple[float, list[str]]:
+    """How well one side of an upload's title names the song: recall of the
+    song's words, discounted for words the song doesn't have."""
+    have = [w for w in tokens(side) if w not in _STOP]
+    if not want or not have:
+        return 0.0, []
+    hit = _hits(want, have)
+    extra = [w for w in have if w not in _NOISE and w not in explained and not _YEAR.match(w)
+             and not any(_same(w, x) for x in want)]
+    recall = hit / len(want)
+    precision = hit / (hit + 0.5 * len(extra)) if hit else 0.0
+    return recall * precision, extra
+
+
+def score(want: Want, cand: Candidate) -> Scored:
+    """0–1: how sure we are that `cand` is `want`."""
+    song, featured = _credits(clean_title(want.title)[0])
+    required = [w for w in tokens(song) if w not in _STOP and w not in _OPTIONAL and not _YEAR.match(w)]
+    if not required:
+        required = [w for w in tokens(song) if w not in _STOP] or tokens(want.title)
+    artist_words = {w for a in [*want.artists, *featured] for w in tokens(a)} - _STOP
+    channel = uploader_name(cand.channel)
+    explained = artist_words | set(tokens(channel))
+
+    # The upload's title, as "Artist - Song" or the other way round.
+    c_song, c_artist = clean_title(cand.title, channel)
+    c_song, c_featured = _credits(c_song)
+    explained |= {w for n in c_featured for w in tokens(n)}
+    title, _ = _title_score(required, c_song, explained)
+    if c_artist:
+        swapped, _ = _title_score(required, c_artist, explained | set(tokens(c_song)))
+        title = max(title, swapped * 0.9)
+    if title < 0.5:
+        return Scored(cand, title * 0.5, "title differs")
+
+    parts: list[tuple[float, float]] = [(title, 0.55)]
+    why = [f"title {title:.2f}"]
+
+    if want.duration and cand.duration:
+        diff = abs(want.duration - cand.duration)
+        # Spotify and YouTube disagree by a second or two; a music video's
+        # intro, a sped-up cut or an extended mix is off by far more.
+        if diff > max(12.0, want.duration * 0.10):
+            return Scored(cand, 0.3, f"length off by {diff:.0f}s")
+        dur = 1.0 if diff <= 3 else 0.8 if diff <= 8 else 0.5 if diff <= 15 else 0.2
+        parts.append((dur, 0.30))
+        why.append(f"length ±{diff:.0f}s")
+
+    everything = set(tokens(cand.title)) | set(tokens(channel))
+    named = [a for a in want.artists if a]
+    artist_hit = any(set(tokens(a)) - _STOP and set(tokens(a)) - _STOP <= everything for a in named)
+    if named:
+        parts.append((1.0 if artist_hit else 0.0, 0.15))
+        why.append("artist" if artist_hit else "artist not named")
+
+    total = sum(s * w for s, w in parts) / sum(w for _, w in parts)
+
+    # A different recording of the same song.
+    song_words = set(tokens(want.title))
+    versions = {w for w in tokens(cand.title) if w in _VERSIONS and w not in song_words}
+    if versions:
+        total -= min(0.6, 0.3 * len(versions))
+        why.append("version: " + ", ".join(sorted(versions)))
+
+    # Tie-breaks: official audio over a video with a skit, a popular upload over a reupload.
+    low = fold(cand.title + " " + cand.channel)
+    if cand.channel.endswith(" - Topic") or "official audio" in low:
+        total += 0.03
+    if cand.views:
+        total += 0.03 * min(1.0, math.log10(max(cand.views, 1)) / 7)
+
+    # Without a length to go on, a short title alone is too easy to share.
+    if not (want.duration and cand.duration) and not artist_hit and len(required) < 3:
+        total = min(total, ACCEPT - 0.01)
+        why.append("unconfirmed")
+    return Scored(cand, max(0.0, min(1.0, total)), ", ".join(why))
+
+
+def best(want: Want, candidates: list[Candidate]) -> tuple[Scored | None, Scored | None]:
+    """(the match to use or None, the closest candidate whatever its score)."""
+    ranked = sorted((score(want, c) for c in candidates), key=lambda s: s.score, reverse=True)
+    top = ranked[0] if ranked else None
+    return (top if top and top.score >= ACCEPT else None), top
