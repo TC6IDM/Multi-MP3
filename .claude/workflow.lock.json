@@ -1,6 +1,6 @@
 {
-  "version": "0.22.0",
-  "commit": "e992cbe",
+  "version": "0.23.0",
+  "commit": "a67d053",
   "prefix": "mmp",
   "design": false,
   "syncedAt": "2026-12-11",
@@ -9,11 +9,11 @@
     ".claude/skills/mmp-issues/board-cache.mjs": "eb829bd81ea2400d",
     ".claude/skills/mmp-issues/board-plan.mjs": "c7b81cd956339bd7",
     ".claude/skills/mmp-issues/board-sync.mjs": "352095a8317a2872",
-    ".claude/skills/mmp-issues/bootstrap.mjs": "fb6a683c14a45cc7",
+    ".claude/skills/mmp-issues/bootstrap.mjs": "7027ad93bde96f58",
     ".claude/skills/mmp-issues/create-issues.mjs": "0a3e31797686c1ef",
     ".claude/skills/mmp-issues/gh.mjs": "ecb901b40731c52b",
-    ".claude/skills/mmp-issues/inbox-rules.mjs": "7224aa39bc0ed416",
-    ".claude/skills/mmp-issues/inbox.mjs": "e1060287dd43e3cf",
+    ".claude/skills/mmp-issues/inbox-rules.mjs": "37ec5185da25acf4",
+    ".claude/skills/mmp-issues/inbox.mjs": "278a258f826489d1",
     ".claude/skills/mmp-issues/ready-rules.mjs": "4f2329fd36b0dd2c",
     ".claude/skills/mmp-issues/sync-board.mjs": "6b792d88134972f3",
     ".claude/skills/mmp-issues/watch-video.mjs": "64e01f6bf06a347d",
@@ -30,14 +30,14 @@
     ".claude/tests/board.test.mjs": "3d3908482b330e8d",
     ".claude/tests/gh.test.mjs": "52411e032b2e7ba7",
     ".claude/tests/guard.test.mjs": "3c62130cdcfe8276",
-    ".claude/tests/inbox.test.mjs": "a94b31d230693f91",
+    ".claude/tests/inbox.test.mjs": "4792cdb0a6b00a59",
     ".claude/tests/permission.test.mjs": "dbd0ddfdd1985532",
     ".claude/tests/sprint.test.mjs": "446b1ae9e0d3d115",
     ".claude/skills/mmp-sprint/repo.mjs": "8a1ecdb21b659366",
     ".claude/hooks/repo.mjs": "0492a049be00c3de",
-    ".claude/skills/mmp-issues/SKILL.md": "8f3722845270b692",
-    ".claude/skills/mmp-sprint/SKILL.md": "d33daab78e7f1482",
+    ".claude/skills/mmp-issues/SKILL.md": "5e1faf6836ae0ea9",
+    ".claude/skills/mmp-sprint/SKILL.md": "92a50f07d8e92eae",
     ".claude/skills/mmp-workflow-sync/SKILL.md": "88776365cafdeea6",
-    ".claude/skills/mmp-untangle/SKILL.md": "8d5323bbf23fa8da"
+    ".claude/skills/mmp-untangle/SKILL.md": "915ee04225a4a866"
   }
 }

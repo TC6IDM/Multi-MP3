@@ -2,7 +2,8 @@
 // Run: node --test .claude/tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LOGGED, withLog, sortInbox, refuseLog, standInBody, standInText, foldPlan } from '../skills/mmp-issues/inbox-rules.mjs';
+import * as config from '../skills/mmp-issues/config.mjs';
+import { LOGGED, inboxIssue, withLog, sortInbox, refuseLog, standInBody, standInText, foldPlan } from '../skills/mmp-issues/inbox-rules.mjs';
 
 const comment = (id, body) => ({ id, body, html_url: `https://github.com/o/r/issues/1#issuecomment-${id}` });
 
@@ -56,4 +57,25 @@ test('fold: folds, deletes a stand-in already folded, leaves one whose comment i
   assert.equal(plan[0].target.id, 30);
   assert.equal(plan[0].text, '#41');
   assert.equal(plan[2].target, null);
+});
+
+test('the Inbox reads the same in every repo; only its parts, example and privacy line differ', () => {
+  const one = inboxIssue({ PLATFORM: { a: 'App' } });
+  const many = inboxIssue({ PLATFORM: { a: 'Web', b: 'Server', c: 'Site' }, PUBLIC_BOARD: true, INBOX: { example: 'the list jumps', keepOut: 'no account names' } });
+  assert.equal(one.title, many.title);
+  assert.match(one.title, /^📥 Inbox: /);
+  assert.ok(!one.body.includes('sub-issue'), 'one part: nothing to split');
+  assert.ok(!one.body.includes('public'), 'a private repo says nothing about being public');
+  assert.match(many.body, /one sub-issue per part when it touches more than one \(Web, Server or Site\)/);
+  assert.match(many.body, /"the list jumps"/);
+  assert.match(many.body, /\*\*This repo is public\*\*.*no account names\./);
+  for (const { body } of [one, many]) {
+    assert.match(body, /## How it works\n\n1\. .*\n2\. .*\n3\. /);
+    assert.match(body, /Keep this issue open and pinned\.$/);
+  }
+});
+
+test("this repo's own config makes a whole Inbox", () => {
+  const { title, body } = inboxIssue(config);
+  assert.ok(title && !/undefined|\[object/.test(body), body);
 });

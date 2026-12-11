@@ -16,11 +16,15 @@
 //   node .claude/skills/<prefix>-issues/inbox.mjs fold
 //     Moves every stand-in reply's text under the comment it answers and deletes the stand-in.
 //     Run it at the start of every Inbox pass.
+//   node .claude/skills/<prefix>-issues/inbox.mjs format
+//     Gives the Inbox the shared title and text (inbox-rules.mjs inboxIssue, the same in every repo).
+//     Only the issue's own title and text: the comments are never touched. Prints the old text first.
 //   Add --dry to print what would happen without changing anything.
 import { gh as ghRun } from './gh.mjs';
-import { REPO, PREFIX } from './config.mjs';
-import { LOGGED, withLog, sortInbox, refuseLog, standInBody, foldPlan } from './inbox-rules.mjs';
+import * as config from './config.mjs';
+import { LOGGED, inboxIssue, withLog, sortInbox, refuseLog, standInBody, foldPlan } from './inbox-rules.mjs';
 export { LOGGED };
+const { REPO, PREFIX } = config;
 
 const args = process.argv.slice(2);
 const [action, idArg] = args;
@@ -94,7 +98,14 @@ if (action === 'count') {
     folded += 1;
   }
   console.log(folded ? `${folded} folded` : 'no stand-in replies');
+} else if (action === 'format') {
+  const n = inboxNumber();
+  const want = inboxIssue(config);
+  const have = ghJson(['issue', 'view', String(n), '--repo', REPO, '--json', 'title,body']);
+  if (have.title === want.title && have.body.replace(/\r\n/g, '\n').trim() === want.body) { console.log(`Inbox #${n}: has the shared title and text already`); process.exit(0); }
+  console.log(`Inbox #${n} was:\n${have.title}\n\n${have.body.trim()}\n\n--- ${dry ? '[dry] would become' : 'now'}:\n${want.title}\n\n${want.body}`);
+  if (!dry) gh(['issue', 'edit', String(n), '--repo', REPO, '--title', want.title, '--body', want.body]);
 } else {
-  console.error('usage: inbox.mjs pending | count [--json|--hook] | log <commentId> --text "…" [--add] | fold  [--dry]');
+  console.error('usage: inbox.mjs pending | count [--json|--hook] | log <commentId> --text "…" [--add] | fold | format  [--dry]');
   process.exit(1);
 }

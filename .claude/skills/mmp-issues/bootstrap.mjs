@@ -12,9 +12,11 @@
 import { gh } from './gh.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { OWNER, REPO, PROJECT, LABELS, MILESTONES, BOARD, PREFIX } from './config.mjs';
+import * as config from './config.mjs';
+import { inboxIssue } from './inbox-rules.mjs';
 import { planBoard, withProjectNumber, describe } from './board-plan.mjs';
 
+const { OWNER, REPO, PROJECT, LABELS, MILESTONES, BOARD, PREFIX } = config;
 const args = process.argv.slice(2);
 const dry = args.includes('--dry');
 const read = list => gh(list);
@@ -93,8 +95,8 @@ if (board) {
 const inbox = JSON.parse(read(['issue', 'list', '--repo', REPO, '--label', 'inbox', '--state', 'open', '--json', 'number']));
 if (inbox.length) console.log(`Inbox: #${inbox[0].number}`);
 else {
-  const body = 'Drop raw ideas, bugs, screenshots and links here as comments. Claude turns each into issues and writes what it became under that comment (`✅ Logged: #N …`); it never replies with a new comment.';
-  const url = write('create the pinned Inbox issue', ['issue', 'create', '--repo', REPO, '--title', 'Inbox', '--label', 'inbox', '--body', body]);
+  const { title, body } = inboxIssue(config);
+  const url = write('create the pinned Inbox issue', ['issue', 'create', '--repo', REPO, '--title', title, '--label', 'inbox', '--body', body]);
   if (url) write(`pin ${url}`, ['issue', 'pin', url, '--repo', REPO]);
 }
 
