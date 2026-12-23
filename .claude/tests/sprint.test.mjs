@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   judge, defaultLines, largeAllowed, averageCost, finishRefusal, isLarge,
-  DEFAULT_SMALL_AT, DEFAULT_NEW_AT, DEFAULT_STOP_AT, DEFAULT_WEEKLY_NEW_AT, DEFAULT_WEEKLY_STOP_AT, FABLE_LINES, LARGE_SESSION_AT, LARGE_WEEKLY_UNDER,
+  DEFAULT_SMALL_AT, DEFAULT_NEW_AT, DEFAULT_STOP_AT, DEFAULT_WEEKLY_NEW_AT, DEFAULT_WEEKLY_STOP_AT, FABLE_LINES, LARGE_SESSION_AT, LARGE_WEEKLY_UNDER, BOOST, boosted,
 } from '../skills/mmp-sprint/verdict.mjs';
 
 // keep-awake.mjs: the machine keeps working while a sprint is on, screens free to go dark.
@@ -34,6 +34,8 @@ test('keep-awake: the system is held, never the display', () => {
   assert.equal(holdCommand('freebsd'), null);
 });
 
+const USUAL = Date.parse('2026-12-01T12:00:00Z');   // outside the holiday offer
+const OFFER = Date.parse('2026-12-28T12:00:00Z');
 const soon = new Date(Date.now() + 3600e3).toISOString();
 const u = (session, weekly) => ({ session, weekly, sessionResets: soon, weeklyResets: soon });
 const v = (session, weekly, lines) => judge(u(session, weekly), lines).verdict;
@@ -55,7 +57,7 @@ test('the weekly limit has its own lines (the owner, 2026-11-25): S and M until 
   assert.equal(v(10, 97), 'GO');
   assert.equal(v(10, 98), 'WRAP');
   assert.equal(v(10, 99), 'STOP');
-  assert.equal(largeAllowed(u(5, 91), { keepGoing: true }).ok, true);
+  assert.equal(largeAllowed(u(5, 91), { keepGoing: true }, false, USUAL).ok, true);
   assert.equal(largeAllowed(u(5, 92), { keepGoing: true }).ok, false, 'size:L stops at 92% of the week');
   assert.equal(judge(u(10, 97)).room, 2, 'room is to the nearer checkpoint line');
   assert.equal(judge(u(90, 20)).room, 6);
@@ -75,13 +77,13 @@ test('a missing figure counts as 0, an error is UNKNOWN', () => {
 
 test('Fable gets the lower lines; other models and unknown keep the usual ones', () => {
   assert.deepEqual(FABLE_LINES, { smallAt: 70, newAt: 82, stopAt: 88 });
-  const fable = defaultLines({ id: 'claude-fable-5-2', name: 'Fable 5.2' });
+  const fable = defaultLines({ id: 'claude-fable-5-2', name: 'Fable 5.2' }, USUAL);
   assert.deepEqual([fable.smallAt, fable.newAt, fable.stopAt], [70, 82, 88]);
   assert.equal(v(71, 0, fable), 'SMALL');
   assert.equal(v(83, 0, fable), 'WRAP');
   assert.equal(v(88, 0, fable), 'STOP');
   for (const m of [{ id: 'claude-opus-5-5', name: 'Opus 5.5' }, null]) {
-    const l = defaultLines(m);
+    const l = defaultLines(m, USUAL);
     assert.deepEqual([l.smallAt, l.newAt, l.stopAt], [80, 94, 96]);
   }
 });
@@ -106,11 +108,29 @@ test('size:L only in a keep-going sprint with a fresh window and weekly room', (
   assert.equal(isLarge([{ name: 'size:L' }]), true);
   assert.equal(isLarge(['size:M']), false);
   assert.equal(largeAllowed(u(5, 10), { keepGoing: false }).ok, false);
-  assert.equal(largeAllowed(u(LARGE_SESSION_AT, 10), { keepGoing: true }).ok, true);
-  assert.equal(largeAllowed(u(LARGE_SESSION_AT + 1, 10), { keepGoing: true }).ok, false);
-  assert.equal(largeAllowed(u(LARGE_SESSION_AT + 1, 10), { keepGoing: true }, true).ok, true, '--asked skips the fresh-window rule');
+  assert.equal(largeAllowed(u(LARGE_SESSION_AT, 10), { keepGoing: true }, false, USUAL).ok, true);
+  assert.equal(largeAllowed(u(LARGE_SESSION_AT + 1, 10), { keepGoing: true }, false, USUAL).ok, false);
+  assert.equal(largeAllowed(u(LARGE_SESSION_AT + 1, 10), { keepGoing: true }, true, USUAL).ok, true, '--asked skips the fresh-window rule');
   assert.equal(largeAllowed(u(5, LARGE_WEEKLY_UNDER), { keepGoing: true }, true).ok, false, 'but never the weekly one');
   assert.equal(largeAllowed({ error: 'x' }, { keepGoing: true }).ok, false);
+});
+
+test('the holiday offer: issues start later in the window, by size, and it ends by itself', () => {
+  assert.equal(new Date(BOOST.until).toISOString(), '2027-01-04T00:00:00.000Z', 'January 3, 4pm in Los Angeles');
+  assert.deepEqual([boosted(BOOST.from - 1), boosted(BOOST.from), boosted(BOOST.until - 1), boosted(BOOST.until)], [false, true, true, false]);
+  const l = defaultLines({ id: 'claude-opus-5-6', name: 'Opus 5.6' }, OFFER);
+  assert.deepEqual([l.smallAt, l.newAt, l.stopAt], [92, 98, 99]);
+  assert.match(l.why, /counts half until/);
+  const at = (session, now = OFFER) => judge(u(session, 10), l, now).verdict;
+  assert.deepEqual([at(91), at(92), at(97), at(98), at(99)], ['GO', 'SMALL', 'SMALL', 'WRAP', 'STOP']);
+  assert.equal(at(91, BOOST.until), 'SMALL', 'a sprint still running afterwards is back on the usual lines');
+  assert.equal(at(96, BOOST.until), 'STOP');
+  assert.equal(largeAllowed(u(70, 10), { keepGoing: true }, false, OFFER).ok, true);
+  assert.equal(largeAllowed(u(71, 10), { keepGoing: true }, false, OFFER).ok, false);
+  assert.equal(largeAllowed(u(5, 92), { keepGoing: true }, false, OFFER).ok, false, 'the week keeps its own line');
+  const fable = defaultLines({ id: 'claude-fable-5-2', name: 'Fable 5.2' }, OFFER);
+  assert.deepEqual([fable.smallAt, fable.newAt, fable.stopAt], [85, 91, 94]);
+  assert.equal(defaultLines(null, BOOST.until).afterBoost, undefined);
 });
 
 test('average cost counts only measured issues', () => {

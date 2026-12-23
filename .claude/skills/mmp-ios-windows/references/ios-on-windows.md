@@ -121,6 +121,7 @@ let coreOnly = ProcessInfo.processInfo.environment["MYAPP_CORE_ONLY"] == "1"
 | The log ends `error: Build failed`, but the command "succeeded" | A pipe hides the exit code | `build.sh` looks for `[Verifying] 100%` instead |
 | Every Windows line says OK, and Ubuntu sees no phone | A firewall rule tied to an old WSL adapter | `Set-NetFirewallRule -DisplayName 'WSL to Apple usbmuxd' -InterfaceAlias Any -LocalAddress 172.16.0.0/12` (*admin*) |
 | Ubuntu sees no phone after a restart | The WSL address changed, or Ubuntu was not running | `check.ps1` prints the new `netsh` lines |
+| `build.sh` prints nothing at all, and even `wsl -l -v` hangs | WSL itself is stuck | The skill's "Nothing prints: WSL itself is stuck" |
 | `xtool launch`: `DebugserverClient.Error.unknown` | Launching needs the developer disk image, which does not mount over this route | Open the app on the phone; the install itself works |
 | A script dies on `$'\r': command not found` | Windows line endings in a `.sh` | The folder's `.gitattributes` keeps them Unix: `git add --renormalize .`, then check the files out again |
 | The app looks like an older iOS | The SDK version in the binary | [The current design](#the-current-design) |
