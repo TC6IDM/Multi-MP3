@@ -85,7 +85,7 @@ import { readAnswer } from '../../hooks/permission-rules.mjs';
 import { ensureKeepAwake } from './keep-awake.mjs';
 
 import { REPO, REPO_NAME, OWNER, PROJECT, MILESTONE_ORDER as MILESTONES, LINKED_REPOS, linkedRepoOf, NAME, PREFIX, NEEDS_LIVE_TEXT } from './repo.mjs';
-import { STALE_HOURS, LOOP_STALE_HOURS, DEFAULT_SMALL_AT, DEFAULT_NEW_AT, DEFAULT_STOP_AT, DEFAULT_WEEKLY_NEW_AT, DEFAULT_WEEKLY_STOP_AT, FABLE_LINES, LARGE_SESSION_AT, LARGE_WEEKLY_UNDER, DEFAULT_ISSUE_COST, defaultLines, until, judge, isLarge, largeAllowed, averageCost, finishRefusal, takenAway, USAGE_FIELD, MEASURED_AFTER, issueUsage, usageNote, sizeAverages, expectedCost, misSized, readingLine, usageLines, decisionsComment, answersSince, answeredTexts, openQuestions, numberQuestions, nowLine, stopReason, wakeAt, pauseLine, withDone, findStalls, stallSummary, takeable, nothingLeft, TIERS, HANDED_OFF, WATCHED, WATCHED_LABEL, watchedLines, sprintRecord, readRecord, resumableSprint, resumeState, closedSettles, answerPrs, ciResult, bodyDue, labelChanges, sameBody, owedReviews, checksFor, dryWake, DRY_AFTER, clarifyComment, needsClarify, LOCK_FILE, conflictPlan } from './verdict.mjs';
+import { STALE_HOURS, LOOP_STALE_HOURS, DEFAULT_SMALL_AT, DEFAULT_NEW_AT, DEFAULT_STOP_AT, DEFAULT_WEEKLY_NEW_AT, DEFAULT_WEEKLY_STOP_AT, FABLE_LINES, LARGE_WEEKLY_UNDER, DEFAULT_ISSUE_COST, defaultLines, largeSessionAt, until, judge, isLarge, largeAllowed, averageCost, finishRefusal, takenAway, USAGE_FIELD, MEASURED_AFTER, issueUsage, usageNote, sizeAverages, expectedCost, misSized, readingLine, usageLines, decisionsComment, answersSince, answeredTexts, openQuestions, numberQuestions, nowLine, stopReason, wakeAt, pauseLine, withDone, findStalls, stallSummary, takeable, nothingLeft, TIERS, HANDED_OFF, WATCHED, WATCHED_LABEL, watchedLines, sprintRecord, readRecord, resumableSprint, resumeState, closedSettles, answerPrs, ciResult, bodyDue, labelChanges, sameBody, owedReviews, checksFor, dryWake, DRY_AFTER, clarifyComment, needsClarify, LOCK_FILE, conflictPlan } from './verdict.mjs';
 // Values a repo may leave out of its config.mjs (DEVICE_LABEL, CHECKS): read by name, so none is an error.
 import * as config from './repo.mjs';
 const DIR = join(tmpdir(), `${PREFIX}-sprint`);
@@ -988,7 +988,7 @@ if (action === 'sizes') {
 
 if (action === 'lines') {
   const d = defaultLines(opt('model') ? { id: opt('model'), name: null } : sessionModel());
-  console.log(`5-hour: small issues only from ${d.smallAt}%, no new issue from ${d.newAt}%, checkpoint at ${d.stopAt}% · weekly: size:L under ${LARGE_WEEKLY_UNDER}%, no new issue from ${DEFAULT_WEEKLY_NEW_AT}%, checkpoint at ${DEFAULT_WEEKLY_STOP_AT}%: ${d.why}`);
+  console.log(`5-hour: size:L up to ${largeSessionAt()}%, small issues only from ${d.smallAt}%, no new issue from ${d.newAt}%, checkpoint at ${d.stopAt}% · weekly: size:L under ${LARGE_WEEKLY_UNDER}%, no new issue from ${DEFAULT_WEEKLY_NEW_AT}%, checkpoint at ${DEFAULT_WEEKLY_STOP_AT}%: ${d.why}`);
   process.exit(0);
 }
 
@@ -1044,6 +1044,8 @@ if (action === 'start') {
   const chosen = defaultLines(sessionModel());
   const newAt = Number(opt('new-at') ?? chosen.newAt), stopAt = Number(opt('stop-at') ?? chosen.stopAt);
   const smallAt = Math.min(Number(opt('small-at') ?? chosen.smallAt), newAt);
+  // Started during the holiday offer: the lines it goes back to when that ends, a named flag still winning.
+  const afterBoost = chosen.afterBoost && { smallAt: Number(opt('small-at') ?? chosen.afterBoost.smallAt), newAt: Number(opt('new-at') ?? chosen.afterBoost.newAt), stopAt: Number(opt('stop-at') ?? chosen.afterBoost.stopAt) };
   const weeklyNewAt = Number(opt('weekly-new-at') ?? DEFAULT_WEEKLY_NEW_AT), weeklyStopAt = Number(opt('weekly-stop-at') ?? DEFAULT_WEEKLY_STOP_AT);
   if (!(smallAt > 0 && newAt > 0 && stopAt > newAt && stopAt <= 100)) { console.log('need 0 < --small-at <= --new-at < --stop-at <= 100'); process.exit(1); }
   if (!(weeklyNewAt > 0 && weeklyStopAt > weeklyNewAt && weeklyStopAt <= 100)) { console.log('need 0 < --weekly-new-at < --weekly-stop-at <= 100'); process.exit(1); }
@@ -1099,7 +1101,7 @@ if (action === 'start') {
   const queue = expandNamed(parseIssues(opt('issues')));
   if (flag('only') && !queue.length) { console.log('--only needs --issues'); process.exit(1); }
   const avoid = parseIssues(opt('avoid'));
-  let state = { startedAt: new Date().toISOString(), branch, smallAt, newAt, stopAt, weeklyNewAt, weeklyStopAt, keepGoing: flag('keep-going'), loop: flag('loop'), greedy: !flag('no-greedy'), mine: flag('mine'), label: opt('label') || null, external, queue, only: flag('only'), avoid, done: [], skipped: [], current: null, readings: [] };
+  let state = { startedAt: new Date().toISOString(), branch, smallAt, newAt, stopAt, ...(afterBoost ? { afterBoost } : {}), weeklyNewAt, weeklyStopAt, keepGoing: flag('keep-going'), loop: flag('loop'), greedy: !flag('no-greedy'), mine: flag('mine'), label: opt('label') || null, external, queue, only: flag('only'), avoid, done: [], skipped: [], current: null, readings: [] };
   record(state, u, 'start');
   if (resumed) {
     state = resumeState(resumed.record, state, resumed.number);

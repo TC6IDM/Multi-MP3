@@ -25,7 +25,31 @@ export const LARGE_SESSION_AT = 20;
 export const LARGE_WEEKLY_UNDER = 92;
 export const DEFAULT_ISSUE_COST = 12;       // % of the 5-hour window an issue is guessed to take until one is measured
 
-export function defaultLines(model) {
+// Anthropic's holiday offer: from December 21, 2026 at 11am PT to January 3, 2027 at 4pm PT usage counts half
+// as much toward both limits (support.claude.com/en/articles/19096155; "we may end or change it early": then
+// move `until`). One percent holds about twice the work, so issues start later in the 5-hour window, by size
+// (the owner, 2026-12-22): size:L until 70%, size:M until 92%, size:S until 98%. The week keeps its lines.
+// Over by itself at `until`, also for a sprint already running (judge's `afterBoost`).
+export const BOOST = {
+  from: Date.parse('2026-12-21T19:00:00Z'), until: Date.parse('2027-01-04T00:00:00Z'),
+  lines: { smallAt: 92, newAt: 98, stopAt: 99 },
+  fableLines: { smallAt: 85, newAt: 91, stopAt: 94 },   // half the room FABLE_LINES leave
+  largeSessionAt: 70,
+};
+export const boosted = (now = Date.now()) => now >= BOOST.from && now < BOOST.until;
+/** The 5-hour figure up to which a size:L issue may start. */
+export const largeSessionAt = (now = Date.now()) => (boosted(now) ? BOOST.largeSessionAt : LARGE_SESSION_AT);
+
+/** The 5-hour lines for a model: { smallAt, newAt, stopAt, why }, and during the offer `afterBoost`, the lines once it is over. */
+export function defaultLines(model, now = Date.now()) {
+  const usual = usualLines(model);
+  if (!boosted(now)) return usual;
+  const { why, ...afterBoost } = usual;
+  const lines = model && /fable/i.test(`${model.id} ${model.name}`) ? BOOST.fableLines : BOOST.lines;
+  return { ...lines, afterBoost, why: `${why}; usage counts half until ${new Date(BOOST.until).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}, so issues start later in the window` };
+}
+
+function usualLines(model) {
   const name = model ? [model.id, model.name].filter(Boolean).join(' / ') : null;
   if (model && /fable/i.test(`${model.id} ${model.name}`)) return { ...FABLE_LINES, why: `the session's model is ${name}, where the waiting wakes cost more, so the lines sit lower` };
   return { smallAt: DEFAULT_SMALL_AT, newAt: DEFAULT_NEW_AT, stopAt: DEFAULT_STOP_AT, why: name ? `the session's model is ${name}` : 'the model of the session is not known (the status line has not reported it in the last 30 minutes), so the usual lines' };
@@ -41,7 +65,9 @@ export const until = iso => {
 // newAt, stopAt and smallAt are the 5-hour window's lines; weeklyNewAt and
 // weeklyStopAt the week's (a sprint started before they existed gets the defaults).
 // `room` is how far the nearer checkpoint line is.
-export function judge(u, s) {
+// `afterBoost` holds the lines a sprint started during the holiday offer goes back to when it ends.
+export function judge(u, s, now = Date.now()) {
+  if (s?.afterBoost && !boosted(now)) s = { ...s, ...s.afterBoost };
   const newAt = s?.newAt ?? DEFAULT_NEW_AT, stopAt = s?.stopAt ?? DEFAULT_STOP_AT;
   const smallAt = Math.min(s?.smallAt ?? DEFAULT_SMALL_AT, newAt);
   const weeklyNewAt = s?.weeklyNewAt ?? DEFAULT_WEEKLY_NEW_AT, weeklyStopAt = s?.weeklyStopAt ?? DEFAULT_WEEKLY_STOP_AT;
@@ -62,12 +88,13 @@ export function judge(u, s) {
 }
 
 export const isLarge = labels => labels.some(l => (l.name ?? l) === 'size:L' || (l.name ?? l) === 'size:XL');
-export function largeAllowed(u, s, asked = false) {
+export function largeAllowed(u, s, asked = false, now = Date.now()) {
   if (!s?.keepGoing) return { ok: false, why: 'size:L only in a keep-going sprint' };
   if (u.error || typeof u.session !== 'number' || typeof u.weekly !== 'number') return { ok: false, why: 'size:L needs a usage reading' };
-  if (u.session > LARGE_SESSION_AT && !asked) return { ok: false, why: `size:L starts only in a fresh window (5-hour at most ${LARGE_SESSION_AT}%, now ${u.session}%)` };
+  const at = largeSessionAt(now);
+  if (u.session > at && !asked) return { ok: false, why: `size:L starts only with the 5-hour window at most ${at}% used, now ${u.session}%` };
   if (u.weekly >= LARGE_WEEKLY_UNDER) return { ok: false, why: `size:L needs weekly room (under ${LARGE_WEEKLY_UNDER}%, now ${u.weekly}%)` };
-  return { ok: true, why: `size:L may start: a fresh window (5-hour ${u.session}%) in a keep-going sprint` };
+  return { ok: true, why: `size:L may start: the 5-hour window is at ${u.session}% (at most ${at}%) in a keep-going sprint` };
 }
 
 export function averageCost(s) {

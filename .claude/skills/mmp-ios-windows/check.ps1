@@ -14,8 +14,12 @@ if ($apple) { Ok "Apple device service listening on 127.0.0.1:27015" }
 else { Fix "Apple device service is not running: open the Apple Devices app once (Microsoft Store), or install it" }
 
 # 2. The phone, as Windows sees it. It must belong to Windows, not to usbipd.
-$row = (usbipd list 2>$null) | Select-String '05ac:' | Select-Object -First 1
-if (-not $row) { Fix "No iPhone on USB: plug it in with a data cable and unlock it" }
+#    Without usbipd installed nothing can have taken it, so Windows' own device list answers.
+$usbipd = Get-Command usbipd -ErrorAction SilentlyContinue
+$row = if ($usbipd) { (usbipd list 2>$null) | Select-String '05ac:' | Select-Object -First 1 }
+$seen = if (-not $usbipd) { Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -match 'Apple iPhone|Apple Mobile Device USB' } | Select-Object -First 1 }
+if ($seen) { Ok "iPhone on USB, owned by Windows (usbipd is not installed, and not needed)" }
+elseif (-not $row) { Fix "No iPhone on USB: plug it in with a data cable and unlock it" }
 else {
   $line = $row.ToString()
   $busid = ($line -split '\s+')[0]
