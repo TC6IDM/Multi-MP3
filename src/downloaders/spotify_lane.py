@@ -139,8 +139,19 @@ class SpotifyLane:
         except Exception as e:
             self.logger.error(f"💥 {PROVIDER} crashed on {url}: {e}")
         finally:
+            self._put_back(ln)
             self.progress.link_complete(PROVIDER, url, ln.name, code)
         return LinkResult(PROVIDER, url, ln.name, code, index, total)
+
+    def _put_back(self, ln: _Link) -> None:
+        """Whatever went wrong: no song stays out of its folder until this
+        playlist runs again, which may be never. Does nothing after _settle."""
+        if ln.st is None:
+            return
+        try:
+            self.downloader.restore_stale(ln.st, ln.folder, ln.tracks)
+        except Exception as e:
+            self.logger.warning(f"⚠️ {ln.name}: couldn't put its old files back yet ({e}). The next run does")
 
     def _emit(self, ln: _Link) -> Callable[[str, dict[str, Any]], None]:
         return lambda event, data: self.progress.track_progress(PROVIDER, ln.url, event, data)
@@ -178,6 +189,8 @@ class SpotifyLane:
         st, tidied = self._open_record(ln, own_folder)
         ln.st = st                  # from here on _settle has something to put right
         copied = self._copy_duplicates(st, ln.folder)
+        if self.cancel.is_set():
+            return {"abort": True}          # nothing will be downloaded, so nothing has to make room
         moved, ln.stuck = self.downloader.set_aside_stale(st, ln.folder, ln.tracks)
         ln.todo = [t["key"] for t in st.ordered() if t.get("status") not in SETTLED and t["key"] not in ln.stuck]
         # The first song's artwork stands for the playlist. Fetched at the end:
@@ -221,6 +234,8 @@ class SpotifyLane:
     def _copy_duplicates(self, st: PlaylistState, folder: str) -> int:
         copied = 0
         for t in st.ordered():
+            if self.cancel.is_set():
+                break
             if t.get("status") not in SETTLED and copy_duplicate(
                     self.done_index, st, t, folder, self.logger, save=False):
                 copied += 1

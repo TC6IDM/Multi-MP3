@@ -48,6 +48,9 @@ GONE = 404                              # the "exit code" of a run that ended th
 # while working perfectly.
 IDLE_TIMEOUT = 15 * 60
 
+# How long Stop waits for a song list that is being answered (on_songs).
+PREPARE_TIMEOUT = 30.0
+
 # How long the last output may take to come through once the tool has ended.
 LINGER_TIMEOUT = 10.0
 
@@ -210,12 +213,15 @@ class BaseDownloader(ABC):
                     _refuse(f"Couldn't read the song list from spotdl ({e})")
                     self._kill_process_tree(proc)
                     return
+                stats["preparing"] = True
                 try:
                     reply = on_songs(songs) if on_songs is not None else {"skip": []}
                 except Exception as e:
                     _refuse(f"Couldn't prepare the track list ({e})")
                     # Answered all the same: an unanswered runner would wait forever.
                     reply = {"abort": True}
+                finally:
+                    stats["preparing"] = False
                 if proc.stdin is not None:
                     try:
                         proc.stdin.write(json.dumps(reply) + "\n")
@@ -327,7 +333,9 @@ class BaseDownloader(ABC):
                     family.update(_children(proc.pid))
                 if self.cancel.is_set():
                     self._kill_process_tree(proc)
-                    reader.join(timeout=5)
+                    # Moving old files aside happens in that thread, and what comes next
+                    # puts them back. Going on without it left songs in .partial (#105).
+                    reader.join(timeout=PREPARE_TIMEOUT if stats.get("preparing") else 5)
                     self.logger.info(f"⏹️ {name} stopped (cancelled)")
                     return 130, errors_file
                 if time.monotonic() - stats["last_output"] > IDLE_TIMEOUT:

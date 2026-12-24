@@ -671,3 +671,57 @@ def test_stop_only_looks_at_what_spotdl_was_writing(tmp_path):
     assert _cut(path, tracks, tmp_path, written_since=stopped - 30) == (DONE, True)
     os.utime(path, (stopped - 1, stopped - 1))
     assert _cut(path, tracks, tmp_path, written_since=stopped - 30) == (PENDING, False)
+
+
+def test_stop_waits_for_the_track_list_that_is_being_prepared(tmp_path):
+    # It moves old files out of the way: what puts them back has to come after it.
+    d, done = SpotifyDownloader(tmp_path, LOG), []
+
+    def prepare(listing):
+        d.cancel.set()
+        time.sleep(6)                           # longer than Stop used to wait
+        done.append(True)
+        return {"skip": []}
+
+    code, _ = d._download("spotdl", "https://x", _child("@@MULTIMP3_SONGS@@ []"), on_songs=prepare)
+    assert code == 130 and done
+
+
+def _names_after_reset(tmp_path):
+    run_spotify(tmp_path, FakeSpotdl(tmp_path / "PL", songs()))
+    StateStore(tmp_path).reset()
+    for p in (tmp_path / "PL").iterdir():
+        os.utime(p, (1e9, 1e9))
+    return sorted(p.name for p in (tmp_path / "PL").iterdir())
+
+
+def test_after_stop_nothing_is_moved_out_of_the_way(tmp_path, monkeypatch):
+    names, coord = _names_after_reset(tmp_path), make_coord(tmp_path)
+    lane, moved = coord._spotify_lane(), []
+    monkeypatch.setattr(lane.downloader, "set_aside_stale", lambda *args: moved.append(args) or (0, set()))
+
+    def download(link, on_progress=None, on_songs=None):
+        coord.cancel.set()
+        assert on_songs(songs()) == {"abort": True}
+        return 130, None
+
+    lane.downloader.download = download         # type: ignore[method-assign]
+    lane.run_link(LINK, 1, 1)
+    coord.finisher.close()
+    assert not moved and sorted(p.name for p in (tmp_path / "PL").iterdir()) == names
+
+
+def test_old_files_go_back_even_when_the_lane_crashes(tmp_path, monkeypatch):
+    names, coord = _names_after_reset(tmp_path), make_coord(tmp_path)
+    lane = coord._spotify_lane()
+    lane.downloader.download = FakeSpotdl(tmp_path / "PL", songs(), fail={"id1", "id2", "id3"})  # type: ignore
+    seen = []
+
+    def crash(*args, **kwargs):
+        seen.append(list((tmp_path / "PL").iterdir()))
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(lane.downloader, "reconcile", crash)
+    assert lane.run_link(LINK, 1, 1).code == CODE_FAILED
+    coord.finisher.close()
+    assert seen == [[]] and sorted(p.name for p in (tmp_path / "PL").iterdir()) == names
