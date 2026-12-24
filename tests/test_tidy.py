@@ -632,3 +632,34 @@ def test_a_folder_that_ignores_capitals_behind_linux(tmp_path, monkeypatch):
     assert tidy._respelled(song, other) and not tidy._respelled(song, tmp_path / "(0001) Humbled.mp3")
     monkeypatch.setattr(tidy.os, "listdir", lambda folder: [song.name, other.name])
     assert not tidy._respelled(song, other)         # Linux's own disk: really two files
+
+
+RTL, ZERO_WIDTH = chr(0x202E), chr(0x200B)
+
+
+@pytest.mark.parametrize("title, name", [
+    (f"Song {RTL}3pm", "Song 3pm"), (f"So{ZERO_WIDTH}ng", "Song"), ("Song" + chr(0x7F), "Song"),
+    ("Two\nLines\tHere", "Two Lines Here"), ("夜に駆ける", "夜に駆ける"), ("Café 🎉", "Café 🎉"),
+    ("Con", "Con"),
+])
+def test_file_names_have_nothing_invisible_in_them(title, name):
+    assert safe_filename(title) == name and file_name(1, title) == f"(0001) {name}.mp3"
+
+
+@pytest.mark.parametrize("title", ["夜" * 300, "é" * 300, "🎉" * 300, "a" * 300])
+def test_a_long_name_fits_on_linux_too(title):
+    name = file_name(12345, title, ".m4a")
+    assert len(temp_path(Path(name), songfile.RECOVERING + ".webm.part").name.encode()) <= 255
+    assert safe_filename(title) == title[:len(safe_filename(title))] and len(safe_filename(title)) >= 50
+
+
+@pytest.mark.parametrize("title, name", [
+    ("Con", "_Con.mp3"), ("AUX.", "_AUX.mp3"), ("nul", "_nul.mp3"), ("Com1", "_Com1.mp3"), ("Con.Air", "_Con.Air.mp3"),
+    ("Contact", "Contact.mp3"), ("Con Air", "Con Air.mp3"), ("Com10", "Com10.mp3"),
+])
+def test_a_song_without_a_number_is_never_named_after_a_windows_device(tmp_path, title, name):
+    st = StateStore(tmp_path).open("spotify", "https://open.spotify.com/artist/x")
+    st.sync_tracks([{"key": "a", "index": 1, "id": "a", "title": title, "artists": ["Who"], "file_index": None}])
+    plan = plan_for(st, st.track("a"))
+    assert plan.name == name and plan.tags["TIT2"] == title
+    assert name_matches(Path(name), title)          # and it is still known as this song's

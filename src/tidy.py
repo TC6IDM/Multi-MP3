@@ -162,13 +162,29 @@ def _norm(text: str) -> str:
     return re.sub(r"[\W_]+", "", _plain(text))
 
 
+# Linux takes 255 bytes for a name, and a Japanese letter is three of them. This
+# leaves room for the number, the ending and what a temporary file adds.
+_NAME_BYTES = 200
+
+
 def safe_filename(text: str, limit: int = 120) -> str:
     """Text usable as a Windows file name (and on a phone, and in a zip)."""
     text = text.replace('"', "'")
     text = re.sub(r"[:/\\|]", "-", text)
-    text = re.sub(r"[<>?*\x00-\x1f]", "", text)
+    # Cc and Cf: control characters, and invisible ones like the mark that makes
+    # the rest of a name read from right to left.
+    text = "".join(c for c in text if c not in "<>?*" and (c.isspace() or unicodedata.category(c) not in ("Cc", "Cf")))
     text = re.sub(r"\s+", " ", text).strip()
-    return text[:limit].rstrip(" .")
+    text = text[:limit].encode("utf-8", "surrogatepass")[:_NAME_BYTES].decode("utf-8", "ignore")
+    return text.rstrip(" .")
+
+
+_DEVICES = re.compile(r"(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9¹²³])\s*(?:\..*)?", re.I)
+
+
+def _not_a_device(name: str) -> str:
+    """Windows takes "Con.mp3" for the console. "(0001) Con.mp3" is an ordinary name."""
+    return f"_{name}" if _DEVICES.fullmatch(name) else name
 
 
 def sort_title(number: int, title: str) -> str:
@@ -259,7 +275,7 @@ def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
         same = sum(1 for o in st.ordered() if _norm(str(o.get("title") or "")) == _norm(title))
         artists = ", ".join(a for a in (t.get("artists") or []) if a)
         label = f"{title} - {artists}" if same > 1 and artists else title
-        name = safe_filename(label) or "Track"
+        name = _not_a_device(safe_filename(label)) or "Track"
     return Plan(f"{fit_name(name, st.root / st.folder)}{suffix}" if name else None, tags)
 
 
