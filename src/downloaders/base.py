@@ -49,6 +49,10 @@ IDLE_TIMEOUT = 15 * 60
 _SPOTDL_FAIL = re.compile(r"https?://open\.spotify\.com/track/([A-Za-z0-9]+)\S*\s*-\s*(.+)")
 
 
+class SearchError(Exception):
+    """YouTube didn't answer a recovery search. Says nothing about the song."""
+
+
 class BaseDownloader(ABC):
     """Shared plumbing for downloaders that drive an external tool (spotdl)."""
 
@@ -300,7 +304,8 @@ class BaseDownloader(ABC):
         to download the first result of `ytsearch1:` on trust; now ten results
         are scored against the song (src/match.py) and only a close one is used.
 
-        Returns (the match that was downloaded, "") or (None, why not).
+        Returns (the match that was downloaded, "") or (None, why not). Raises
+        SearchError if YouTube couldn't be asked.
         """
         artist_str = ", ".join(a for a in artists if a)
         want = Want(title.strip(), [a for a in artists if a], duration)
@@ -335,7 +340,7 @@ class BaseDownloader(ABC):
             return None, "the run was stopped"
         except Exception as e:
             say(f"❌ YouTube search failed for {query}: {str(e)[:150]}", warn=True)
-            return None, f"the YouTube search failed ({str(e)[:150]})"
+            raise SearchError(f"the YouTube search failed ({str(e)[:150]})") from e
         if found is None:
             why = (f"no close match on YouTube (closest: {closest.describe()})" if closest
                    else "nothing for it on YouTube")

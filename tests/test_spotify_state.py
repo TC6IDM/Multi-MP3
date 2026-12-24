@@ -483,3 +483,27 @@ def test_a_recovered_song_replaces_nothing_until_it_is_complete(tmp_path, monkey
     assert (found is not None) is (outcome is None) and why in said
     assert old.read_bytes() == (b"half" if outcome is None else b"old")
     assert list(old.parent.iterdir()) == [old]          # no leftovers
+
+
+@pytest.mark.parametrize("answers, tried", [
+    ("xxx", ["1", "2", "3"]),                           # YouTube is refusing: stop asking
+    ("xx-xx-", ["1", "2", "3", "4", "5", "6"]),         # it answers in between: carry on
+])
+def test_recovery_stops_when_youtube_stops_answering(tmp_path, caplog, answers, tried):
+    lane = make_coord(tmp_path)._spotify_lane()
+    asked = []
+
+    def search(title, **kwargs):
+        asked.append(title)
+        if answers[len(asked) - 1] == "x":
+            raise base.SearchError("the YouTube search failed (Sign in to confirm you're not a bot)")
+        return None, "nothing for it on YouTube"
+
+    lane.downloader.search_and_download = search            # type: ignore[method-assign]
+    ln = spotify_lane._Link(LINK, "playlist", "PL", folder="PL", errors_file=tmp_path / "errors.txt",
+                            tracks=[{"id": f"id{i}", "title": str(i), "index": i} for i in range(1, 7)])
+    ln.errors_file.write_text("".join(f"https://open.spotify.com/track/id{i} - AudioProviderError: x\n"
+                                      for i in range(1, 7)), encoding="utf-8")
+    lane._recover(ln)
+    assert asked == tried
+    assert ("leaving the other 3 failed track(s)" in caplog.text) is (len(tried) == 3)

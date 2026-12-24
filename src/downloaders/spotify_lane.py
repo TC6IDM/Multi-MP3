@@ -35,6 +35,7 @@ from typing import Any
 from src import health
 from src.covers import save_cover
 from src.dedupe import DoneIndex, copy_duplicate
+from src.downloaders.base import SearchError
 from src.downloaders.spotify import SpotifyDownloader, link_kind
 from src.folders import claim_folder, foreign_files
 from src.lanes import log_end, log_start, ui_tracks
@@ -46,6 +47,9 @@ from src.tui import DownloadProgress
 
 PROVIDER = "spotify"
 LABEL = PROVIDER_LABELS[PROVIDER]
+# Searches in a row YouTube may leave unanswered before a link's retries end. A
+# playlist with 60 failures used to send 60 more to a YouTube already refusing.
+SEARCH_FAILURES = 3
 
 
 @dataclass
@@ -224,8 +228,8 @@ class SpotifyLane:
             emit("log", {"line": msg})
 
         say(f"🔁 {len(targets)} track(s) failed — retrying via YouTube search...")
-        recovered = 0
-        for tid, t in targets:
+        recovered = unanswered = 0
+        for i, (tid, t) in enumerate(targets, start=1):
             if self.cancel.is_set():
                 break
             title = t.get("title") or ""
@@ -239,6 +243,10 @@ class SpotifyLane:
                     position=t.get("file_index"), padding=padding,
                     duration=ms / 1000 if ms else None, on_log=say,
                 )
+                unanswered = 0
+            except SearchError as e:
+                found, why = None, str(e)
+                unanswered += 1
             except Exception as e:
                 say(f"Retry crashed for {title}: {e}")
                 found, why = None, f"the retry crashed ({e})"
@@ -250,6 +258,12 @@ class SpotifyLane:
                     "track_id": tid, "title": title,
                     "error": f"spotdl's YouTube video wouldn't download, and {why}",
                 })
+            if unanswered >= SEARCH_FAILURES and i < len(targets):
+                msg = (f"⚠️ YouTube isn't answering searches ({why}) — leaving the other "
+                       f"{len(targets) - i} failed track(s) for the next run")
+                say(msg)
+                self.logger.warning(msg)
+                break
         say(f"🔁 Recovered {recovered}/{len(targets)} previously failed track(s)")
         # One line in the global log so the run summary still reflects it
         self.logger.info(f"🔁 recovered {recovered}/{len(targets)} failed track(s)")
