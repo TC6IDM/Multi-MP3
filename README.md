@@ -14,6 +14,8 @@ Two ways to run it:
 | 🌐 **Web UI** | Managing links, watching progress, browsing your library | `docker compose up -d --build web` → <http://localhost:8080> |
 | ⌨️ **CLI** | Scripting, scheduled runs, headless servers | `./run.sh links.txt` |
 
+**New here?** [Getting started](docs/getting-started.md) goes from nothing to songs on your iPhone. Also: [Troubleshooting](docs/troubleshooting.md) · [Upgrading, backups and moving to a new computer](docs/upgrading.md)
+
 ---
 
 ## Quick Start
@@ -300,24 +302,14 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │       └── base.py               # subprocess runner, YouTube-search recovery
 ├── templates/ static/            # UI (fonts self-hosted in static/fonts)
 ├── tests/                        # pytest, offline
-└── docs/design-audit.md          # UI audit and what was fixed
+└── docs/                         # getting started, troubleshooting, upgrading; the UI audit
 ```
 
 ---
 
 ## Troubleshooting
 
-**YouTube downloads fail with HTTP 403**
-yt-dlp needs Deno. It's installed with the app's packages, so check the app's environment is the one you start it from. The Links tab warns if Deno can't be found.
-
-**SoundCloud keeps cooling down**
-Try **Careful**, lower `SOUNDCLOUD_RATE`, or set `SOUNDCLOUD_AUTH_TOKEN`. Progress is never lost; a later run continues from exactly where this one stopped.
-
-**Something stopped working after a site change**
-*System → Update yt-dlp*, then restart.
-
-**Web UI looks stale after updating**
-Hard-refresh the browser (Ctrl+Shift+R).
+[docs/troubleshooting.md](docs/troubleshooting.md) goes through the things that go wrong: a missing tool, a port in use, SoundCloud cooling down, songs that are unavailable. The System tab shows which tools were found.
 
 ---
 

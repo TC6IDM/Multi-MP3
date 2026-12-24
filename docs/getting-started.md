@@ -1,0 +1,58 @@
+# Getting started
+
+From nothing to songs on your iPhone. It takes about 15 minutes, most of it waiting for the first build.
+
+## 1. Get the app
+
+```powershell
+git clone https://github.com/TC6IDM/Multi-MP3.git
+cd Multi-MP3
+```
+
+Without git: **Code → Download ZIP** on GitHub, and unpack it. Updating is easier with git.
+
+## 2. Start it
+
+**With Docker** (the simplest: everything it needs is inside). Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it. Then:
+
+```powershell
+Copy-Item links.example.txt links.txt
+docker compose up -d --build web
+```
+
+On a Mac or Linux the first line is `cp links.example.txt links.txt`. The first build takes a few minutes. After that the app starts together with Docker Desktop.
+
+**Without Docker** you need [uv](https://docs.astral.sh/uv/getting-started/installation/) and ffmpeg. On Windows: `winget install astral-sh.uv`, `winget install Gyan.FFmpeg`, and open a new terminal. Then:
+
+```powershell
+uv sync --extra web
+uv venv .venv-spotdl
+uv pip install --python .venv-spotdl -r requirements-spotdl.txt
+.venv\Scripts\uvicorn web_app:app --host 127.0.0.1 --port 8080 --timeout-graceful-shutdown 5
+```
+
+The last line is the one to use every time. The app runs until you press Ctrl+C or close the window.
+
+## 3. Download a playlist
+
+1. Open <http://localhost:8080>.
+2. On **Links**, paste the link of a Spotify, YouTube or SoundCloud playlist and press **Add**. The playlist has to be public, or open to anyone with the link.
+3. Leave the speed on **Balanced** and press **Download**.
+4. **Live** shows every song as it goes. You can close the page: the run carries on, and the page picks it up again when you come back.
+
+Start with a small playlist. A few hundred songs take a while, because every service limits how fast anyone may download.
+
+The songs are in the `downloads` folder, one folder per playlist, named `(0001) Song.m4a`. Run the same playlist again any time: only new songs are downloaded, and songs that left the playlist move to `downloads/_removed`.
+
+## 4. Copy it to your iPhone
+
+1. In CopyTrans, add the playlist's folder and let it copy.
+2. In Apple Music, open the playlist and sort it by **title**. The songs have a hidden sort title with their number, so they play in playlist order.
+
+To see new names or tags on songs that are already on the phone, remove the playlist there and add the folder again.
+
+## Next
+
+- Settings are in a file called `.env`: copy `.env-example` to `.env` and change what you need. The [README](../README.md#configuration) lists them all. Restart the app afterwards (with Docker: `docker compose up -d web`).
+- **Open the page on your phone:** set `WEB_USERNAME` and `WEB_PASSWORD` first, or anyone on your network can use it. Then set `WEB_BIND=0.0.0.0` (Docker) or start uvicorn with `--host 0.0.0.0`, and open `http://<your computer's name or IP address>:8080`.
+- Something doesn't work: [Troubleshooting](troubleshooting.md). A new version or a new computer: [Upgrading, backups and moving](upgrading.md).
