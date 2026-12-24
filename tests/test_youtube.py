@@ -1,14 +1,20 @@
-"""The YouTube search's place in line, offline."""
+"""The YouTube search's place in line, and the signed-in session, offline."""
 
 import logging
 import threading
 
 import pytest
+import yt_dlp
 from yt_dlp.utils import DownloadCancelled
 
 from src.coordinator import Coordinator
-from src.downloaders.youtube import YouTubeMatcher
+from src.downloaders.soundcloud import SoundCloudDownloader
+from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher, youtube_cookies
+from src.downloaders.ytdlp_engine import YtDlpEngine
+from src.match import Want
 from src.ratelimit import AdaptiveRateLimiter
+from src.settings import lane
+from src.state import StateStore
 from src.tui import DownloadProgress
 
 
@@ -66,3 +72,72 @@ def test_every_lane_shares_youtubes_limiter(tmp_path, caplog):
     coord._active = {"youtube"}
     coord._limiter_news("youtube", "rate", {"rate": 5})
     assert news == [("youtube", "rate", {"rate": 5})]
+
+
+# ── A signed-in session (YOUTUBE_COOKIES, #52) ────────────────────────
+
+def _cookie(domain, name, value, expires="4102444800"):
+    return "\t".join((domain, "TRUE", "/", "TRUE", expires, name, value))
+
+
+# As a Windows export: a byte-order mark, every site's cookies, and a broken line
+COOKIES = b"\xef\xbb\xbf" + "\r\n".join([
+    "# Netscape HTTP Cookie File", _cookie(".youtube.com", "SID", "secret-1"),
+    "#HttpOnly_" + _cookie(".youtube.com", "HSID", "secret-2", "0"), "",
+    _cookie(".mybank.com", "login", "bank"), _cookie(".notyoutube.com", "x", "bank"),
+    ".youtube.com\tbroken secret-3"]).encode()
+
+
+@pytest.fixture
+def cookies_file(tmp_path, monkeypatch):
+    path = tmp_path / ".cache" / "youtube-cookies.txt"
+    path.parent.mkdir()
+    path.write_bytes(COOKIES)
+    monkeypatch.setenv("YOUTUBE_COOKIES", ".cache/youtube-cookies.txt")     # inside downloads/
+    return path
+
+
+def test_every_yt_dlp_is_signed_in_and_none_writes_the_file(tmp_path, monkeypatch, cookies_file, capfd):
+    seen = []
+
+    def extract(self, url, download=True):
+        seen.append({c.name: (c.domain, c.value) for c in self.cookiejar})
+        return {"_type": "playlist", "title": "PL", "entries": []}
+
+    monkeypatch.setattr(yt_dlp.YoutubeDL, "extract_info", extract)
+    matcher = YouTubeMatcher(tmp_path)
+    matcher.find(Want("Song", ["Artist"]))
+    matcher.download("https://youtu.be/x", tmp_path / "PL", "x")
+    log = logging.getLogger("t")
+    profile = YouTubeDownloader(tmp_path, log).profile(
+        lane("youtube", "balanced"), AdaptiveRateLimiter("youtube", rate=6000, min_rate=1, max_rate=6000))
+    engine = YtDlpEngine(profile, tmp_path, log, StateStore(tmp_path), DownloadProgress(enabled=False))
+    engine.run(["https://www.youtube.com/playlist?list=PL1"])
+    engine._ydl().extract_info("https://youtu.be/x")
+    engine._close_ydl()
+    assert len(seen) >= 4
+    assert all(jar == {"SID": (".youtube.com", "secret-1"), "HSID": (".youtube.com", "secret-2")} for jar in seen)
+    assert cookies_file.read_bytes() == COOKIES
+    said = "".join(capfd.readouterr())
+    assert "secret" not in said and "bank" not in said
+
+
+@pytest.mark.parametrize("content, why", [
+    (None, "no such file"),
+    (b'[{"domain": ".youtube.com"}]', "no YouTube cookies"),
+    ("x".encode("utf-16"), "can't be read"),
+])
+def test_a_cookies_file_that_is_no_use_is_said_and_left_out(tmp_path, cookies_file, caplog, content, why):
+    if content is None:
+        cookies_file.unlink()
+    else:
+        cookies_file.write_bytes(content)
+    assert youtube_cookies(tmp_path, logging.getLogger("t")) == ""
+    assert why in caplog.text and "Going on without" in caplog.text
+
+
+def test_soundcloud_never_gets_the_youtube_session(tmp_path, cookies_file):
+    assert youtube_cookies(tmp_path)
+    profile = SoundCloudDownloader(tmp_path, logging.getLogger("t")).profile(
+        lane("soundcloud", "balanced"), AdaptiveRateLimiter("soundcloud", rate=60, min_rate=1, max_rate=60))
+    assert profile.cookies == ""

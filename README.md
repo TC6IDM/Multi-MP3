@@ -217,6 +217,15 @@ Fine-tune the balanced preset (`fast` is derived from it; `careful` ignores thes
 | `SOUNDCLOUD_AUTH_TOKEN` | — | Optional OAuth token. A signed-in session gets much higher limits |
 | `SOUNDCLOUD_CLIENT_ID` / `SOUNDCLOUD_CLIENT_ID_TIMEOUT` | — / 90 | Skip, or allow more time (seconds, in all) for, the client-id lookup |
 
+### Age-restricted YouTube videos
+
+YouTube only gives these to someone who is signed in. To download them, export your YouTube cookies to a `cookies.txt` ([how, by yt-dlp](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies)), save it as `downloads/.cache/youtube-cookies.txt` and set `YOUTUBE_COOKIES=.cache/youtube-cookies.txt` in `.env`. A full path works too, except in Docker.
+
+- **Use a spare account.** YouTube can block an account that downloads a lot.
+- **The file is a login.** Anyone who has it can use that account, so don't share it.
+- Songs already marked unavailable are tried again after **Retry failed** in the Library.
+- It covers YouTube playlists and the YouTube search for songs from the other services. spotdl's own downloads don't use it.
+
 ### Two playlists with the same name
 
 Each playlist gets a folder named after it. When two have the same name, on the same service or not, the one you added first keeps the name and the other goes in `Music (2)`. If an earlier version mixed them in one folder, the next run moves the second playlist's songs out; nothing is downloaded again.

@@ -23,6 +23,7 @@ Per playlist:
 from __future__ import annotations
 
 import collections
+import io
 import json
 import logging
 import re
@@ -187,6 +188,7 @@ class EngineProfile:
     # How often one track may pause the whole lane. A track that is refused
     # again after that is the problem itself, not our speed.
     pauses_per_track: int = 2
+    cookies: str = ""                   # a signed-in session, as the text of a cookies.txt
     before_run: Callable[[YtDlpEngine], None] | None = None
     refresh_auth: Callable[[YtDlpEngine], bool] | None = None
     backfill: Callable[[YtDlpEngine, list[dict[str, Any]]], None] | None = None
@@ -194,6 +196,13 @@ class EngineProfile:
     @property
     def label(self) -> str:
         return PROVIDER_LABELS.get(self.provider, self.provider)
+
+
+def with_cookies(params: dict[str, Any], cookies: str) -> dict[str, Any]:
+    """Options for one YoutubeDL, with its own copy of the cookies. Given a file,
+    yt-dlp writes it anew each time an instance closes: with several workers that
+    would end up mangling the owner's own export."""
+    return {**params, "cookiefile": io.StringIO(cookies)} if cookies else params
 
 
 # ── Internals ───────────────────────────────────────────────────────────
@@ -452,7 +461,7 @@ class YtDlpEngine:
         tls = self._tls
         if getattr(tls, "generation", None) != self._generation:
             self._close_ydl()
-            tls.ydl = yt_dlp.YoutubeDL(self._download_params())
+            tls.ydl = yt_dlp.YoutubeDL(with_cookies(self._download_params(), self.p.cookies))
             tls.generation = self._generation
         ydl: yt_dlp.YoutubeDL = tls.ydl
         return ydl
@@ -568,7 +577,7 @@ class YtDlpEngine:
                 return None
             issued = self.p.limiter.stamp()
             try:
-                with yt_dlp.YoutubeDL(self._resolve_params()) as ydl:
+                with yt_dlp.YoutubeDL(with_cookies(self._resolve_params(), self.p.cookies)) as ydl:
                     info = ydl.extract_info(pl.link, download=False)
                     if not info:
                         raise RuntimeError("yt-dlp returned nothing for this link")

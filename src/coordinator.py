@@ -9,7 +9,7 @@ from src.dedupe import DoneIndex
 from src.downloaders.soundcloud import SoundCloudDownloader
 from src.downloaders.spotify import SpotifyDownloader
 from src.downloaders.spotify_lane import SpotifyLane
-from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher
+from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher, youtube_cookies
 from src.downloaders.ytdlp_engine import YtDlpEngine
 from src.layout import cache_file
 from src.links import read_links
@@ -150,6 +150,7 @@ class Coordinator:
             return 0
 
         self._active = {p for p, _ in active}
+        youtube_cookies(self.output_dir, self.logger)       # says so, once, if the file is no use
         self.logger.info(f"⚙️ Speed: {self.speed} · Quality: {self.audio.quality} · "
                          f"{len(self.done_index)} tracks already on disk")
         exit_code = 0

@@ -365,6 +365,7 @@ until its replacement is complete. This bit us once:
 | `SOUNDCLOUD_MIN_RATE` / `YOUTUBE_MIN_RATE` | 4 / 6 | The slowest the limiter backs off to, tracks/min |
 | `SOUNDCLOUD_MAX_ATTEMPTS` / `YOUTUBE_MAX_ATTEMPTS` | 3 | Tries per track before failed |
 | `SOUNDCLOUD_CLIENT_ID` / `_TIMEOUT` / `_AUTH_TOKEN` | — / 90 / — | client-id override, lookup timeout, OAuth |
+| `YOUTUBE_COOKIES` | — | A cookies.txt for age-restricted videos (#52), relative to the cwd or `downloads/`. Each yt-dlp instance gets a copy in memory: given the file, yt-dlp rewrites it |
 | `AUDIO_QUALITY` / `AUDIO_FORMAT` | standard / m4a | `small`, `standard`, `best` (MP3 only); the map is `_QUALITY` in `src/settings.py`. Format: `mp3` or `m4a`, see below |
 | `LEVEL_VOLUME` / `LEVEL_TARGET_LUFS` / `LEVEL_WORKERS` | 1 / −14 / ≤4 | Lossless volume levelling on/off, target, parallel ffmpeg |
 

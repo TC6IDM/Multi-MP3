@@ -1,4 +1,6 @@
 import logging
+import os
+import re
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -8,12 +10,45 @@ from typing import Any
 import yt_dlp
 from yt_dlp.utils import DownloadCancelled
 
-from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine, classify
+from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine, classify, with_cookies
 from src.layout import ytdlp_cache
 from src.match import Candidate, Scored, Want, best
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import Audio, Lane, env_int
 from src.utils import deno_path
+
+# One cookie in a cookies.txt: domain, subdomains, path, https, expiry, name, value.
+_COOKIE = re.compile(r"(?:#HttpOnly_)?\.?(?:[\w-]+\.)*youtube\.com(?:\t[^\t]*){3}\t\d*(?:\.\d+)?(?:\t[^\t]*){2}", re.I)
+
+
+def youtube_cookies(output_dir: Path, logger: logging.Logger | None = None) -> str:
+    """The YouTube cookies in the file YOUTUBE_COOKIES names, for videos that
+    want a signed-in, grown-up viewer. "" when there are none.
+
+    Only YouTube's lines: an export often has every site's, and yt-dlp prints a
+    line it can't read, value and all. A relative path is looked for in the
+    downloads folder too, the one place both Docker containers can see.
+    """
+    wanted = os.getenv("YOUTUBE_COOKIES", "").strip()
+    if not wanted:
+        return ""
+    why = "there is no such file"
+    for path in (Path(wanted).expanduser(), output_dir / wanted):
+        try:
+            text = path.read_text(encoding="utf-8-sig")
+        except FileNotFoundError:
+            continue
+        except (OSError, UnicodeDecodeError) as e:
+            why = f"it can't be read ({type(e).__name__})"
+            break
+        lines = [line for line in text.splitlines() if _COOKIE.fullmatch(line)]
+        if lines:
+            return "\n".join(["# Netscape HTTP Cookie File", *lines, ""])
+        why = "it has no YouTube cookies in cookies.txt format"
+        break
+    if logger is not None:
+        logger.warning(f"⚠️ YOUTUBE_COOKIES is set to {wanted}, but {why}. Going on without")
+    return ""
 
 
 def youtube_args(audio: Audio, logger: logging.Logger | None = None) -> list[str]:
@@ -54,7 +89,7 @@ class YouTubeDownloader:
         return EngineProfile(
             provider="youtube", uses_track_tag=True, ydl_args=youtube_args(self.audio, self.logger),
             outtmpl=self.OUTTMPL, workers=lane.workers, limiter=limiter,
-            max_attempts=env_int("YOUTUBE_MAX_ATTEMPTS", 3),
+            max_attempts=env_int("YOUTUBE_MAX_ATTEMPTS", 3), cookies=youtube_cookies(self.output_dir),
         )
 
 
@@ -90,6 +125,7 @@ class YouTubeMatcher:
                  audio: Audio | None = None, limiter: AdaptiveRateLimiter | None = None) -> None:
         self.cancel = cancel or threading.Event()
         self.limiter = limiter
+        self._cookies = youtube_cookies(output_dir)
         args = youtube_args(audio or Audio()) + ["--no-playlist"]
         self._params: dict[str, Any] = dict(yt_dlp.parse_options(args).ydl_opts)
         self._params.update({
@@ -135,7 +171,7 @@ class YouTubeMatcher:
         candidates: dict[str, Candidate] = {}
         found, closest = None, None
         for query in want.queries:
-            with self.turn(), yt_dlp.YoutubeDL(params) as ydl:
+            with self.turn(), yt_dlp.YoutubeDL(with_cookies(params, self._cookies)) as ydl:
                 info = ydl.extract_info(f"ytsearch{self.RESULTS}:{query}", download=False) or {}
             for e in info.get("entries") or []:
                 c = Candidate.from_entry(e) if e else None
@@ -152,7 +188,7 @@ class YouTubeMatcher:
         folder.mkdir(parents=True, exist_ok=True)
         params = {**self._params, "paths": {"home": str(folder)},
                   "outtmpl": {"default": f"{stem.replace('%', '%%')}.%(ext)s"}}    # a song can be "100%"
-        with self.turn(), yt_dlp.YoutubeDL(params) as ydl:
+        with self.turn(), yt_dlp.YoutubeDL(with_cookies(params, self._cookies)) as ydl:
             info = ydl.extract_info(url, download=True)
         path = YtDlpEngine._final_path(info)
         return path if path is not None and path.is_file() else None
