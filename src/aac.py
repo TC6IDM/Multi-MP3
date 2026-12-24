@@ -13,9 +13,16 @@ and up. Anything else raises UnsupportedError before a single byte is changed.
 
 from __future__ import annotations
 
+import os
+import signal
+import struct
+import subprocess
+import sys
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
+from typing import IO
 
 from src.aac_tables import BANDS, SCALEFACTOR, SPECTRAL
 
@@ -435,11 +442,6 @@ def _frame(data: bytes, rate: int, channels: int, *, whole: bool = False) -> lis
 
 # ── Turning it up or down ───────────────────────────────────────────────
 
-# Reading a song is a second or two of pure Python, so several at once gain
-# nothing and would only crowd out the web page's thread and the downloads'.
-_one_at_a_time = threading.Lock()
-
-
 def shift_gain(buf: bytearray, steps: int) -> int:
     """Turn every frame up (or down) by `steps` × 1.5 dB, in place, and return
     the steps applied: fewer when something audible would leave its range.
@@ -449,11 +451,10 @@ def shift_gain(buf: bytearray, steps: int) -> int:
     except IndexError:
         raise UnsupportedError("damaged MP4") from None
     gains: list[tuple[int, _Gain]] = []
-    with _one_at_a_time:
-        for n, (offset, size) in enumerate(track.frames):
-            # The first second is read to the last bit, as a check on the rest.
-            for g in _frame(bytes(buf[offset:offset + size]), track.rate, track.channels, whole=n < 50):
-                gains.append((offset * 8 + g.bit, g))
+    for n, (offset, size) in enumerate(track.frames):
+        # The first second is read to the last bit, as a check on the rest.
+        for g in _frame(bytes(buf[offset:offset + size]), track.rate, track.channels, whole=n < 50):
+            gains.append((offset * 8 + g.bit, g))
     audible = [g for _, g in gains if g.high > _INAUDIBLE_UP_TO]
     if not audible:
         return 0
@@ -466,3 +467,106 @@ def shift_gain(buf: bytearray, steps: int) -> int:
             pair = pair & ~(0xFF << shift) | (min(255, g.value + own) << shift)
             buf[byte:byte + 2] = pair.to_bytes(2, "big")
     return steps
+
+
+# ── In processes of their own ───────────────────────────────────────────
+
+# Reading a song is a second or two of pure Python. In the app's own process
+# that is one song at a time, with the web page and the downloads waiting their
+# turn too: SoundCloud and YouTube bring in a song every second or so, and
+# levelling was slower than that. So it happens in up to four helper processes.
+# They stay for the whole run: a fresh one spends another second filling the
+# codebook tables, which are then ready for every song after the first.
+_HEADER = struct.Struct("<?iI")     # song: (True, steps, size). Reply: (read?, steps applied, size)
+_ROOT = Path(__file__).resolve().parent.parent
+_at_once = threading.BoundedSemaphore(max(1, min(4, os.cpu_count() or 1)))
+_idle: list[subprocess.Popen[bytes]] = []
+_idle_lock = threading.Lock()
+_here = threading.Lock()
+
+
+def _read(pipe: IO[bytes], size: int) -> bytes:
+    data = pipe.read(size)
+    if len(data) != size:
+        raise EOFError("the other end is gone")
+    return data
+
+
+def _ask(helper: subprocess.Popen[bytes], buf: bytearray, steps: int) -> tuple[bool, int, bytes]:
+    assert helper.stdin is not None and helper.stdout is not None
+    helper.stdin.write(_HEADER.pack(True, steps, len(buf)))
+    helper.stdin.write(buf)
+    helper.stdin.flush()
+    ok, applied, size = _HEADER.unpack(_read(helper.stdout, _HEADER.size))
+    return ok, applied, _read(helper.stdout, size)
+
+
+def _start_helper() -> subprocess.Popen[bytes]:
+    return subprocess.Popen(
+        [sys.executable, "-X", "utf8", "-m", "src.aac"], cwd=_ROOT,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        # Windows only: behind the page and the downloads, with no console window.
+        creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+        | getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def _stop(helper: subprocess.Popen[bytes]) -> None:
+    helper.kill()
+    helper.wait()
+    for pipe in (helper.stdin, helper.stdout):
+        if pipe is not None:
+            try:
+                pipe.close()
+            except OSError:
+                pass
+
+
+def shift_gain_apart(buf: bytearray, steps: int) -> int:
+    """shift_gain, in a helper process. The song goes there and back through
+    pipes, so no file is touched; if the helper fails, it is done here instead."""
+    with _at_once:
+        with _idle_lock:
+            helper = _idle.pop() if _idle else None
+        try:
+            helper = helper or _start_helper()
+            ok, applied, data = _ask(helper, buf, steps)
+        except (OSError, EOFError):
+            if helper is not None:
+                _stop(helper)
+        else:
+            with _idle_lock:
+                _idle.append(helper)
+            if not ok:
+                raise UnsupportedError(data.decode("utf-8"))
+            buf[:] = data
+            return applied
+    with _here:
+        return shift_gain(buf, steps)
+
+
+def close_helpers() -> None:
+    """Let the helpers go: the run is over. The next song starts new ones."""
+    with _idle_lock:
+        helpers, _idle[:] = _idle[:], []
+    for helper in helpers:
+        _stop(helper)
+
+
+def _main() -> None:
+    """A helper: songs in on stdin and out on stdout, until the app closes the pipe
+    (or is gone, which closes it too)."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)     # Ctrl-C is the app's to handle
+    songs, replies = sys.stdin.buffer, sys.stdout.buffer
+    while head := songs.read(_HEADER.size):
+        _, steps, size = _HEADER.unpack(head)
+        buf = bytearray(_read(songs, size))
+        try:
+            ok, applied, data = True, shift_gain(buf, steps), bytes(buf)
+        except UnsupportedError as e:
+            ok, applied, data = False, 0, str(e).encode("utf-8")
+        replies.write(_HEADER.pack(ok, applied, len(data)) + data)
+        replies.flush()
+
+
+if __name__ == "__main__":
+    _main()

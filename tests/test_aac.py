@@ -121,3 +121,26 @@ def test_finishing_marks_what_cant_be_levelled(tmp_path):
     f = _m4a(tmp_path / "x.m4a", args=("-c:a", "alac"))
     assert finish_file(f, {"TIT2": "Tone"}, level=True).gain == 0
     assert "not AAC" in read_tag(f, "TXXX:MULTIMP3_GAIN") and read_tag(f, "TIT2") == "Tone"
+
+
+@pytest.fixture
+def helpers():
+    aac.close_helpers()
+    yield aac._idle
+    aac.close_helpers()
+
+
+def test_a_helper_gives_the_same_song_and_the_same_refusal(tmp_path, monkeypatch, helpers):
+    song = _m4a(tmp_path / "a.m4a").read_bytes()
+    here, apart, fallback = bytearray(song), bytearray(song), bytearray(song)
+    assert aac.shift_gain(here, -3) == aac.shift_gain_apart(apart, -3) == -3
+    assert here == apart != song
+
+    with pytest.raises(aac.UnsupportedError, match="MP4"):
+        aac.shift_gain_apart(bytearray(b"not a song at all"), -3)
+    assert len(helpers) == 1                    # the one helper did both, and waits for the next
+
+    helpers[0].kill()                           # gone between two songs
+    assert aac.shift_gain_apart(bytearray(song), -3) == -3 and not helpers
+    monkeypatch.setattr(aac.sys, "executable", str(tmp_path / "no-python-here"))
+    assert aac.shift_gain_apart(fallback, -3) == -3 and fallback == here

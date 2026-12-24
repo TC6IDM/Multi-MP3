@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-from src import health
+from src import aac, health
 from src.dedupe import DoneIndex, copy_track
 from src.downloaders.soundcloud import SoundCloudDownloader
 from src.downloaders.spotify import SpotifyDownloader, link_kind
@@ -435,6 +435,7 @@ class Coordinator:
                         break
                     except KeyboardInterrupt:
                         self.cancel.set()
+        aac.close_helpers()
         for st in self.store.opened():
             st.save()
 

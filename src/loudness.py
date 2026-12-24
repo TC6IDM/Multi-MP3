@@ -237,7 +237,7 @@ def shift_gain(buf: bytearray, steps: int) -> int:
     An .m4a goes to aac.py, which raises UnsupportedError if it can't be read.
     """
     if buf[4:8] == b"ftyp":
-        return aac.shift_gain(buf, steps)
+        return aac.shift_gain_apart(buf, steps)
     blocks: list[int] = []
     crc_frames: list[tuple[int, _Header, int]] = []
     lo, hi = 255, 0

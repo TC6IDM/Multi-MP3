@@ -237,7 +237,8 @@ earlier versions are renamed the first time their playlist runs.
   the end (Stop leaves the rest for next run).
 - **Levelling an .m4a** (`src/aac.py`): the second channel's gain sits after the first
   channel's last Huffman codeword, so each frame has to be read, ~1.5 s of pure Python a
-  song and one song at a time (a lock; several at once would only starve the web page).
+  song. That was slower than two providers download, and it held up the web page, so it runs
+  in up to four helper processes that live as long as the run (`shift_gain_apart`, #18).
   AAC-LC, mono or stereo, 32 kHz and up; anything else raises `UnsupportedError` before a
   byte changes and is marked `+0 (left as is: …)`.
 - **Matching files to tracks** (`match_files`) needs the number *and* a name
