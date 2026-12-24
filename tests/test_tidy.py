@@ -564,3 +564,27 @@ def test_accents_match_however_they_are_encoded():
     from pathlib import Path
     decomposed = unicodedata.normalize("NFD", "092 light years (feat. Inéz) - John Summit.mp3")
     assert name_matches(Path(decomposed), "light years (feat. Inéz)")
+
+
+@pytest.mark.parametrize("file, title, fits", [
+    ("(0005) Go.mp3", "Go", True), ("005 Go - Some Artist.mp3", "Go", True), ("0005 Uploader - Go.mp3", "Go", True),
+    ("(0005) Go (feat. X).mp3", "Go", True), ("(0005) X.mp3", "Artist - X", True), ("(0005) Wht.mp3", "Wh*t", True),
+    ("(0005) 7-11.mp3", "7/11", True), ("(0005) 恋.mp3", "恋", True),
+    ("(0005) Gold Digger.mp3", "Go", False), ("(0005) Another One.mp3", "Her", False),
+    ("(0005) Running.mp3", "Artist - Run", False), ("(0005) Song 12.mp3", "1", False),
+    ("(0005) Gold.mp3", "Golden Hour", False), ("(0005) Golden.mp3", "Golden Hour", True),
+])
+def test_a_short_title_fits_only_as_a_word_of_its_own(file, title, fits):
+    assert name_matches(Path(file), title) is fits
+
+
+def test_a_short_title_doesnt_keep_songs_that_left(tmp_path):
+    st = _record(tmp_path, n=1)
+    st.track("1")["title"] = "Go"
+    st.mark("1", DONE, file=_mp3(tmp_path / "Set" / "(0001) Go.mp3"))
+    st.save()
+    gone = _mp3(tmp_path / "Set" / "(0002) Gold Digger.mp3")
+    st = StateStore(tmp_path).open("soundcloud", LINK)
+    assert tidy_playlist(st, since=time.time() - 60).swept == 1
+    assert not gone.exists() and (tmp_path / "_removed" / "Set" / "(0002) Gold Digger.mp3").exists()
+    assert (tmp_path / "Set" / "(0001) Go.mp3").exists()

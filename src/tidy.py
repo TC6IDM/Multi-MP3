@@ -34,7 +34,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from src import aac, loudness
 from src.layout import REMOVED_DIR
@@ -151,11 +151,15 @@ def uploader_name(name: str) -> str:
 
 # ── Names and tags ──────────────────────────────────────────────────────
 
-def _norm(text: str) -> str:
+def _plain(text: str) -> str:
     # Accents dropped: a title's "é" and a filename's "e" + combining accent
     # (or a plain "e" from an older sanitiser) are the same letter.
     decomposed = unicodedata.normalize("NFKD", text or "")
-    return re.sub(r"[\W_]+", "", "".join(c for c in decomposed if not unicodedata.combining(c)).casefold())
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"[\W_]+", "", _plain(text))
 
 
 def safe_filename(text: str, limit: int = 120) -> str:
@@ -436,22 +440,47 @@ def numbered_files(folder: Path) -> list[Path]:
         return []
 
 
-def _stem_key(path: Path) -> str:
-    return _norm(NUMBER_PREFIX.sub("", path.stem + " ", count=1))
+class _Name(NamedTuple):
+    """A title or a file's name, ready to compare with many others."""
+    norm: str                   # letters and digits only
+    words: str                  # the same, with a space between words
+    parts: frozenset[str]       # what is between the dashes: "Go - Artist" → go, artist
 
 
-def _title_keys(title: str) -> tuple[str, str]:
+def _name(text: str) -> _Name:
+    plain = _plain(text)
+    words = re.sub(r"[\W_]+", " ", plain).strip()
+    return _Name(words.replace(" ", ""), words,
+                 frozenset(re.sub(r"[\W_]+", "", part) for part in _SEPARATOR.split(plain)))
+
+
+# A name with fewer letters than this is inside half of all others: "Go" is in "Gold"
+_SHORT = 5
+
+
+def _within(name: _Name, other: _Name) -> bool:
+    """Is this name in the other one? A short one only as words of its own."""
+    if len(name.norm) >= _SHORT:
+        return name.norm in other.norm
+    return bool(name.norm) and (name.norm in other.parts or f" {name.words} " in f" {other.words} ")
+
+
+def _stem_key(path: Path) -> _Name:
+    return _name(NUMBER_PREFIX.sub("", path.stem + " ", count=1))
+
+
+def _title_keys(title: str) -> tuple[_Name, _Name]:
     title = known(title)
-    return _norm(title), _norm(clean_title(title)[0]) if title else ""
+    return _name(title), _name(clean_title(title)[0] if title else "")
 
 
-def _fits(stem: str, keys: tuple[str, str]) -> bool:
+def _fits(stem: _Name, keys: tuple[_Name, _Name]) -> bool:
+    # One song called "Go" used to fit nearly every file, so nothing that had
+    # left the playlist was ever moved to _removed/ (#123).
     want, clean = keys
-    if not want:
+    if not want.norm:
         return True
-    if not stem:
-        return False
-    return want in stem or (len(stem) >= 4 and stem in want) or (len(clean) >= 2 and clean in stem)
+    return _within(want, stem) or (len(stem.norm) >= 4 and _within(stem, want)) or _within(clean, stem)
 
 
 def name_matches(path: Path, title: str) -> bool:
