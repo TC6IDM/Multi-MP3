@@ -84,7 +84,8 @@ The app finds `.venv-spotdl` by itself; set `SPOTDL_BIN` if spotdl lives elsewhe
 |----------|---------|---------|
 | `OUTPUT_DIR` | `downloads` | Where songs are written |
 | `LINKS_FILE` | `links.txt` | The links file the Links tab edits |
-| `NOTIFY_URL` | — | ntfy topic or Discord webhook for "run finished" pings |
+| `NOTIFY_URL` | — | ntfy topic or Discord webhook for "run finished" pings. Anyone who guesses the name of a topic on ntfy.sh can read it, so pick an odd one |
+| `NOTIFY_TOKEN` | — | Access token, if your ntfy server asks for one |
 | `WEB_USERNAME` / `WEB_PASSWORD` | — | Require a login. Set both or neither: with only one, it doesn't start |
 | `WEB_BIND` | `127.0.0.1` | Docker only: who can open the web UI. By default only this computer; `0.0.0.0` lets in your whole network, a phone included. Without Docker, uvicorn's `--host` does the same |
 | `ALLOWED_HOSTS` | — | Extra names the page may be opened under, separated by commas (`music.example.com`). `localhost`, IP addresses, plain computer names and `.local` names always work |

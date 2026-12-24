@@ -811,7 +811,7 @@ def api_remove_levelling():
 def api_test_notification():
     if not configured():
         raise HTTPException(status_code=400, detail="Set NOTIFY_URL first")
-    ok = notify("Multi-MP3", "Test notification — it works.", logging.getLogger("multi-mp3"))
+    ok = notify("Multi-MP3", "Test notification — it works.", logging.getLogger("multi-mp3"), tries=1)
     return {"sent": ok}
 
 

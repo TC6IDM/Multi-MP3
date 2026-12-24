@@ -593,7 +593,7 @@ def test_the_system_buttons(client, monkeypatch):
     monkeypatch.setattr(web_app.maintenance, "update_ytdlp", lambda logger: calls.append("update") or {"ok": True})
     monkeypatch.setattr(web_app.maintenance, "cleanup",
                         lambda out, busy=False: calls.append(("cleanup", busy)) or {"removed": 0, "freed_bytes": 0})
-    monkeypatch.setattr(web_app, "notify", lambda *args: calls.append("notify") or True)
+    monkeypatch.setattr(web_app, "notify", lambda *args, tries: calls.append("notify") or True)
     assert client.post("/api/system/update-ytdlp").json() == {"ok": True}
     client.post("/api/system/cleanup")
     assert client.post("/api/system/test-notification").status_code == 400      # nowhere to send it
