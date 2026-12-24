@@ -7,7 +7,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from src.coordinator import Coordinator
-from src.settings import DEFAULT_SPEED, SPEEDS
+from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS
 from src.utils import get_spotify_creds, setup_logging
 
 
@@ -37,6 +37,12 @@ def parse_args() -> argparse.Namespace:
              "balanced (default): several workers per provider under an adaptive "
              "rate limit that backs off the moment SoundCloud/YouTube push back. "
              "fast: more workers and a higher starting rate"
+    )
+    parser.add_argument(
+        "-q", "--quality", choices=QUALITIES, default=None,
+        help="small: smaller files, some detail lost. standard (default, or "
+             "AUDIO_QUALITY): what earlier versions made. best: the highest quality, "
+             "larger files. Only new downloads change"
     )
     parser.add_argument(
         "-p", "--parallel", action="store_true",
@@ -89,7 +95,7 @@ def main() -> None:
 
     coord = Coordinator(
         args.output, logger, client_id, client_secret,
-        speed=args.speed, max_workers=args.max_workers,
+        speed=args.speed, max_workers=args.max_workers, quality=args.quality,
         use_tui=args.tui,
     )
     exit_code = coord.process_all(args.input, providers)

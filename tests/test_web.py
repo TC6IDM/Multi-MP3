@@ -97,6 +97,17 @@ def test_status_reports_tooling(client):
     assert s["speeds"] == ["careful", "balanced", "fast"]
 
 
+def test_a_job_carries_its_quality(client, monkeypatch):
+    monkeypatch.delenv("AUDIO_QUALITY", raising=False)
+    assert client.get("/api/status").json()["qualities"] == ["small", "standard", "best"]
+    body = {"links": "https://soundcloud.com/a/sets/b", "providers": ["soundcloud"]}
+    asked = client.post("/api/jobs", json={**body, "quality": "best"}).json()
+    monkeypatch.setenv("AUDIO_QUALITY", "small")
+    default = client.post("/api/jobs", json={**body, "quality": "nonsense"}).json()
+    assert (asked["quality"], default["quality"]) == ("best", "small")
+    assert JobManager().get_job(default["job_id"]).quality == "small"
+
+
 # ── Job queue + replayable events ─────────────────────────────────────
 
 def test_second_job_is_queued_instead_of_refused(client):

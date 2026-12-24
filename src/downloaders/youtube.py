@@ -9,12 +9,12 @@ from yt_dlp.utils import DownloadCancelled
 from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine
 from src.match import Candidate, Scored, Want, best
 from src.ratelimit import AdaptiveRateLimiter
-from src.settings import Lane, env_int
+from src.settings import Audio, Lane, env_int
 from src.utils import deno_path
 
 
-def youtube_args(logger: logging.Logger | None = None) -> list[str]:
-    """yt-dlp flags for an MP3 from YouTube — the playlists, and the fallback
+def youtube_args(audio: Audio, logger: logging.Logger | None = None) -> list[str]:
+    """yt-dlp flags for a song from YouTube — the playlists, and the fallback
     search below."""
     # yt-dlp needs a JS runtime for YouTube's challenge — without one every
     # request is HTTP 403. Point it at the venv's deno explicitly, since the
@@ -24,7 +24,7 @@ def youtube_args(logger: logging.Logger | None = None) -> list[str]:
         logger.warning("⚠️ deno not found — YouTube downloads will likely fail with HTTP 403. "
                        "Install it with `pip install deno`.")
     return [
-        "-x", "--audio-format", "mp3", "--audio-quality", "1",
+        *audio.ytdlp_args,
         "--embed-thumbnail", "--embed-metadata",
         "--js-runtimes", f"deno:{deno}" if deno else "deno",
         "--retries", "5",
@@ -42,13 +42,14 @@ class YouTubeDownloader:
 
     OUTTMPL = "%(playlist_title)s/%(playlist_index)02d %(uploader)s - %(title)s.%(ext)s"
 
-    def __init__(self, output_dir: Path, logger: logging.Logger) -> None:
+    def __init__(self, output_dir: Path, logger: logging.Logger, audio: Audio | None = None) -> None:
         self.output_dir = output_dir
         self.logger = logger
+        self.audio = audio or Audio()
 
     def profile(self, lane: Lane, limiter: AdaptiveRateLimiter) -> EngineProfile:
         return EngineProfile(
-            provider="youtube", label="YouTube", ydl_args=youtube_args(self.logger),
+            provider="youtube", label="YouTube", ydl_args=youtube_args(self.audio, self.logger),
             outtmpl=self.OUTTMPL, workers=lane.workers, limiter=limiter,
             max_attempts=env_int("YOUTUBE_MAX_ATTEMPTS", 3),
         )
@@ -75,9 +76,11 @@ class YouTubeMatcher:
 
     RESULTS = 10
 
-    def __init__(self, output_dir: Path, cancel: threading.Event | None = None) -> None:
+    def __init__(self, output_dir: Path, cancel: threading.Event | None = None,
+                 audio: Audio | None = None) -> None:
         self.cancel = cancel or threading.Event()
-        self._params: dict[str, Any] = dict(yt_dlp.parse_options(youtube_args() + ["--no-playlist"]).ydl_opts)
+        args = youtube_args(audio or Audio()) + ["--no-playlist"]
+        self._params: dict[str, Any] = dict(yt_dlp.parse_options(args).ydl_opts)
         self._params.update({
             "cachedir": str(output_dir.resolve() / ".cache" / "yt-dlp"),
             "logger": _Quiet(), "quiet": True, "no_warnings": True, "noprogress": True,

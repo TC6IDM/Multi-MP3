@@ -332,6 +332,7 @@ until its replacement is complete. This bit us once:
 | `SOUNDCLOUD_WORKERS` / `_RATE` / `_MAX_RATE` | 3 / 20 / 40 | Same for SoundCloud |
 | `SOUNDCLOUD_MAX_ATTEMPTS` / `YOUTUBE_MAX_ATTEMPTS` | 3 | Tries per track before failed |
 | `SOUNDCLOUD_CLIENT_ID` / `_TIMEOUT` / `_AUTH_TOKEN` | — / 90 / — | client-id override, lookup timeout, OAuth |
+| `AUDIO_QUALITY` / `AUDIO_FORMAT` | standard / mp3 | `small`, `standard`, `best`; the map is `_QUALITY` in `src/settings.py`. Format: mp3 only until #218 |
 | `LEVEL_VOLUME` / `LEVEL_TARGET_LUFS` / `LEVEL_WORKERS` | 1 / −14 / ≤4 | Lossless volume levelling on/off, target, parallel ffmpeg |
 
 **Format:** MP3 only for now, but AAC/.m4a is coming. The owner tested AAC .m4a

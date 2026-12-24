@@ -1,4 +1,26 @@
-from src.settings import lane
+import logging
+import subprocess
+import sys
+
+import pytest
+
+import main
+from src.coordinator import Coordinator
+from src.downloaders import base
+from src.downloaders.soundcloud import SoundCloudDownloader
+from src.downloaders.spotify import SpotifyDownloader
+from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher
+from src.match import Candidate, Scored
+from src.settings import QUALITIES, Audio, audio, lane
+from src.tui import DownloadProgress
+
+LOG = logging.getLogger("test")
+
+
+@pytest.fixture(autouse=True)
+def _no_audio_env(monkeypatch):
+    monkeypatch.delenv("AUDIO_QUALITY", raising=False)
+    monkeypatch.delenv("AUDIO_FORMAT", raising=False)
 
 
 def test_balanced_defaults():
@@ -36,3 +58,73 @@ def test_max_workers_override_and_unknown_speed():
 def test_starting_rate_is_clamped_into_range(monkeypatch):
     monkeypatch.setenv("SOUNDCLOUD_RATE", "500")
     assert lane("soundcloud", "balanced").rate == 40
+
+
+# ── Audio quality ─────────────────────────────────────────────────────
+
+def _after(args, flag):
+    return args[args.index(flag) + 1]
+
+
+def test_the_default_is_what_earlier_versions_made():
+    assert audio().ytdlp_args == ["-x", "--audio-format", "mp3", "--audio-quality", "1"]
+    assert audio().spotdl_args == ["--format", "mp3", "--bitrate", "128k"]
+
+
+def test_a_chosen_quality_beats_the_environment(monkeypatch):
+    monkeypatch.setenv("AUDIO_QUALITY", "Small")
+    assert audio().quality == "small"
+    assert audio("best").quality == "best"
+    assert audio("nonsense").quality == "small"
+
+
+def test_a_typo_in_the_environment_falls_back_and_says_so(monkeypatch, caplog):
+    monkeypatch.setenv("AUDIO_QUALITY", "huge")
+    monkeypatch.setenv("AUDIO_FORMAT", "m4a")      # not until #218
+    assert audio(logger=LOG) == Audio("standard", "mp3")
+    assert "AUDIO_QUALITY=huge" in caplog.text and "AUDIO_FORMAT=m4a" in caplog.text
+
+
+@pytest.mark.parametrize("quality,ytdlp,spotdl", [("small", "5", "96k"), ("standard", "1", "128k"), ("best", "0", "0")])
+def test_every_download_path_uses_the_same_quality(tmp_path, monkeypatch, quality, ytdlp, spotdl):
+    chosen = audio(quality)
+    for cls in (SoundCloudDownloader, YouTubeDownloader):
+        args = cls(tmp_path, LOG, chosen).profile(lane("youtube"), None).ydl_args
+        assert _after(args, "--audio-quality") == ytdlp
+
+    # The search fallback inside the engine.
+    [extract] = [p for p in YouTubeMatcher(tmp_path, audio=chosen)._params["postprocessors"]
+                 if p["key"] == "FFmpegExtractAudio"]
+    assert (extract["preferredcodec"], extract["preferredquality"]) == ("mp3", ytdlp)
+
+    d = SpotifyDownloader(tmp_path, LOG)
+    d.audio = chosen
+    seen = {}
+    monkeypatch.setattr("src.downloaders.spotify.spotdl_command", lambda: "spotdl")
+    monkeypatch.setattr(d, "_download", lambda label, link, cmd, **kw: seen.update(cmd=cmd) or (0, tmp_path))
+    d.download("https://open.spotify.com/playlist/x")
+    assert _after(seen["cmd"], "--bitrate") == spotdl
+
+    # Recovery of a song spotdl couldn't download runs yt-dlp as a command.
+    match = Scored(Candidate(id="v", url="https://youtu.be/v", title="Song"), 1.0, "test")
+    monkeypatch.setattr(base.YouTubeMatcher, "find", lambda self, want: (match, match))
+
+    def fake_run(cmd, **kw):
+        seen["recovery"] = cmd
+        return subprocess.CompletedProcess(cmd, 1, stdout="")
+
+    monkeypatch.setattr(base.subprocess, "run", fake_run)
+    d.search_and_download("Song", ["Artist"], "Playlist")
+    assert _after(seen["recovery"], "--audio-quality") == ytdlp
+
+
+def test_the_coordinator_hands_its_quality_to_spotify(tmp_path):
+    coord = Coordinator(tmp_path, LOG, quality="best", progress=DownloadProgress(enabled=False))
+    assert coord._get_spotify().audio == Audio("best")
+
+
+def test_the_cli_flag(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["main.py"])
+    assert main.parse_args().quality is None      # AUDIO_QUALITY decides
+    monkeypatch.setattr(sys, "argv", ["main.py", "--quality", "small"])
+    assert main.parse_args().quality in QUALITIES

@@ -99,6 +99,7 @@ class SpotifyDownloader(BaseDownloader):
             args += ["--client-id", self.client_id, "--client-secret", self.client_secret]
         args += [
             "--output", OUTPUT_TEMPLATES[link_kind(link)],
+            *self.audio.spotdl_args,
             # Rich's TUI wraps long lines inside a bordered box, which split
             # `Downloaded "Some Title"` across two lines and broke progress
             # parsing entirely. --simple-tui emits plain, unwrapped lines.

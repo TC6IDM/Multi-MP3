@@ -96,7 +96,7 @@ Speed tuning is covered under [Speed and rate limiting](#speed-and-rate-limiting
 | `GET` | `/api/status` | Running job, queue, tooling checks |
 | `GET` / `PUT` | `/api/links` | links.txt as text and as entries (with each playlist's sync state). `PUT` takes `{text}` or `{entries}` |
 | `POST` | `/api/links/parse` | Count the links in unsaved text |
-| `POST` | `/api/jobs` | Start (or queue) a run: `{links, providers, speed}` |
+| `POST` | `/api/jobs` | Start (or queue) a run: `{links, providers, speed, quality}` |
 | `GET` | `/api/jobs`, `/api/jobs/{id}` | History / one run |
 | `DELETE` | `/api/jobs/{id}` | Stop the running job, or remove a queued one |
 | `GET` | `/api/jobs/{id}/events` | SSE stream, replayable from the start; honours `Last-Event-ID` |
@@ -130,6 +130,7 @@ python main.py [input] [output] [options]
 |-----------------|---------|-------------|
 | `input` / `output` | `links.txt` / `downloads` | Links file / output directory (`-i` / `-o` also work) |
 | `-s`, `--speed` | `balanced` | `careful`, `balanced` or `fast` |
+| `-q`, `--quality` | `standard` | `small`, `standard` or `best` (see [Audio quality](#audio-quality)) |
 | `-p`, `--parallel` | — | Kept for old scripts; same as `--speed balanced` |
 | `--max-workers N` | per speed | Tracks (SoundCloud/YouTube) or playlists (Spotify) each provider works on at once |
 | `--providers ...` | `all` | Any of `spotify`, `youtube`, `soundcloud`, `all` |
@@ -212,6 +213,18 @@ Fine-tune the balanced preset (`fast` is derived from it; `careful` ignores thes
 | `SPOTIFY_WORKERS` / `SPOTIFY_THREADS` | 2 / 6 | Playlists at once / spotdl `--threads` |
 | `SOUNDCLOUD_AUTH_TOKEN` | — | Optional OAuth token. A signed-in session gets much higher limits |
 | `SOUNDCLOUD_CLIENT_ID` / `SOUNDCLOUD_CLIENT_ID_TIMEOUT` | — / 90 | Skip, or allow more time for, the client-id lookup |
+
+### Audio quality
+
+One setting for every download, whichever service it comes from: `--quality` on the command line, `quality` in `POST /api/jobs`, or `AUDIO_QUALITY` in `.env`.
+
+| Quality | SoundCloud / YouTube | Spotify |
+|---------|----------------------|---------|
+| `small` | about 130–160 kbps | 96 kbps |
+| `standard` (default) | about 225–250 kbps | 128 kbps |
+| `best` | about 245–285 kbps | about 245 kbps |
+
+Where it says "about", the rate varies with the song. The setting only applies to new downloads: songs you already have stay as they are until you reset them. A SoundCloud track that is already an MP3 at the source is kept as it is at every setting. The setting replaces a `bitrate` in spotdl's own `config.json`.
 
 ---
 

@@ -27,7 +27,7 @@ from src.coordinator import Coordinator
 from src.event_bus import EventBus
 from src.job_manager import Job, JobManager
 from src.notify import notify, run_summary
-from src.settings import DEFAULT_SPEED, SPEEDS
+from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio
 from src.state import FAILED, PENDING, UNAVAILABLE, StateStore
 from src.tidy import REMOVED_DIR
 from src.utils import clean_url, deno_path, get_spotify_creds, provider_for, spotdl_command
@@ -227,7 +227,7 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
 
     client_id, client_secret = get_spotify_creds(logger)
     coord = Coordinator(output_dir, logger, client_id, client_secret,
-                        speed=job.speed, progress=WebProgress(bus), cancel_event=mgr.cancel_event)
+                        speed=job.speed, quality=job.quality, progress=WebProgress(bus), cancel_event=mgr.cancel_event)
     try:
         exit_code = coord.process_all(input_file, job.providers)
     except Exception as e:
@@ -298,6 +298,8 @@ async def api_status():
         "providers": list(PROVIDERS),
         "speeds": list(SPEEDS),
         "default_speed": DEFAULT_SPEED,
+        "qualities": list(QUALITIES),
+        "default_quality": audio().quality,
         "output_dir": str(DEFAULT_OUTPUT),
         "notify_configured": bool(os.getenv("NOTIFY_URL", "").strip()),
     }
@@ -366,6 +368,10 @@ async def api_create_job(data: dict[str, Any]):
         # Older clients sent a "parallel" flag; off meant one-at-a-time.
         speed = "careful" if data.get("parallel") is False else DEFAULT_SPEED
 
+    # Recorded as what the run will use, so AUDIO_QUALITY changing while it
+    # waits in the queue doesn't change it.
+    quality = audio(data.get("quality")).quality
+
     # Unticking a provider drops its links here rather than only downstream:
     # the coordinator already skipped them, but they still reached the job and
     # the response, so the Live tab rendered cards that sat "Queued" forever.
@@ -378,7 +384,7 @@ async def api_create_job(data: dict[str, Any]):
         )
 
     mgr.set_history_path(DEFAULT_OUTPUT / ".web" / "jobs.json")
-    job = mgr.create_job(links, providers, speed)
+    job = mgr.create_job(links, providers, speed, quality)
     if job.status == "running":
         _launch(job)
     return {
@@ -386,6 +392,7 @@ async def api_create_job(data: dict[str, Any]):
         "status": job.status,
         "position": mgr.queue_position(job.job_id),
         "speed": speed,
+        "quality": quality,
         "links": grouped,
         "total_links": len(links),
     }

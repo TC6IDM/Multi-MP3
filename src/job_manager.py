@@ -23,6 +23,7 @@ class Job:
     providers: list[str] = field(default_factory=list)
     parallel: bool = False
     speed: str = "balanced"
+    quality: str = ""       # "" = not chosen: AUDIO_QUALITY, else standard
     created_at: float = 0.0
     started_at: float | None = None
     finished_at: float | None = None
@@ -120,7 +121,7 @@ class JobManager:
             return [self._jobs[j] for j in self._queue if j in self._jobs]
 
     def create_job(self, links: list[str], providers: list[str],
-                   speed: str = "balanced") -> Job:
+                   speed: str = "balanced", quality: str = "") -> Job:
         """A new job: running straight away if nothing is, otherwise queued."""
         with self._lock:
             job = Job(
@@ -130,6 +131,7 @@ class JobManager:
                 providers=providers,
                 parallel=speed != "careful",
                 speed=speed,
+                quality=quality,
                 created_at=time.time(),
             )
             self._jobs[job.job_id] = job

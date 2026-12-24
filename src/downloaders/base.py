@@ -16,6 +16,7 @@ import psutil
 
 from src.downloaders.youtube import YouTubeMatcher
 from src.match import Scored, Want
+from src.settings import Audio
 from src.utils import deno_path, subprocess_env
 
 # High-frequency subprocess output that must never reach the SSE stream.
@@ -49,6 +50,8 @@ class BaseDownloader(ABC):
         self.errors_dir.mkdir(parents=True, exist_ok=True)
         # Replaced by the coordinator's event so Cancel reaches running tools.
         self.cancel = threading.Event()
+        # Also the coordinator's: the format and quality this run asks for.
+        self.audio = Audio()
 
     @abstractmethod
     def download(self, link: str,
@@ -320,8 +323,7 @@ class BaseDownloader(ABC):
             # This interpreter's yt-dlp, not whatever `yt-dlp` is on PATH — a
             # venv's Scripts directory is only on PATH when activated.
             sys.executable, "-m", "yt_dlp",
-            "--extract-audio", "--audio-format", "mp3",
-            "--audio-quality", "1",
+            *self.audio.ytdlp_args,
             "--embed-thumbnail", "--add-metadata",
             "--js-runtimes", f"deno:{deno}" if deno else "deno",
             "--no-playlist", "--no-warnings",

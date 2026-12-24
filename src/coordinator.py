@@ -13,7 +13,7 @@ from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher
 from src.downloaders.ytdlp_engine import YtDlpEngine
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, CODE_PARTIAL, LinkResult
 from src.ratelimit import AdaptiveRateLimiter
-from src.settings import DEFAULT_SPEED, env_rate_override, lane
+from src.settings import DEFAULT_SPEED, audio, env_rate_override, lane
 from src.state import DONE, FAILED, UNAVAILABLE, PlaylistState, StateStore
 from src.tidy import Finisher, plan_for, replace_superseded, tidy_playlist
 from src.tui import DownloadProgress
@@ -35,6 +35,7 @@ class Coordinator:
     def __init__(self, output_dir: Path, logger: logging.Logger,
                  spotify_client_id: str = "", spotify_client_secret: str = "",
                  speed: str = DEFAULT_SPEED, max_workers: int | None = None,
+                 quality: str | None = None,
                  use_tui: bool = False,
                  progress: DownloadProgress | None = None,
                  cancel_event: threading.Event | None = None):
@@ -44,6 +45,7 @@ class Coordinator:
         self.spotify_client_secret = spotify_client_secret
         self.speed = speed
         self.max_workers = max_workers
+        self.audio = audio(quality, logger)
         self.tui = progress or DownloadProgress(enabled=use_tui)
         self.cancel = cancel_event or threading.Event()
         self.store = StateStore(self.output_dir)
@@ -65,6 +67,7 @@ class Coordinator:
                 self._spotify = SpotifyDownloader(self.output_dir, self.logger,
                                                   self.spotify_client_id, self.spotify_client_secret)
                 self._spotify.cancel = self.cancel
+                self._spotify.audio = self.audio
                 self._spotify.threads = lane("spotify", self.speed).threads or 6
             return self._spotify
 
@@ -83,8 +86,9 @@ class Coordinator:
     def _run_engine_lane(self, provider: str, links: list[str]) -> list[LinkResult]:
         cfg = lane(provider, self.speed, self.max_workers)
         limiter = self._limiter(provider)
-        downloader = (SoundCloudDownloader(self.output_dir, self.logger) if provider == "soundcloud"
-                      else YouTubeDownloader(self.output_dir, self.logger))
+        downloader = (SoundCloudDownloader(self.output_dir, self.logger, self.audio)
+                      if provider == "soundcloud"
+                      else YouTubeDownloader(self.output_dir, self.logger, self.audio))
         profile = downloader.profile(cfg, limiter)
         self.logger.info(f"🎯 {provider}: {len(links)} playlist(s) · {cfg.workers} workers · "
                          f"starting at {limiter.rate:.0f} tracks/min (max {cfg.max_rate:.0f})")
@@ -92,7 +96,7 @@ class Coordinator:
                                                     "workers": cfg.workers})
         engine = YtDlpEngine(profile, self.output_dir, self.logger, self.store, self.tui, self.cancel,
                              done_index=self.done_index, finisher=self.finisher,
-                             matcher=YouTubeMatcher(self.output_dir, self.cancel))
+                             matcher=YouTubeMatcher(self.output_dir, self.cancel, self.audio))
         return engine.run(links)
 
     # ── Spotify ──────────────────────────────────────────────────────
@@ -374,7 +378,8 @@ class Coordinator:
             self.logger.info("ℹ️ No links found for any provider")
             return 0
 
-        self.logger.info(f"⚙️ Speed: {self.speed} · {len(self.done_index)} tracks already on disk")
+        self.logger.info(f"⚙️ Speed: {self.speed} · Quality: {self.audio.quality} · "
+                         f"{len(self.done_index)} tracks already on disk")
         exit_code = 0
         with self.tui:
             with ThreadPoolExecutor(max_workers=len(active), thread_name_prefix="lane") as executor:

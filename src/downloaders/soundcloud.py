@@ -12,7 +12,7 @@ import yt_dlp
 
 from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine
 from src.ratelimit import AdaptiveRateLimiter
-from src.settings import Lane, env_int
+from src.settings import Audio, Lane, env_int
 
 
 class SoundCloudDownloader:
@@ -38,9 +38,10 @@ class SoundCloudDownloader:
 
     OUTTMPL = "%(playlist)s/%(playlist_index)04d %(uploader)s - %(title)s.%(ext)s"
 
-    def __init__(self, output_dir: Path, logger: logging.Logger) -> None:
+    def __init__(self, output_dir: Path, logger: logging.Logger, audio: Audio | None = None) -> None:
         self.output_dir = output_dir
         self.logger = logger
+        self.audio = audio or Audio()
 
     def profile(self, lane: Lane, limiter: AdaptiveRateLimiter) -> EngineProfile:
         args = [
@@ -49,7 +50,7 @@ class SoundCloudDownloader:
             # re-encode) and fall back to the AAC stream, converted below.
             "-f", "ba[format_id*=mp3]/ba",
             "--extractor-args", "soundcloud:formats=*_aac,*_mp3",
-            "-x", "--audio-format", "mp3", "--audio-quality", "1",
+            *self.audio.ytdlp_args,
             "--embed-metadata", "--embed-thumbnail",
             "--parse-metadata", "%(playlist)s:%(meta_album)s",
             "--parse-metadata", "%(playlist_uploader)s:%(meta_album_artist)s",

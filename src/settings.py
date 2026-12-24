@@ -1,4 +1,4 @@
-"""Speed presets and the environment overrides that tune each provider lane.
+"""Speed and quality presets, and the environment overrides that tune them.
 
 Every provider runs in its own lane, concurrently with the others, with its own
 worker count and (for the yt-dlp engine) its own rate limit. The old single
@@ -8,6 +8,7 @@ under its rate limit also slowed Spotify and YouTube to one track at a time.
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, replace
 
@@ -38,6 +39,62 @@ _CAREFUL = {
     "youtube": Lane(workers=1, rate=15, min_rate=4, max_rate=20),
     "spotify": Lane(workers=1, rate=0, min_rate=0, max_rate=0, threads=3),
 }
+
+
+# ── Audio quality ────────────────────────────────────────────────────
+#
+# preset → (yt-dlp --audio-quality, spotdl --bitrate). The one place both are
+# written: the recovery search had its own copy of yt-dlp's, and spotdl's was
+# never set at all. "standard" is what every version before the presets
+# produced: LAME V1 (~225 kbps) from yt-dlp, spotdl's own default of 128 kbps.
+# A SoundCloud track that arrives as an MP3 is kept as it is in every preset.
+_QUALITY = {
+    "small": ("5", "96k"),        # V5 is ~130 kbps
+    "standard": ("1", "128k"),
+    "best": ("0", "0"),           # V0 (~245 kbps) from both
+}
+QUALITIES = tuple(_QUALITY)
+DEFAULT_QUALITY = "standard"
+# What every download path can produce. "m4a" joins once the engine and spotdl
+# can keep a source's AAC as it is (#218, #220).
+FORMATS = ("mp3",)
+DEFAULT_FORMAT = "mp3"
+
+
+@dataclass(frozen=True)
+class Audio:
+    """The format and quality a run's files come out in."""
+
+    quality: str = DEFAULT_QUALITY
+    format: str = DEFAULT_FORMAT
+
+    @property
+    def ytdlp_args(self) -> list[str]:
+        return ["-x", "--audio-format", self.format, "--audio-quality", _QUALITY[self.quality][0]]
+
+    @property
+    def spotdl_args(self) -> list[str]:
+        return ["--format", self.format, "--bitrate", _QUALITY[self.quality][1]]
+
+
+def _env_choice(name: str, choices: tuple[str, ...], default: str,
+                logger: logging.Logger | None) -> str:
+    raw = os.getenv(name, "").strip().lower()
+    if raw and raw not in choices:
+        if logger is not None:
+            logger.warning(f"⚠️ {name}={raw} isn't one of {', '.join(choices)}. Using {default}.")
+        return default
+    return raw or default
+
+
+def audio(quality: str | None = None, logger: logging.Logger | None = None) -> Audio:
+    """The run's audio settings: the quality asked for (CLI flag, web job),
+    else AUDIO_QUALITY, else standard. The format is AUDIO_FORMAT's."""
+    return Audio(
+        quality=quality if quality in QUALITIES
+        else _env_choice("AUDIO_QUALITY", QUALITIES, DEFAULT_QUALITY, logger),
+        format=_env_choice("AUDIO_FORMAT", FORMATS, DEFAULT_FORMAT, logger),
+    )
 
 
 def _env_num(name: str, default: float) -> float:
