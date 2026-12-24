@@ -418,8 +418,7 @@ def _link_entries(text: str) -> list[dict[str, Any]]:
     store = StateStore(DEFAULT_OUTPUT)
     out = []
     for e in links_file.entries(text):
-        st = store.load(e.provider, e.key)
-        s = st.summary() if st is not None else None
+        s = store.summary(e.provider, e.key)
         out.append({**e.to_dict(), "record": None if s is None else {
             "name": s["name"], "total": s["total"], "done": s["done"], "left": s["left"],
             "failed": s["failed"], "unavailable": s["unavailable"], "gone": bool(s["gone_at"])}})
@@ -626,12 +625,10 @@ def _refuse_while_unlevelling() -> None:
 @app.get("/api/state")
 def api_state():
     """Every playlist's progress record, summarised."""
-    items = []
-    for st in StateStore(DEFAULT_OUTPUT).all():
-        s = st.summary()
+    items = StateStore(DEFAULT_OUTPUT).summaries()
+    for s in items:
         folder = s.get("folder") or ""
         s["has_folder"] = bool(folder) and (DEFAULT_OUTPUT / folder).is_dir()
-        items.append(s)
     items.sort(key=lambda s: (s.get("name") or "").lower())
     return items
 
@@ -692,11 +689,12 @@ def _report_track(t: dict[str, Any]) -> dict[str, Any]:
 
 def _failed_report() -> list[dict[str, Any]]:
     report = []
-    for st in StateStore(DEFAULT_OUTPUT).all():
-        bad = [t for t in st.ordered() if t.get("status") in (FAILED, UNAVAILABLE)]
+    store = StateStore(DEFAULT_OUTPUT)
+    for s in store.summaries():
+        st = store.load(s["provider"], s["key"]) if s["failed"] or s["unavailable"] else None
+        bad = [t for t in st.ordered() if t.get("status") in (FAILED, UNAVAILABLE)] if st is not None else []
         if not bad:
             continue
-        s = st.summary()
         report.append({
             "provider": s["provider"], "key": s["key"], "name": s["name"], "url": s["url"],
             "tracks": [_report_track(t) for t in bad],
@@ -739,8 +737,7 @@ def api_library():
                } if DEFAULT_OUTPUT.is_dir() else {}
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for st in StateStore(DEFAULT_OUTPUT).all():
-        s = st.summary()
+    for s in StateStore(DEFAULT_OUTPUT).summaries():
         folder = s.get("folder") or ""
         d = folders.get(folder)
         files, size = maintenance.folder_stats(d) if d else (0, 0)

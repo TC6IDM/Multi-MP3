@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from src import state
 from src.state import (
     DONE,
     FAILED,
@@ -228,6 +229,34 @@ def test_a_good_record_that_cant_be_used_is_never_written_over(tmp_path, monkeyp
         store.open("soundcloud", SC_LINK)
     assert store.all() == [] and "Left out of the library" in caplog.text
     assert st.path.read_bytes() == before
+
+
+# ── Summaries ──
+
+def test_a_summary_is_read_once_until_its_record_changes(tmp_path, monkeypatch):
+    # Each click on a switch in the Links tab used to parse every record in the library.
+    st = StateStore(tmp_path).open("soundcloud", SC_LINK)
+    st.sync_tracks(_tracks(3))
+    st.save()
+    read = []
+    real = state._parse_record
+    monkeypatch.setattr(state, "_parse_record", lambda path: read.append(path) or real(path))
+
+    def summary():
+        return StateStore(tmp_path).summary("soundcloud", st.key)       # each request makes its own store
+
+    first = summary()
+    assert first == st.summary() and first["done"] == 0
+    first["cover"] = "x"                    # what a caller adds is its own
+    assert "cover" not in summary() and StateStore(tmp_path).summaries() == [st.summary()]
+    assert len(read) == 1
+
+    before = st.path.stat()
+    st.mark("1", DONE)
+    os.utime(st.path, ns=(before.st_atime_ns, before.st_mtime_ns))      # a clock too coarse to tell
+    assert summary()["done"] == 1 and len(read) == 2
+    st.path.unlink()
+    assert summary() is None and StateStore(tmp_path).summaries() == []
 
 
 # ── Migration helpers ─────────────────────────────────────────────────

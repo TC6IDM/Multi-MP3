@@ -495,6 +495,13 @@ class PlaylistState:
             return p.as_posix()
 
 
+# Each record's summary, and what its file was when it was read. The Links tab asks
+# for one per link at every click on a switch, and each used to parse every track
+# of every playlist: 200 ms with 60 playlists of 200 songs (#161). A save puts a
+# new file in the old one's place, so the file number changes with every one.
+_summaries: dict[Path, tuple[tuple[int, int, int], dict[str, Any]]] = {}
+
+
 class StateStore:
     """All playlist records under one output directory."""
 
@@ -545,15 +552,35 @@ class StateStore:
             self.logger.warning(f"⚠️ Left out of the library for now: {e}")
             return None
 
+    def _files(self) -> list[Path]:
+        return sorted(self.dir.glob("*/*.json")) if self.dir.is_dir() else []
+
     def all(self) -> list[PlaylistState]:
-        states: list[PlaylistState] = []
-        if not self.dir.is_dir():
-            return states
-        for path in sorted(self.dir.glob("*/*.json")):
-            st = self._saved(path, path.parent.name, path.stem)
-            if st is not None and not st.is_new:
-                states.append(st)
-        return states
+        states = (self._saved(path, path.parent.name, path.stem) for path in self._files())
+        return [st for st in states if st is not None and not st.is_new]
+
+    def summary(self, provider: str, key: str) -> dict[str, Any] | None:
+        """load(…).summary(), without reading a record that hasn't changed since the last time."""
+        path = self.path_for(provider, key)
+        try:
+            # Before reading: a save in between then only means reading it once more.
+            stat = path.stat()
+        except OSError:
+            _summaries.pop(path, None)
+            return None
+        seen = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+        known = _summaries.get(path)
+        if known is None or known[0] != seen:
+            st = self._saved(path, provider, key)
+            if st is None or st.is_new:
+                return None
+            known = _summaries[path] = (seen, st.summary())
+        return dict(known[1])       # the callers add to it
+
+    def summaries(self) -> list[dict[str, Any]]:
+        """Every record's summary."""
+        found = (self.summary(path.parent.name, path.stem) for path in self._files())
+        return [s for s in found if s is not None]
 
     def everyone(self) -> list[PlaylistState]:
         """Every record: this run's own copies, which can be ahead of the disk,

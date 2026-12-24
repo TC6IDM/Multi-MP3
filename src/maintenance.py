@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import json
 import logging
+import os
 import platform
 import shutil
 import subprocess
@@ -175,13 +176,16 @@ def folder_stats(folder: Path) -> tuple[int, int]:
     """(song count, total bytes) for one playlist folder."""
     count = size = 0
     try:
-        for p in folder.iterdir():
-            if is_song(p) and not p.name.startswith("."):
-                try:
-                    size += p.stat().st_size
-                    count += 1
-                except OSError:
-                    pass
+        # Not iterdir: Windows lists a folder with every size in it, and asking
+        # for each one again took the Library 2 seconds for 12,000 songs (#161).
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                if is_song(Path(entry.name)) and not entry.name.startswith("."):
+                    try:
+                        size += entry.stat().st_size
+                        count += 1
+                    except OSError:
+                        pass
     except OSError:
         pass
     return count, size
