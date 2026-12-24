@@ -143,6 +143,19 @@ def test_a_playlist_that_comes_back_empty_changes_nothing_and_says_so(tmp_path, 
     assert len(list((tmp_path / "Test Set").glob("*.mp3"))) == done
 
 
+def test_a_playlist_that_crashes_at_the_end_is_still_reported(tmp_path, monkeypatch):
+    engine, _ = make_engine(tmp_path, FakeYdl(tmp_path, {}))
+    ended = []
+    monkeypatch.setattr(engine.progress, "link_complete", lambda *args: ended.append(args))
+
+    def broken(pl):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(engine, "_write_metadata", broken)
+    [result] = engine.run([LINK])
+    assert result.code == CODE_FAILED and ended == [("soundcloud", LINK, "Test Set", CODE_FAILED)]
+
+
 def test_songs_after_an_unreadable_entry_keep_their_numbers(tmp_path):
     # yt-dlp leaves None for an entry it couldn't read, and names the numbers
     # itself only when they aren't simply 1, 2, 3…

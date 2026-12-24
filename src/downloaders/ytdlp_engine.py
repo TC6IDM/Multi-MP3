@@ -452,18 +452,19 @@ class YtDlpEngine:
         workers = [threading.Thread(target=self._work, args=(queue,),
                                     name=f"{self.provider}-dl-{n + 1}", daemon=True)
                    for n in range(max(1, self.p.workers))]
-        producer.start()
-        for w in workers:
-            w.start()
-        producer.join()
-        for w in workers:
-            w.join()
-
-        # Anything still queued — Cancel, or the lane gave up — simply stays
-        # pending in its record; that's what the next run picks up.
-        queue.drain()
-        for pl in playlists:
-            self._finish(pl)
+        try:
+            producer.start()
+            for w in workers:
+                w.start()
+            producer.join()
+            for w in workers:
+                w.join()
+        finally:
+            # Anything still queued — Cancel, or the lane gave up — simply stays
+            # pending in its record; that's what the next run picks up.
+            queue.drain()
+            for pl in playlists:
+                self._finish(pl)
         shutil.rmtree(self.staging, ignore_errors=True)
         health.record(self.output_dir, self.provider, self._downloaded, self._failures)
         return [LinkResult(self.provider, pl.link, pl.name or pl.link, pl.code, pl.position, len(links))
@@ -1023,7 +1024,18 @@ class YtDlpEngine:
             if pl.finished:
                 return
             pl.finished = True
+        try:
+            self._settle(pl)
+        except Exception as e:
+            pl.code = CODE_FAILED
+            self.logger.error(f"💥 {self.p.label}: couldn't finish {pl.name or pl.link}: {e}")
+        # Always: without it the page shows the playlist as downloading for good.
+        self.progress.link_complete(self.provider, pl.link, pl.name or pl.link, pl.code)
+        if self._task:
+            self.progress.advance(self._task)
 
+    def _settle(self, pl: _Playlist) -> None:
+        """Save the record and work out how the playlist ended (pl.code)."""
         label = self.p.label
         if pl.state is None:
             # Never resolved: Cancel, the lane giving up before reaching it
@@ -1043,9 +1055,6 @@ class YtDlpEngine:
             self._write_metadata(pl)
             if self.finisher is not None:
                 self.finisher.submit_playlist(pl.state)
-        self.progress.link_complete(self.provider, pl.link, pl.name or pl.link, pl.code)
-        if self._task:
-            self.progress.advance(self._task)
 
     def _write_metadata(self, pl: _Playlist) -> None:
         """Playlist info + the per-track record, in .metadata/ as before."""

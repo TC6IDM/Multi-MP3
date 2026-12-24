@@ -11,7 +11,7 @@ from src.downloaders.spotify_lane import SpotifyLane
 from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher
 from src.downloaders.ytdlp_engine import YtDlpEngine
 from src.layout import cache_file
-from src.models import ENGINE_PROVIDERS, PROVIDERS, LinkResult
+from src.models import CODE_FAILED, ENGINE_PROVIDERS, PROVIDERS, LinkResult
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import DEFAULT_SPEED, Lane, audio, env_rate_override, lane
 from src.state import StateStore
@@ -82,28 +82,34 @@ class Coordinator:
             on_event=lambda kind, data: self.progress.provider_status(provider, kind, data),
         )
 
-    def _run_engine_lane(self, provider: str, links: list[str]) -> list[LinkResult]:
+    def _engine_lane(self, provider: str, links: int) -> YtDlpEngine:
         cfg = lane(provider, self.speed, self.max_workers)
         limiter = self._limiter(provider, cfg)
         downloader = ENGINE_DOWNLOADERS[provider](self.output_dir, self.logger, self.audio)
         profile = downloader.profile(cfg, limiter)
-        self.logger.info(f"🎯 {provider}: {len(links)} playlist(s) · {cfg.workers} workers · "
+        self.logger.info(f"🎯 {provider}: {links} playlist(s) · {cfg.workers} workers · "
                          f"starting at {limiter.rate:.0f} tracks/min (max {cfg.max_rate:.0f})")
         self.progress.provider_status(provider, "rate", {"rate": round(limiter.rate, 1),
                                                     "workers": cfg.workers})
-        engine = YtDlpEngine(profile, self.output_dir, self.logger, self.store, self.progress, self.cancel,
-                             done_index=self.done_index, finisher=self.finisher,
-                             matcher=YouTubeMatcher(self.output_dir, self.cancel, self.audio))
-        return engine.run(links)
+        return YtDlpEngine(profile, self.output_dir, self.logger, self.store, self.progress, self.cancel,
+                           done_index=self.done_index, finisher=self.finisher,
+                           matcher=YouTubeMatcher(self.output_dir, self.cancel, self.audio))
 
     # ── Cross-provider orchestration ─────────────────────────────────
 
     def _run_lane(self, provider: str, links: list[str]) -> list[LinkResult]:
         self.logger.info(f"🎯 Starting {len(links)} {provider} link(s)...")
-        if provider in ENGINE_PROVIDERS:
-            results = self._run_engine_lane(provider, links)
-        else:
-            results = self._spotify_lane().run(links)
+        try:
+            provider_lane = (self._engine_lane(provider, len(links)) if provider in ENGINE_PROVIDERS
+                             else self._spotify_lane())
+        except Exception as e:
+            self.logger.error(f"💥 {provider} couldn't start: {e}")
+            for link in links:
+                self.progress.link_complete(provider, link, "", CODE_FAILED)     # the page keeps its own name for it
+            return [LinkResult(provider, link, link, CODE_FAILED) for link in links]
+        # Once it runs, a lane tells the page itself how each of its links ended,
+        # also when something in it breaks.
+        results = provider_lane.run(links)
         worst = max((r.code for r in results), default=0)
         self.logger.info(f"🏁 {provider} lane done (worst code: {worst})")
         return results
