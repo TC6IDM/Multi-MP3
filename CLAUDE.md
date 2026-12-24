@@ -58,10 +58,9 @@ executable (`SPOTDL_BIN`) without the handshake.
 ## Verification
 
 ```powershell
-.venv\Scripts\python -m pytest -q                 # tests/ — ~2 min, offline; -m "not slow": 1 min; --cov: what they miss. A warning fails
-.venv\Scripts\python -m ruff check src/ main.py web_app.py tests/
-.venv\Scripts\python -m mypy src/ main.py web_app.py
-.claude\skills\impeccable\scripts\impeccable.cmd detect --json templates/index.html templates/playlist.html static/style.css
+.venv\Scripts\python scripts/check.py             # all four, as CI runs them: lint, types, tests, page (the Impeccable detector)
+.venv\Scripts\python scripts/check.py lint types  # some of them; tests take ~2 min, offline. A warning fails
+.venv\Scripts\python scripts/check.py tests -- -m "not slow"   # 1 min; after -- comes what pytest gets (--cov: what they miss)
 uv run --extra web --extra browser python -X utf8 tests/browser_smoke.py --channel msedge   # every tab, in Edge
 ```
 
@@ -445,7 +444,7 @@ logged 2026-10-10, became #4 to #18).
 
 | Skill | Use it for |
 |---|---|
-| `impeccable` | `audit`, `polish`, … and the `detect` command above; read `reference/craft-floor.md` before UI edits |
+| `impeccable` | `audit`, `polish`, … (its detector is `check.py page`); read `reference/craft-floor.md` before UI edits |
 | `hallmark` | `hallmark audit <target>` — anti-AI-slop punch list |
 | `frontend-design` | General frontend design guidance |
 | `fastapi` | FastAPI idioms for `web_app.py` |

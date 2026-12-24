@@ -45,9 +45,9 @@ export const LOCALES_SKILL = false;                             // true: the tra
 // Windows paths: the sprint runs these through cmd.exe, in the checkout that has the .venv.
 const PY_FILES = String.raw`\.py$|^pyproject\.toml$|^uv\.lock$`;
 export const CHECKS = [
-  { name: 'tests', paths: String.raw`\.py$|^pyproject\.toml$|^uv\.lock$|^templates/|^static/`, run: String.raw`.venv\Scripts\python -m pytest -q`, minutes: 5 },
-  { name: 'ruff', paths: PY_FILES, run: String.raw`.venv\Scripts\python -m ruff check src/ main.py web_app.py tests/`, minutes: 2 },
-  { name: 'mypy', paths: PY_FILES, run: String.raw`.venv\Scripts\python -m mypy src/ main.py web_app.py --ignore-missing-imports`, minutes: 5 },
+  { name: 'tests', paths: String.raw`\.py$|^pyproject\.toml$|^uv\.lock$|^templates/|^static/`, run: String.raw`.venv\Scripts\python scripts/check.py tests`, minutes: 5 },
+  { name: 'ruff', paths: PY_FILES, run: String.raw`.venv\Scripts\python scripts/check.py lint`, minutes: 2 },
+  { name: 'mypy', paths: PY_FILES, run: String.raw`.venv\Scripts\python scripts/check.py types`, minutes: 5 },
 ];
 // The label `finish --needs-device` (or --needs-live) puts on the issue, so the owed check is found after the merge;
 // `work.mjs device-pass N` swaps it for the second. null: no label.

@@ -41,13 +41,13 @@ jobs:
           uv pip compile requirements-spotdl.in --universal --python-version 3.12 -o requirements-spotdl.txt --quiet
           git diff --exit-code requirements-spotdl.txt
       - name: Lint
-        run: uv run ruff check src/ main.py web_app.py tests/
+        run: uv run python scripts/check.py lint
       - name: Type check
-        run: uv run mypy src/ main.py web_app.py
+        run: uv run python scripts/check.py types
       - name: Tests
         env:
           REQUIRE_FFMPEG: "1"     # fail, don't skip, the loudness tests if ffmpeg is missing
-        run: uv run pytest -q -rs --cov
+        run: uv run python scripts/check.py tests -- -rs --cov
 
   # The owner's own system. Renames that refuse to overwrite, files another program
   # holds open and names ending in a space only behave that way here, and "never
@@ -67,7 +67,7 @@ jobs:
       - name: Tests
         env:
           REQUIRE_FFMPEG: "1"
-        run: uv run pytest -q -rs
+        run: uv run python scripts/check.py tests -- -rs
 
   # The page is one big script that no other test runs: a mistake in it left a tab
   # blank and passed (#49). On the demo library, with the Chrome that is already here.
@@ -84,10 +84,7 @@ jobs:
       - name: Every tab opens and works
         run: uv run --locked --extra web --extra browser python tests/browser_smoke.py
       - name: The Impeccable detector finds nothing
-        run: |
-          sh .claude/skills/impeccable/scripts/impeccable detect --json \
-            templates/index.html templates/playlist.html static/style.css | tee findings.json
-          python3 -c "import json; assert json.load(open('findings.json')) == []"
+        run: python3 scripts/check.py page
       # They come from claude-workflow and are tested there: this notices one changed here (#176)
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:

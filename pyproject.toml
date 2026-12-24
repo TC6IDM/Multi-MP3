@@ -71,6 +71,7 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]             # scripts/ isn't part of the package
 markers = [
     "real_dates: a cleanup test that needs the files' real dates",
     "ffmpeg: encodes real songs with ffmpeg (skipped where that is missing), so it is slow as well",

@@ -309,7 +309,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 ├── Dockerfile                    # Python 3.13 + uv images: web and cli
 ├── pyproject.toml / uv.lock      # app dependencies, pinned
 ├── requirements-spotdl.txt       # spotdl's environment, pinned
-├── scripts/                      # settings_table.py writes the table under Configuration
+├── scripts/                      # check.py runs the checks; settings_table.py writes the table under Configuration
 ├── src/
 │   ├── coordinator.py            # one lane per provider, all at once
 │   ├── state.py                  # per-playlist progress records
@@ -357,10 +357,9 @@ These are the parts to start with. [CLAUDE.md](CLAUDE.md) has every file and wha
 
 ```bash
 uv sync --extra web --extra dev
-uv run pytest -q                                      # a minute or two, offline
-uv run pytest -q -m "not slow"                        # leaves out what takes seconds each
-uv run ruff check src/ main.py web_app.py tests/
-uv run mypy src/ main.py web_app.py
+uv run python scripts/check.py                        # everything CI checks in the code and the page, two or three minutes
+uv run python scripts/check.py lint types             # only these; also: tests, page
+uv run python scripts/check.py tests -- -m "not slow" # what comes after -- goes to pytest
 ```
 
 CI runs lint, type checks and tests on Python 3.12 and 3.13, the tests on Windows as well, and builds and starts both Docker images. `CLAUDE.md` has the architecture notes and the problems each provider has caused so far.

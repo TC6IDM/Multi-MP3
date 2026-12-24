@@ -17,12 +17,10 @@ uv sync --extra web --extra dev
 ## Before you send it
 
 ```bash
-uv run ruff check src/ main.py web_app.py tests/
-uv run mypy src/ main.py web_app.py
-uv run pytest -q
+uv run python scripts/check.py
 ```
 
-CI runs these too, on Linux and Windows, and opens every tab of the page in a real browser.
+That is the linter, the types, the tests and a look for design slips in the page (which needs [Node](https://nodejs.org)). CI runs them too, the tests also on Windows, and opens every tab of the page in a real browser.
 
 - A change comes with a test. Tests never go online: the ones here show how to stand in for YouTube, SoundCloud and spotdl.
 - Anything that writes, renames or moves songs must not lose one when it fails halfway. [CLAUDE.md](CLAUDE.md), "Never lose an existing file", has the ways that has gone wrong.
