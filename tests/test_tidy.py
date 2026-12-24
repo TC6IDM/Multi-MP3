@@ -732,3 +732,71 @@ def test_a_long_artist_page_counts_its_titles_once(tmp_path, monkeypatch):
     assert plan_for(st, ordered()[0]).name == "Intro - Who, Guest 1.mp3"       # two of one name keep the artist
     assert plan_for(st, ordered()[5]).name == "Song 6.mp3"
     assert not any(fin.needs(st, t) for t in ordered())     # counted or not: the same plan
+
+
+def _finish_all(st, **kwargs):
+    fin = Finisher(logging.getLogger("t"), workers=1, **kwargs)
+    asked = fin.submit_playlist(st)
+    fin.close()
+    return asked, fin
+
+
+def test_a_broken_song_is_told_about_and_given_up_after_three_runs(tmp_path, monkeypatch, caplog):
+    st, real = _to_finish(tmp_path), tidy.finish_file
+
+    def broken(path, *args, **kwargs):
+        if "Song 2" in path.name:
+            raise ValueError("can't sync to MPEG frame")
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(tidy, "finish_file", broken)
+    assert _finish_all(st, level=False)[0] == 3
+    assert "Song 2.mp3 up to date: can't sync to MPEG frame. The next run tries again" in caplog.text
+    assert _finish_all(st, level=False)[0] == 1
+    assert _finish_all(st, level=False)[0] == 1 and "try 3, so it is left as it is until the file" in caplog.text
+    assert _finish_all(st, level=False)[0] == 0
+    st.note("2", title="Artist - Another Name")                 # it should get other tags now
+    assert _finish_all(st, level=False)[0] == 1
+    st.note("2", title="Artist - Song 2")
+    os.utime(st.file_path(st.track("2")), (1, 1))               # or it is another file
+    monkeypatch.setattr(tidy, "finish_file", real)
+    asked, fin = _finish_all(st, level=False)
+    assert (asked, fin.done, fin.failed) == (1, 1, 0) and not st.track("2")["stuck"]
+
+
+@pytest.mark.parametrize("why", [PermissionError("open in a player"), OSError(28, "No space left on device"),
+                                 RuntimeError(PermissionError("open in a player"))])
+def test_a_song_that_is_only_open_somewhere_is_never_given_up(tmp_path, monkeypatch, caplog, why):
+    st = _to_finish(tmp_path)
+
+    def locked(path, *args, **kwargs):
+        raise why
+
+    monkeypatch.setattr(tidy, "finish_file", locked)
+    assert [_finish_all(st, level=False)[0] for _ in range(5)] == [3] * 5
+    assert "The next run tries again" in caplog.text and "left as it is" not in caplog.text
+
+
+def test_a_song_that_cant_be_measured_is_given_up_too(tmp_path, monkeypatch, caplog):
+    st = _to_finish(tmp_path)
+    monkeypatch.setattr(tidy.shutil, "which", lambda name: "ffmpeg")
+    monkeypatch.setattr(tidy, "finish_file",
+                        lambda path, tags, **kw: tidy.Finished(None, False, problem="ffmpeg found no sound"))
+    assert [_finish_all(st, level=True)[0] for _ in range(4)] == [3, 3, 3, 0]
+    assert "volume of (0001) Song 1.mp3: ffmpeg found no sound. The next run" in caplog.text
+    assert [t["tagged"] for t in st.ordered()] and not any(t.get("gain") for t in st.ordered())
+
+
+def test_a_whole_library_of_failures_doesnt_fill_the_log(tmp_path, monkeypatch, caplog):
+    st = _record(tmp_path, n=12)
+    for i in range(1, 13):
+        st.mark(str(i), DONE, file=_mp3(tmp_path / "Set" / f"({i:04d}) Song {i}.mp3"))
+    st.file_path(st.track("12")).unlink()                       # gone since: not a failure, and not left over
+    monkeypatch.setattr(tidy, "plan_for_file", lambda *a: 1 / 0)
+    caplog.set_level(logging.INFO)
+    fin = Finisher(logging.getLogger("t"), level=False, workers=2)
+    for i in range(1, 13):
+        fin.submit(st, str(i))
+    fin.close()
+    assert fin.failed == 11 and "11 couldn't be finished" in caplog.text and "left for next run" not in caplog.text
+    assert len([r for r in caplog.records if r.levelno == logging.WARNING]) <= 5

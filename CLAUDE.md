@@ -244,7 +244,8 @@ earlier versions are renamed the first time their playlist runs.
   inaudible and clamped. Every change is re-measured before the swap, and the
   original mtime is kept. `TXXX:MULTIMP3_GAIN` marks a file as done (record:
   `gain`). A measurement that fails raises `MeasureError` and marks nothing, so the next
-  run tries again; only real silence is `+0` (#120). New engine downloads are finished in staging before `_promote`;
+  run tries again; only real silence is `+0` (#120). After three such runs the song is left alone
+  until its file or its tags change (`stuck` on the track, #133). New engine downloads are finished in staging before `_promote`;
   everything else goes through the `Finisher` pool, which the run waits for at
   the end (Stop leaves the rest for next run).
 - **Undoing it** (#131): the marker holds all steps applied and the target, so another

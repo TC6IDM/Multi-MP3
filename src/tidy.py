@@ -32,7 +32,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -899,6 +899,17 @@ def default_workers() -> int:
     return n if n > 0 else max(1, min(4, (os.cpu_count() or 2) // 2))
 
 
+# A song that couldn't be finished gets this many runs, and then waits until its
+# file or what it should get changes: a broken one cost a full measurement every run.
+MAX_TRIES = 3
+_WARNINGS = 5                   # failures told one by one; a full disk would tell thousands
+
+
+def _passes(e: Exception) -> bool:
+    """Is it the moment's fault, not the file's? Open in a player, a full disk."""
+    return isinstance(e, OSError) or any(isinstance(a, OSError) for a in (e.__cause__, *e.args))
+
+
 class Finisher:
     """Writes tags and levels volume for finished tracks, off the download path.
 
@@ -927,16 +938,44 @@ class Finisher:
         self.levelled = 0
         self.failed = 0
         self.unmeasured = 0
+        self._skipped = 0       # queued, but gone or no longer done when its turn came
+        self._told = 0
         self._announced = False
         self._last_report = time.monotonic()
 
     def needs(self, st: PlaylistState, t: dict[str, Any], titles: Counter[str] | None = None) -> bool:
         if t.get("status") != DONE or not t.get("file"):
             return False
-        if self.level and (t.get("gain") is None or self.target != (
-                loudness.DEFAULT_TARGET_LUFS if t.get("target") is None else t["target"])):
-            return True
-        return t.get("tagged") != plan_for_file(st, t, titles).sig
+        unlevelled = self.level and (t.get("gain") is None or self.target != (
+            loudness.DEFAULT_TARGET_LUFS if t.get("target") is None else t["target"]))
+        if not unlevelled and t.get("tagged") == plan_for_file(st, t, titles).sig:
+            return False
+        stuck = t.get("stuck")
+        return not (stuck and stuck["tries"] >= MAX_TRIES and stuck["on"] == self._attempt(st, t, titles))
+
+    def _attempt(self, st: PlaylistState, t: dict[str, Any], titles: Counter[str] | None) -> str:
+        """What a try was about: this file, as it is now, with these tags and this volume."""
+        path = st.file_path(t)
+        level = self.target if self.level else ""
+        return f"{path.stat().st_mtime_ns if path and path.is_file() else 0} {plan_for_file(st, t, titles).sig} {level}"
+
+    def _trouble(self, st: PlaylistState, t: dict[str, Any], titles: Counter[str] | None,
+                 what: str, why: str, *, count: bool = True) -> None:
+        """Say what went wrong with a song, and keep count of its tries."""
+        end = "The next run tries again"
+        if count:
+            on, stuck = self._attempt(st, t, titles), t.get("stuck") or {}
+            tries = stuck.get("tries", 0) + 1 if stuck.get("on") == on else 1
+            st.note(t["key"], stuck={"tries": tries, "on": on})
+            if tries >= MAX_TRIES:
+                end = f"That was try {tries}, so it is left as it is until the file changes"
+        with self._lock:
+            self._told += 1
+            told = self._told
+        if told <= _WARNINGS:
+            self.logger.warning(f"⚠️ {what}: {why.rstrip('.')}. {end}")
+        else:
+            self.logger.debug(f"{what}: {why}")
 
     def submit(self, st: PlaylistState, key: str, titles: Counter[str] | None = None) -> None:
         if self.cancel.is_set():
@@ -964,22 +1003,27 @@ class Finisher:
         if self.cancel.is_set():
             return
         t = st.track(key)
-        if not t or t.get("status") != DONE:
+        path = st.file_path(t) if t and t.get("status") == DONE else None
+        if t is None or path is None or not path.is_file():
+            with self._lock:
+                self._skipped += 1
             return
-        path = st.file_path(t)
-        if path is None or not path.is_file():
-            return
-        plan = plan_for_file(st, t, titles)
         try:
+            plan = plan_for_file(st, t, titles)
             result = finish_file(path, plan.tags, level=self.level, target=self.target)
         except Exception as e:
             with self._lock:
                 self.failed += 1
-            self.logger.debug(f"Couldn't finish {path.name}: {e}")
+            # Never out of here: nobody looks at what a thread of the pool raises
+            with suppress(Exception):
+                self._trouble(st, t, titles, f"Couldn't bring {path.name} up to date", str(e) or type(e).__name__,
+                              count=not _passes(e))
             return
-        if result.problem:
-            self.logger.debug(f"Couldn't measure the volume of {path.name}: {result.problem}")
         st.note(key, tagged=plan.sig, gain=result.gain, target=result.target)
+        if result.problem:
+            self._trouble(st, t, titles, f"Couldn't measure the volume of {path.name}", result.problem)
+        elif t.get("stuck"):
+            st.note(key, stuck=None)
         with self._lock:
             self.done += 1
             if result.gain:
@@ -989,7 +1033,7 @@ class Finisher:
             report = time.monotonic() - self._last_report > 30
             if report:
                 self._last_report = time.monotonic()
-            left = len(self._queued) - self.done - self.failed
+            left = len(self._queued) - self.done - self.failed - self._skipped
         if report and left > 0:
             self.logger.info(f"🎚️ {self.done} files tagged/levelled, {left} to go")
 
@@ -1005,13 +1049,13 @@ class Finisher:
                     break
                 time.sleep(0.25)
             self._pool.shutdown(wait=True, cancel_futures=self.cancel.is_set())
-        left = len(self._queued) - self.done - self.failed
+        left = len(self._queued) - self.done - self.failed - self._skipped
         if self.done or self.failed:
             msg = f"🎚️ Tags and volume brought up to date on {self.done} file(s)"
             if self.level:
                 msg += f" ({self.levelled} turned up or down)"
             if self.unmeasured:
-                msg += f" · {self.unmeasured} couldn't be measured, trying again next run"
+                msg += f" · {self.unmeasured} couldn't be measured"
             if self.failed:
                 msg += f" · {self.failed} couldn't be finished"
             if left > 0:
