@@ -25,6 +25,8 @@
 //     Moves the card of every closed issue that is not on Done to Done, and closes every
 //     open parent whose sub-issues are all closed (a merge closes sub-issues, never their
 //     parent). Run it after opening a PR and after a merge.
+//     First it closes what no merge ever will: an issue In Review for a day or more that no open PR
+//     names and whose own PRs are merged (a decision built elsewhere, research).
 //     Also assigns sub-issues from their parent (assign-down, below).
 //     Then the Ready column (ready, below), and the board's "Blocked on" field (blocked-sheet.mjs:
 //     only the cards whose value changed; BLOCKED.field = false in config.mjs switches it off).
@@ -57,7 +59,7 @@ import { readBoard, saveBoard, forgetBoard } from './board-cache.mjs';
 import * as config from './config.mjs';
 
 import { REPO, REPO_NAME, OWNER, PROJECT } from './config.mjs';
-import { READY, AWAITING, readyMoves, isDecided, answeredLabels, parentReviewMoves, isReady, awaitsDecision, columnFor, outsideWhy, readThread } from './ready-rules.mjs';
+import { READY, AWAITING, readyMoves, isDecided, answeredLabels, parentReviewMoves, isReady, awaitsDecision, columnFor, outsideWhy, readThread, finishedReviews } from './ready-rules.mjs';
 const pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const args = process.argv.slice(2);
 const [action, numberArg] = args;
@@ -98,6 +100,39 @@ function assignDown(under) {
     changed += 1;
   }
   console.log(changed ? `${changed} sub-issue(s) assigned from their parent` : 'every sub-issue of an assigned parent is already assigned');
+}
+
+// Finished issues no merge will close (finishedReviews in ready-rules.mjs): closed here, before the
+// cards move to Done and the parents are looked at.
+function closeFinished() {
+  const q = `query($o:String!,$n:Int!,$after:String){ user(login:$o){ projectV2(number:$n){
+    items(first:100, after:$after){ pageInfo { hasNextPage endCursor }
+      nodes { isArchived fieldValueByName(name:"Status"){ ... on ProjectV2ItemFieldSingleSelectValue { name } }
+        content { ... on Issue { number state labels(first:30){ nodes { name } } subIssuesSummary { total completed }
+          comments(last:20){ nodes { body authorAssociation createdAt } } } } } } } } }`;
+  let after = null;
+  const items = [];
+  do {
+    const list = ['api', 'graphql', '-f', `query=${q}`, '-f', `o=${OWNER}`, '-F', `n=${PROJECT}`];
+    if (after) list.push('-f', `after=${after}`);
+    const page = ghJson(list).data.user.projectV2.items;
+    for (const { isArchived, fieldValueByName, content: c } of page.nodes) {
+      if (isArchived || !c?.number || fieldValueByName?.name !== 'In Review') continue;
+      items.push({ n: c.number, state: c.state, status: 'In Review', labels: c.labels.nodes.map(l => l.name),
+        openSubIssues: (c.subIssuesSummary?.total || 0) - (c.subIssuesSummary?.completed || 0), comments: c.comments.nodes });
+    }
+    after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+  } while (after);
+  if (!items.length) return;
+  const openPrText = ghJson(['pr', 'list', '--repo', REPO, '--state', 'open', '--limit', '200', '--json', 'title,body']).map(p => `${p.title}\n${p.body}`).join('\n');
+  const states = new Map();
+  const prState = pr => {
+    if (!states.has(pr)) { try { states.set(pr, ghJson(['pr', 'view', String(pr), '--repo', REPO, '--json', 'state']).state); } catch { states.set(pr, null); } }
+    return states.get(pr);
+  };
+  for (const n of finishedReviews(items, { openPrText, prState })) {
+    run(`close #${n} (in review, nothing left to merge)`, ['issue', 'close', String(n), '--repo', REPO, '--reason', 'completed', '--comment', '**Done.** In review for a day with nothing left to merge, so it closes by itself. Reopen it if something is missing.']);
+  }
 }
 
 // The board's Ready and Awaiting decision columns (#1372 in PTrainr, ready-rules.mjs): every
@@ -174,6 +209,7 @@ if (action === 'assign-down') {
 
 if (action === 'tidy') {
   assignDown();
+  try { closeFinished(); } catch (e) { console.log(`(finished issues were not closed: ${String(e.message).split('\n')[0]})`); }
   const q = `query($o:String!,$n:Int!,$after:String){ user(login:$o){ projectV2(number:$n){ id
     field(name:"Status"){ ... on ProjectV2SingleSelectField { id options { id name } } }
     items(first:100, after:$after){ pageInfo { hasNextPage endCursor }

@@ -136,3 +136,25 @@ export function parentReviewMoves(items, statusOf) {
   }
   return moves;
 }
+
+/** The comment `work.mjs review` leaves, and the PRs a text names ("PR #12"). */
+export const REVIEW_LINE = /^\s*\*\*Done, waiting for the merge\.\*\*/;
+const prsNamed = text => [...String(text || '').matchAll(/\bPR #(\d+)/g)].map(m => Number(m[1]));
+const DAY = 86400000;
+
+/**
+ * Finished issues no merge will ever close (the owner, 2026-12-24: "that should have been automatic"):
+ * a decision built under other issues, research, a check. Open, In Review for a day or more by the
+ * review comment of somebody with write access, no sub-issue open, named by no open PR, and every PR
+ * that comment names merged. A PR closed unmerged, or one whose state is unknown, keeps the issue open.
+ * `openPrText` is the titles and bodies of the open PRs, `prState(n)` a PR's state. [numbers]
+ */
+export function finishedReviews(items, { openPrText = '', prState = () => null, now = Date.now() } = {}) {
+  const waiting = new Set([...String(openPrText).matchAll(/#(\d+)\b/g)].map(m => Number(m[1])));
+  return items.filter(({ n, state, status, labels = [], openSubIssues = 0, comments = [] }) => {
+    if (state !== 'OPEN' || status !== 'In Review' || waiting.has(n) || parentOrNotWork({ labels, openSubIssues })) return false;
+    const done = comments.filter(c => ANSWERERS.has(c.authorAssociation) && REVIEW_LINE.test(c.body || '')).at(-1);
+    if (!done || !(now - Date.parse(done.createdAt) >= DAY)) return false;
+    return prsNamed(done.body).every(pr => prState(pr) === 'MERGED');
+  }).map(i => i.n);
+}
