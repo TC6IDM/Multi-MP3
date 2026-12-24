@@ -20,7 +20,7 @@ from src.downloaders.youtube import YouTubeMatcher
 from src.layout import ERRORS_DIR
 from src.match import Scored, Want
 from src.settings import Audio
-from src.songfile import RECOVERING
+from src.songfile import RECOVERING, fit_name
 from src.utils import subprocess_env
 
 # High-frequency subprocess output that must never reach the SSE stream.
@@ -389,9 +389,8 @@ class BaseDownloader(ABC):
         stem = f"{title} - {artist_str}" if artist_str else title
         if position:
             stem = f"{position:0{padding}d} {stem}"
-        stem = self._BAD_FILENAME.sub("_", stem).strip()
-
         out_dir = self.output_dir / playlist_dir
+        stem = fit_name(self._BAD_FILENAME.sub("_", stem).strip(), out_dir.absolute())
         out_dir.mkdir(parents=True, exist_ok=True)
         # Downloaded under a temporary name and moved into place only when
         # complete, so neither a stale copy nor a half-written file can pass

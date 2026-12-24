@@ -41,12 +41,14 @@ from src.songfile import (
     FINISHING,
     NUMBER_PREFIX,
     PARKED_PREFIX,
+    fit_name,
     is_song,
     read_tag,
     replace_file,
     song_suffix,
     tags_differ,
     temp_path,
+    too_long,
     write_tags,
 )
 from src.state import DONE, PENDING, PlaylistState
@@ -242,7 +244,7 @@ def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
     name = None
     if number and title:
         tags["TSOT"] = sort_title(int(number), title)
-        name = file_name(int(number), title, suffix)
+        name = file_name(int(number), title, "")
     elif provider == "spotify" and title:
         # They used to keep spotdl's "Song - Artist.mp3". "Song.mp3" now, like
         # every other file, unless another song in the record has the same
@@ -251,8 +253,8 @@ def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
         same = sum(1 for o in st.ordered() if _norm(str(o.get("title") or "")) == _norm(title))
         artists = ", ".join(a for a in (t.get("artists") or []) if a)
         label = f"{title} - {artists}" if same > 1 and artists else title
-        name = f"{safe_filename(label) or 'Track'}{suffix}"
-    return Plan(name, tags)
+        name = safe_filename(label) or "Track"
+    return Plan(f"{fit_name(name, st.root / st.folder)}{suffix}" if name else None, tags)
 
 
 def plan_for_file(st: PlaylistState, t: dict[str, Any]) -> Plan:
@@ -571,6 +573,9 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
         if logger:
             logger.warning(msg)
 
+    if too_long(folder):
+        warn(f"⚠️ {st.folder}: this playlist's name is so long that Windows may refuse its songs' files. "
+             f"A shorter path to the downloads folder (OUTPUT_DIR) makes room")
     _reclaim_parked(st, folder, foreign, warn)
 
     # Songs that left the playlist.

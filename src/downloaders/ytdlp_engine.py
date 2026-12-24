@@ -428,9 +428,14 @@ class YtDlpEngine:
 
     def _download_params(self) -> dict[str, Any]:
         """Each playlist downloads into a staging folder of its own. Two with one
-        name, and the same song in the same place, wrote into one file (#75)."""
+        name, and the same song in the same place, wrote into one file (#75).
+
+        The names in there are short, and only for in there: the playlist's name
+        and the uploader's once more took the path past what Windows accepts (#74).
+        Not --trim-filenames: it counts the folder too, so under a long playlist
+        name every song came out with the same name."""
         outtmpl = dict(self._params["outtmpl"])
-        outtmpl["default"] = f"%({STAGE_FIELD})s/{outtmpl['default']}"
+        outtmpl["default"] = f"%({STAGE_FIELD})s/%(playlist_index)04d %(title).80B.%(ext)s"
         return {**self._params, "outtmpl": outtmpl}
 
     def _resolve_params(self) -> dict[str, Any]:

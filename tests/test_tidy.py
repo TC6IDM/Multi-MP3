@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 from mutagen.id3 import ID3, TIT2, TPE1
 
-from src import loudness, tidy
+from src import loudness, songfile, tidy
+from src.songfile import temp_path
 from src.state import DONE, PENDING, StateStore
 from src.tidy import (
     Finisher,
@@ -359,6 +360,49 @@ def test_a_song_that_leaves_and_comes_back(tmp_path):
     assert (tmp_path / "Set" / "(0001) Song 2.mp3").read_bytes() == b"song 2"
     assert (tmp_path / "Set" / "(0002) Song 1.mp3").read_bytes() == b"song 1"
     assert earlier.read_bytes() == b"an earlier one" and _names(earlier.parent) == [earlier.name]
+
+
+# ── Windows' limit on a path (#74) ───────────────────────────────────
+
+def _width(path):
+    return len(str(path).encode("utf-16-le")) // 2
+
+
+@pytest.mark.parametrize("title", ["Long " * 40, "Fire " + "🔥" * 100, "A. b " * 40])
+def test_a_long_song_in_a_long_playlist_still_fits(tmp_path, monkeypatch, title):
+    monkeypatch.setattr(songfile, "PATH_LIMIT", 259)
+    folder = "P" * (190 - _width(tmp_path))
+    st = _record(tmp_path, n=2, folder=folder)
+    for i, t in enumerate((title + "one", title + "two"), 1):
+        st.note(str(i), title=t)
+        st.mark(str(i), DONE, file=_mp3(tmp_path / folder / f"000{i} x.mp3"))
+        st.note(str(i), file=_mp3(tmp_path / folder / f"000{i} {t[:20]}.mp3"))
+    tidy_playlist(st, since=time.time() + 60)
+    files = [st.file_path(t) for t in st.ordered()]
+    assert [f.name[:7] for f in files] == ["(0001) ", "(0002) "] and all(f.is_file() for f in files)
+    for f in files:
+        assert _width(temp_path(f, ".recovering.f140.m4a.part")) <= 259
+        assert _width(tmp_path / "_removed" / folder / f"{f.stem} (2).mp3") <= 259
+    # The next run knows them, by their number and by what is left of their name
+    assert match_files(tmp_path / folder, st.ordered()) == {"1": files[0], "2": files[1]}
+    assert tidy_playlist(st, since=time.time()).renamed == 0
+
+
+def test_a_name_that_fits_is_left_as_it_was(tmp_path, monkeypatch, caplog):
+    title = "T" * 119 + "é"
+    names = []
+    for limit in (None, 259):           # Linux, Windows
+        monkeypatch.setattr(songfile, "PATH_LIMIT", limit)
+        st = _record(Path("C:/Users/Someone/Music/downloads"), n=1)
+        st.note("1", title=title)
+        names.append(plan_for(st, st.track("1")).name)
+    assert names == [f"(0001) {title}.mp3"] * 2
+
+    st = _record(tmp_path, n=1, folder="P" * 230)
+    tidy_playlist(st, since=time.time(), logger=logging.getLogger("t"))
+    assert "so long that Windows may refuse" in caplog.text
+    st.note("1", title="T" * 100)
+    assert len(plan_for(st, st.track("1")).name) == 28       # still enough to know the song by
 
 
 # ── The Finisher ─────────────────────────────────────────────────────

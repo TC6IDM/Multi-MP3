@@ -47,6 +47,42 @@ RECOVERING = ".recovering"      # a YouTube search's download, with yt-dlp's own
 PARKED_PREFIX = ".tidy-"
 
 
+# Windows refuses a path of 260 characters or more: with a long playlist name in
+# front of it, a long song name failed as "file not found" (#74). A PC can have
+# that limit switched off, but the programs that open the songs may still have it.
+PATH_LIMIT = 259 if os.name == "nt" else None
+# Kept free after the name: what the longest temporary one adds, a search's
+# ".recovering" and yt-dlp's endings. "_removed\\" and " (2)" need less.
+_SPARE = 30
+_SHORTEST = 24          # "(0001) " and enough of a title to recognise
+
+
+def _width(text: str) -> int:
+    """How long Windows finds it: an emoji counts as two."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def _room(folder: Path) -> int | None:
+    """The longest a song's name, without its ending, can be in this folder."""
+    return None if PATH_LIMIT is None else PATH_LIMIT - _SPARE - len(".m4a") - _width(str(folder))
+
+
+def fit_name(stem: str, folder: Path) -> str:
+    """A song's name, without its ending, cut to what fits in `folder`."""
+    room = _room(folder)
+    if room is None or _width(stem) <= room:
+        return stem
+    while _width(stem) > max(room, _SHORTEST):
+        stem = stem[:-1]
+    return stem.rstrip(" .")
+
+
+def too_long(folder: Path) -> bool:
+    """Is there no room left for any song's name in this folder?"""
+    room = _room(folder)
+    return room is not None and room < _SHORTEST
+
+
 def temp_path(path: Path, suffix: str) -> Path:
     return path.with_name(f".{path.name}{suffix}")
 

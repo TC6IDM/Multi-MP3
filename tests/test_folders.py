@@ -206,7 +206,11 @@ def test_two_playlists_of_one_name_download_into_separate_staging_folders(tmp_pa
     song = {"id": "1", "title": "T1", "ext": "m4a", "playlist": "Music", "playlist_index": 1}
     with yt_dlp.YoutubeDL(engine._download_params()) as ydl:
         one, two = (Path(ydl.prepare_filename({**song, STAGE_FIELD: key})) for key in ("aaaa1111", "bbbb2222"))
-    assert one != two and one.relative_to(engine.staging).as_posix() == "aaaa1111/Music/0001 T1.m4a"
+        long = {**song, "playlist": "P" * 200, "uploader": "U" * 90, STAGE_FIELD: "aaaa1111"}
+        titles = ["A. " + "long " * 50, "B. " + "long " * 50, "🔥" * 90]
+        staged = {Path(ydl.prepare_filename({**long, "title": t})).name for t in titles}
+    assert one != two and one.relative_to(engine.staging).as_posix() == "aaaa1111/0001 T1.m4a"
+    assert len(staged) == 3 and all(len(name.encode("utf-16-le")) / 2 < 100 for name in staged)
     # The playlist's folder still comes from the plain template
     with yt_dlp.YoutubeDL(engine._resolve_params()) as ydl:
         assert engine._folder_for(ydl, {**playlist_info(1), "title": "Music"}) == "Music"
