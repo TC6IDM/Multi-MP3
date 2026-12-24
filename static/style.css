@@ -550,9 +550,9 @@ main.has-player { padding-bottom: var(--player-room); }
   .switch { width: 44px; height: 26px; }
   .switch span::after { width: 20px; height: 20px; }
   .switch input:checked + span::after { transform: translateX(18px); }
-  /* The columns only: --pl-indent is worked out on :root, so the track list
-     keeps its 44px (#243 is about lining it up). */
-  .pl-line { --toggle-col: 44px; }
+  /* On :root, where --pl-indent is worked out from it: the track list and the
+     log stay under the playlist's name. */
+  :root { --toggle-col: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
