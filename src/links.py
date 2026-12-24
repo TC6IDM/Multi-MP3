@@ -13,6 +13,7 @@ playlist the tab showed as switched off was downloaded all the same (#115).
 
 from __future__ import annotations
 
+import errno
 import logging
 import os
 import re
@@ -21,10 +22,11 @@ from pathlib import Path
 
 from src.models import PROVIDER_LABELS, PROVIDERS
 from src.state import playlist_key
-from src.utils import clean_url, provider_for
+from src.utils import clean_url, provider_for, write_safely
 
 _MD_LINK = re.compile(r"^\[(?P<label>[^\]]*)\]\((?P<url>[^)\s]+)\)\s*(?P<rest>.*)$")
 
+BACKUPS = 3
 _ICONS = {"spotify": "📀", "youtube": "📺", "soundcloud": "🔊"}
 
 
@@ -170,11 +172,31 @@ def apply_edits(text: str, edited: list[dict[str, object]]) -> str:
     return "\n".join(lines)
 
 
-def save(path: Path, text: str) -> None:
-    """Write links.txt with the line breaks it already has, Windows' or not."""
+def save(path: Path, text: str, backups: Path) -> None:
+    """Write links.txt with the line breaks it already has, Windows' or not.
+
+    What it was goes to `backups` first (links.txt.bak1 is the newest): this is
+    the one file here that nobody but the owner can make again.
+    """
     try:
         old = path.read_bytes()
     except FileNotFoundError:
         old = b""
     newline = ("\r\n" if b"\r\n" in old else "\n") if b"\n" in old else os.linesep
-    path.write_bytes(text.replace("\r\n", "\n").replace("\n", newline).encode("utf-8"))
+    new = text.replace("\r\n", "\n").replace("\n", newline).encode("utf-8")
+    if new == old:
+        return
+    if old:
+        names = [backups / f"{path.name}.bak{i}" for i in range(1, BACKUPS + 1)]
+        for older, newer in reversed(list(zip(names[1:], names, strict=False))):
+            if newer.exists():
+                newer.replace(older)
+        write_safely(names[0], old)
+    try:
+        write_safely(path, new)
+    except OSError as e:
+        # Under docker compose links.txt is a mount of its own, and nothing can
+        # take a mount's place. Written directly then: the backup is there.
+        if e.errno not in (errno.EBUSY, errno.EXDEV):
+            raise
+        path.write_bytes(new)

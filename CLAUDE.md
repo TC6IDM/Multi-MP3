@@ -199,7 +199,7 @@ downloads/
 ├── .metadata/     playlist JSON
 ├── .icons/        cover art (Spotify: first song's art; engine: playlist thumbnail)
 ├── .errors/       spotdl --save-errors files
-└── .web/          jobs.json + per-job input files (deleted when the job ends)
+└── .web/          jobs.json, links.txt.bak1-3 (before each save from the Links tab) + per-job input files (deleted when the job ends)
 ```
 
 Folder names must stay byte-identical to what earlier versions produced, or a

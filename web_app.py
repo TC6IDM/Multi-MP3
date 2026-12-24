@@ -27,7 +27,7 @@ from src import links as links_file
 from src.coordinator import Coordinator
 from src.event_bus import EventBus
 from src.job_manager import Job, JobManager, job_status
-from src.layout import ICONS_DIR, REMOVED_DIR, web_file
+from src.layout import ICONS_DIR, REMOVED_DIR, WEB_DIR, web_file
 from src.match import Want
 from src.models import CODE_FAILED, PROVIDERS
 from src.notify import configured, notify, ping, run_end
@@ -381,7 +381,7 @@ def api_put_links(data: dict[str, Any]):
         text = links_file.apply_edits(current, entries)
     else:
         text = str(data.get("text", ""))
-    links_file.save(DEFAULT_LINKS, text)
+    links_file.save(DEFAULT_LINKS, text, backups=DEFAULT_OUTPUT / WEB_DIR)
     return {"saved": True, **_links_data(text)}
 
 

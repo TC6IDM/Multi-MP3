@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import threading
 import time
@@ -27,6 +26,7 @@ from urllib.parse import parse_qs, urlparse
 from src.layout import ARCHIVE_DIR, STATE_DIR
 from src.models import PROVIDERS
 from src.songfile import NUMBER_PREFIX, is_song
+from src.utils import write_safely
 
 PENDING = "pending"
 DONE = "done"
@@ -113,25 +113,6 @@ def index_files(folder: Path) -> dict[int, Path]:
         if n not in found or mtime > found[n][0]:
             found[n] = (mtime, p)
     return {n: p for n, (_, p) in found.items()}
-
-
-def _atomic_write(path: Path, text: str) -> None:
-    """Write via a temp file + rename, so a crash never leaves half a record.
-
-    Windows refuses the rename while another process (the web API reading the
-    Library, say) has the target open, so that case is retried briefly.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    for attempt in range(10):
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            if attempt == 9:
-                raise
-            time.sleep(0.05 * (attempt + 1))
 
 
 class PlaylistState:
@@ -397,7 +378,7 @@ class PlaylistState:
 
     def save(self) -> None:
         with self._lock:
-            _atomic_write(self.path, json.dumps(self.data, indent=1, ensure_ascii=False))
+            write_safely(self.path, json.dumps(self.data, indent=1, ensure_ascii=False).encode("utf-8"))
             self.is_new = False
 
     def _rel(self, file: Path | str) -> str:

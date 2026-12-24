@@ -1,4 +1,7 @@
+import errno
 import logging
+import os
+from pathlib import Path
 
 import pytest
 
@@ -111,7 +114,7 @@ def test_a_save_leaves_every_other_line_as_it_was(tmp_path, newline, ending):
         text = path.read_text(encoding="utf-8")
         edited = [e.to_dict() for e in links.entries(text)]
         change(edited)
-        links.save(path, links.apply_edits(text, edited))
+        links.save(path, links.apply_edits(text, edited), tmp_path)
 
     save(lambda edited: None)
     assert path.read_bytes() == before
@@ -127,3 +130,36 @@ def test_a_save_leaves_every_other_line_as_it_was(tmp_path, newline, ending):
 def test_removing_everything_leaves_an_empty_file():
     assert links.apply_edits("https://soundcloud.com/a/sets/b\n", []) == ""
     assert links.apply_edits("", [{"url": "https://soundcloud.com/a/sets/b"}]) == "https://soundcloud.com/a/sets/b\n"
+
+
+def test_the_last_three_versions_are_kept(tmp_path):
+    path, web = tmp_path / "links.txt", tmp_path / "downloads" / ".web"
+    for i in range(6):
+        links.save(path, f"# {i}\n", web)
+        links.save(path, f"# {i}\n", web)              # nothing changed: not a version
+    assert path.read_text() == "# 5\n"
+    assert {p.name: p.read_text() for p in web.iterdir()} == {
+        "links.txt.bak1": "# 4\n", "links.txt.bak2": "# 3\n", "links.txt.bak3": "# 2\n"}
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+@pytest.mark.parametrize("code, saved", [(errno.EBUSY, True), (errno.ENOSPC, False)])
+def test_a_links_file_that_cant_be_swapped(tmp_path, monkeypatch, code, saved):
+    # EBUSY: docker compose mounts links.txt itself. A full disk: the old file stays.
+    path, web = tmp_path / "links.txt", tmp_path / "web"
+    links.save(path, "# old\n", web)
+    swap = os.replace
+
+    def refuses(src, dst):
+        if Path(dst) == path:
+            raise OSError(code, "no")
+        swap(src, dst)
+
+    monkeypatch.setattr(os, "replace", refuses)
+    if saved:
+        links.save(path, "# new\n", web)
+    else:
+        with pytest.raises(OSError):
+            links.save(path, "# new\n", web)
+    assert path.read_text() == ("# new\n" if saved else "# old\n")
+    assert (web / "links.txt.bak1").read_text() == "# old\n" and not list(tmp_path.glob("*.tmp"))

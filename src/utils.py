@@ -4,6 +4,8 @@ import os
 import re
 import shutil
 import sys
+import time
+from contextlib import suppress
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -103,6 +105,33 @@ def setup_logging(output_dir: Path) -> logging.Logger:
     logger = logging.getLogger(__name__)
     logger.info(f"🚀 Started - Logs: {log_file}")
     return logger
+
+
+def write_safely(path: Path, data: bytes) -> None:
+    """Write via a temp file and a rename, so a crash or a full disk never leaves half a file.
+
+    Windows refuses the rename while something else (the web page reading the
+    Library, say) has the target open, so that is retried briefly.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with tmp.open("wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())    # or a power cut can leave the new name on an empty file
+        for attempt in range(10):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt == 9:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
+    except OSError:
+        with suppress(OSError):
+            tmp.unlink(missing_ok=True)
+        raise
 
 
 def clean_url(line: str) -> str:

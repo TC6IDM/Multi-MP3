@@ -155,7 +155,7 @@ downloads/
 ├── .cache/       # SoundCloud client id, learned rate limits, yt-dlp cache
 ├── .partial/     # downloads in progress; old copies kept safe during a re-download
 ├── .errors/      # spotdl error lists
-├── .web/         # web UI job history
+├── .web/         # web UI job history, and the last three versions of links.txt (links.txt.bak1 is the newest)
 └── spotdl.log    # CLI log
 ```
 
