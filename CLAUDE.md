@@ -37,7 +37,7 @@ own save path (`src/links.py`, which preserves comments and blank lines).
 uv sync --extra web --extra dev                 # app env → .venv (pinned by uv.lock)
 uv venv .venv-spotdl
 uv pip install --python .venv-spotdl -r requirements-spotdl.txt
-.venv\Scripts\uvicorn web_app:app --host 0.0.0.0 --port 8080
+.venv\Scripts\uvicorn web_app:app --host 0.0.0.0 --port 8080 --timeout-graceful-shutdown 5
 .venv\Scripts\python main.py links.txt downloads --speed balanced
 
 # Docker (Python 3.13 + uv)

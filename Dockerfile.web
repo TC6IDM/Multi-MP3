@@ -31,4 +31,7 @@ COPY static/ /app/static/
 RUN mkdir -p /music
 
 EXPOSE 8080
-ENTRYPOINT ["uvicorn", "web_app:app", "--host", "0.0.0.0", "--port", "8080"]
+# One worker only (no --workers): the run, the queue and the event log live in this
+# one process. An open Live tab never disconnects by itself, and until it does the
+# server can't start stopping its run, so it gets 5 seconds (#167).
+ENTRYPOINT ["uvicorn", "web_app:app", "--host", "0.0.0.0", "--port", "8080", "--timeout-graceful-shutdown", "5"]

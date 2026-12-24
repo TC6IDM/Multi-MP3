@@ -30,6 +30,24 @@ services:
       - LINKS_FILE=/app/links.txt
       - SPOTDL_BIN=/opt/spotdl/bin/spotdl
     restart: unless-stopped
+    # Closing presses Stop on the run and waits for it. Docker's own 10 seconds
+    # cut it off in the middle (#167).
+    stop_grace_period: 60s
+    init: true          # clears up after ffmpeg and spotdl processes whose parent is gone
+    healthcheck:
+      # 401 is a healthy server with a login.
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import http.client
+          c = http.client.HTTPConnection("127.0.0.1", 8080, timeout=5)
+          c.request("GET", "/api/status")
+          raise SystemExit(c.getresponse().status not in (200, 401))
+      interval: 60s
+      timeout: 10s
+      start_period: 30s
 
   cli:
     build:

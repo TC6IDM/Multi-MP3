@@ -50,7 +50,7 @@ The app and spotdl live in **two separate environments**. Every spotdl release p
 uv sync --extra web                                        # the app → .venv
 uv venv .venv-spotdl
 uv pip install --python .venv-spotdl -r requirements-spotdl.txt
-.venv\Scripts\uvicorn web_app:app --host 0.0.0.0 --port 8080
+.venv\Scripts\uvicorn web_app:app --host 0.0.0.0 --port 8080 --timeout-graceful-shutdown 5
 ```
 
 (No uv? Plain pip works too: `pip install -e ".[web]"` into one venv, and `pip install -r requirements-spotdl.txt` into `.venv-spotdl`.)
@@ -69,7 +69,7 @@ The app finds `.venv-spotdl` by itself; set `SPOTDL_BIN` if spotdl lives elsewhe
 
 **Starting a run while one is going queues it.** It starts automatically when the current one finishes, and you can drop it from *Up next* on the Live tab. Only one run downloads at a time on purpose: two at once would double the request rate the limiters manage.
 
-**Stop run really stops.** Tracks that are mid-download are dropped, everything finished is saved, and the rest stays recorded as still to do.
+**Stop run really stops.** Tracks that are mid-download are dropped, everything finished is saved, and the rest stays recorded as still to do. Closing the server (Ctrl+C, `docker compose stop`) does the same first, for up to 45 seconds; runs waiting in *Up next* are dropped.
 
 ### Notifications
 

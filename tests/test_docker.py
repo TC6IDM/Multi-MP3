@@ -3,6 +3,8 @@
 import re
 from pathlib import Path
 
+import web_app
+
 ROOT = Path(__file__).parent.parent
 
 
@@ -18,6 +20,12 @@ def test_a_missing_env_file_is_never_mounted():
 def test_only_this_computer_can_open_the_page_unless_asked():
     compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     assert re.findall(r'^\s*- "(.*:8080)"$', compose, re.M) == ["${WEB_BIND:-127.0.0.1}:8080:8080"]
+
+
+def test_a_closing_container_gives_the_run_time_to_stop():
+    grace = re.search(r"stop_grace_period: (\d+)s", (ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    pages = re.search(r'"--timeout-graceful-shutdown", "(\d+)"', (ROOT / "Dockerfile.web").read_text(encoding="utf-8"))
+    assert grace and pages and int(grace[1]) >= int(pages[1]) + web_app.SHUTDOWN_SECONDS + 5
 
 
 def test_a_native_setups_paths_dont_reach_the_containers():

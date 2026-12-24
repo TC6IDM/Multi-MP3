@@ -1,4 +1,5 @@
 import gc
+import logging
 import re
 import time
 import weakref
@@ -15,6 +16,7 @@ from src.models import CODE_PARTIAL
 from src.state import DONE, FAILED, StateStore
 
 LINK = "https://www.youtube.com/playlist?list=PL1"
+LAUNCH = web_app._launch        # the client fixture puts a stand-in in its place
 
 
 @pytest.fixture
@@ -88,6 +90,25 @@ def test_songs_in_playlists_still_are(client):
     assert (r.status_code, r.content, r.headers["content-type"]) == (200, b"m4a", "audio/mp4")
     assert client.get("/api/files/My%20Playlist/01%20A%20-%20Song.mp3/download").status_code == 200
     assert "02 B" in client.get("/playlist/My%20Playlist").text
+
+
+def test_closing_the_server_stops_the_run_and_waits_for_it(client, monkeypatch):
+    # Its thread died with the server, halfway through whatever it was doing (#167).
+    ran = []
+
+    def run(job, output_dir, bus):
+        stopped = JobManager().cancel_event.wait(20)
+        time.sleep(0.2)                 # putting back what it had set aside
+        web_app._end_job(job, CODE_PARTIAL, {}, [], bus, logging.getLogger("test"))
+        ran.append((job.job_id, stopped))
+
+    monkeypatch.setattr(web_app, "run_download_job", run)
+    monkeypatch.setattr(web_app, "_launch", LAUNCH)
+    with client:
+        first, waiting = (client.post("/api/jobs", json={"links": LINK}).json()["job_id"] for _ in range(2))
+    assert ran == [(first, True)]
+    assert [JobManager().get_job(j).status for j in (first, waiting)] == ["cancelled", "cancelled"]
+    assert not JobManager().is_running()
 
 
 def test_non_ascii_filenames_download(client):

@@ -45,6 +45,31 @@ DEFAULT_OUTPUT = Path(os.getenv("OUTPUT_DIR", "downloads")).resolve()
 DEFAULT_LINKS = Path(os.getenv("LINKS_FILE", "links.txt"))
 # How long a finished job's event log stays around for a late (re)connect.
 BUS_GRACE_SECONDS = 15 * 60
+# How long a closing server waits for its run to stop. With uvicorn's 5 seconds for
+# open pages it has to fit in docker-compose.yml's stop_grace_period.
+SHUTDOWN_SECONDS = 45
+# The running job's thread, for a server that is closing to wait for.
+_job_thread: threading.Thread | None = None
+
+
+def _stop_for_good() -> None:
+    """The server is closing: press Stop on the run, and wait for it.
+
+    Its thread used to die with the server in the middle of whatever it was
+    doing. After "docker compose up --build" during a Spotify run, the songs it
+    had set aside stayed out of their folder until the next one (#167).
+    """
+    mgr = JobManager()
+    for job in mgr.queued():        # first, or the next one starts when this one ends
+        mgr.cancel_job(job.job_id)
+    mgr.cancel_job()
+    if _job_thread is None or not _job_thread.is_alive():
+        return
+    log = logging.getLogger("uvicorn.error")
+    log.info("⏳ Stopping the run before the server closes")
+    _job_thread.join(SHUTDOWN_SECONDS)
+    if _job_thread.is_alive():
+        log.warning("⚠️ The run didn't stop in time. The next one puts right what it left half done.")
 
 
 @asynccontextmanager
@@ -57,6 +82,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
             "🔓 No login: anyone who can reach this port can use the page. "
             "Set WEB_USERNAME and WEB_PASSWORD to change that.")
     yield
+    await asyncio.to_thread(_stop_for_good)
 
 
 app = FastAPI(title="Multi-MP3", version="2.1.0", lifespan=lifespan)
@@ -239,8 +265,10 @@ def _open_bus(job: Job) -> None:
 
 def _launch(job: Job) -> None:
     """Start a job's thread, on the event log _open_bus made for it."""
-    threading.Thread(target=run_download_job, args=(job, DEFAULT_OUTPUT, _buses()[job.job_id]),
-                     daemon=True, name=f"job-{job.job_id}").start()
+    global _job_thread
+    _job_thread = threading.Thread(target=run_download_job, args=(job, DEFAULT_OUTPUT, _buses()[job.job_id]),
+                                   daemon=True, name=f"job-{job.job_id}")
+    _job_thread.start()
 
 
 def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
