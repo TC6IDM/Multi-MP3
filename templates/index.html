@@ -394,6 +394,8 @@ async function pollStatus() {
   lastStatus = s;
   renderEnvWarnings(s);
   renderQueue(s.queue || []);
+  // Opened on System, that tab draws before the first poll has answered.
+  if (!$('panel-system').hidden) renderNotifyButton();
   if (s.running) {
     setRunStatus(s.current_status === 'cancelling' ? 'stopping' : 'running');
     if (s.current_job_id !== attachedJobId) {
@@ -1564,11 +1566,17 @@ async function loadReportCount() {
     if (reportOpen) renderReport(report);
   } catch (_) { /* non-essential */ }
 }
+function showReport(open) {
+  reportOpen = open;
+  setAttr($('btn-report'), 'aria-expanded', String(open));
+  $('failed-report').hidden = !open;
+}
 $('btn-report').addEventListener('click', async () => {
-  reportOpen = !reportOpen;
-  setAttr($('btn-report'), 'aria-expanded', String(reportOpen));
-  $('failed-report').hidden = !reportOpen;
-  if (reportOpen) renderReport(await api('/api/report/failed'));
+  if (reportOpen) { showReport(false); return; }
+  // Opened only once there is something to show: a failed request used to
+  // leave an empty panel and say nothing.
+  try { renderReport(await api('/api/report/failed')); } catch (e) { toast(e.message, 'bad'); return; }
+  showReport(true);
 });
 function renderReport(report) {
   const root = $('failed-report');
@@ -1595,7 +1603,7 @@ function renderReport(report) {
     for (const t of g.tracks) {
       const row = mk('div', 'report-track');
       row.appendChild(mk('span', 'num', String(t.index)));
-      row.appendChild(mk('span', '', [t.artists[0], t.title].filter(Boolean).join(' – ')));
+      row.appendChild(mk('span', '', [(t.artists || [])[0], t.title].filter(Boolean).join(' – ')));
       const q = encodeURIComponent(t.query);
       row.appendChild(extLink('https://www.youtube.com/results?search_query=' + q, 'YouTube'));
       row.appendChild(extLink('https://soundcloud.com/search?q=' + q, 'SoundCloud'));
