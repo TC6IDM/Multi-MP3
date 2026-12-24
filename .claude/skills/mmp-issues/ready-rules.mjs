@@ -5,7 +5,7 @@
 // or open sub-issues), not the Inbox, no status: label (each one means waiting on a
 // person, or not work), no open "blocked by" link. Whoever's it is: a keep-going
 // sprint takes Claude's part of shared and owner issues too.
-// In a public repo, only issues the owner opened (outsideWhy): anyone else's waits for a yes, in
+// Dependabot's are somebody else's in every repo. In a public repo, only issues the owner opened (outsideWhy): anyone else's waits for a yes, in
 // Awaiting decision, whatever its labels or blockers (the owner, 2026-12-24). No column of its own:
 // a Status option can only be added by hand, on every board.
 // Awaiting decision: not Ready, and the next step is a person's decision:
@@ -24,13 +24,17 @@ export const AWAITING = 'Awaiting decision';
 const MOVABLE = new Set([null, undefined, '', 'Todo', READY, AWAITING]);
 const parentOrNotWork = ({ labels = [], openSubIssues = 0 }) => openSubIssues > 0 || labels.includes('type:epic') || labels.includes('inbox');
 
+/** Dependabot, by any of the names GitHub gives it: dependabot, dependabot[bot], app/dependabot. */
+export const isDependabot = login => /^(?:app\/)?dependabot(?:\[bot\])?$/i.test(login || '');
+
 /**
  * Why nothing may be started on an issue, a PR or an Inbox comment yet, or null (the owner, 2026-12-24):
  * in a public repo anybody can write one, so only the owner's own count until the owner says yes.
  * Anything unknown (a deleted account, a privacy setting that could not be read) waits too.
+ * Dependabot waits in a private repo as well: its PRs bring in other people's code.
  */
 export function outsideWhy({ author, owner, isPrivate = false, approved = false } = {}) {
-  if (isPrivate === true || approved) return null;
+  if (approved || (isPrivate === true && !isDependabot(author))) return null;
   if (author && owner && author.toLowerCase() === owner.toLowerCase()) return null;
   return `opened by ${author ? `@${author}` : 'a deleted account'}, not by the owner`;
 }
@@ -65,7 +69,7 @@ export function readThread({ issue, comments = [], owner, isPrivate = false, out
   };
   const mine = !outsideWhy({ author: issue.user?.login, owner, isPrivate });
   return [`#${issue.number} (${issue.pull_request ? 'PR, ' : ''}${issue.state})`, part(issue, mine, `${issue.title}\n\n`),
-    ...comments.map(c => part(c, isPrivate === true || ANSWERERS.has(c.author_association)))].join('\n\n');
+    ...comments.map(c => part(c, (isPrivate === true && !isDependabot(c.user?.login)) || ANSWERERS.has(c.author_association)))].join('\n\n');
 }
 
 /** Is the next step a person's decision (and nothing else in the way)? */
