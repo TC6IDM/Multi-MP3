@@ -192,6 +192,35 @@ def _read_record(path: Path, logger: logging.Logger) -> dict[str, Any] | None:
     return data
 
 
+def _by_occurrence(old: dict[str, dict[str, Any]], keys: list[str]) -> dict[str, dict[str, Any]]:
+    """The record's tracks, with a key from before key_for ("<id>#37", for place 37)
+    changed into the one that the same song has now."""
+    left = {k for k in old if "#" in k} - set(keys)
+    renamed: dict[str, str] = {}
+    for key in keys:
+        track_id, mark, _ = key.rpartition("#")
+        if not mark or key in old:
+            continue
+        places = sorted((int(k[len(track_id) + 1:]), k) for k in left
+                        if k.startswith(f"{track_id}#") and k[len(track_id) + 1:].isdigit())
+        if places:
+            left.discard(places[0][1])
+            renamed[places[0][1]] = key
+    return {renamed.get(k, k): t for k, t in old.items()} if renamed else old
+
+
+def key_for(track_id: str, seen: set[str]) -> str:
+    """A track's key: its id, and "<id>#2" for the second time it is in the playlist.
+    That number was the place in the playlist, so moving a song that is in there
+    twice made it a new one: downloaded again, and its file off to _removed/ (#73)."""
+    key, n = track_id, 1
+    while key in seen:
+        n += 1
+        key = f"{track_id}#{n}"
+    seen.add(key)
+    return key
+
+
 class PlaylistState:
     """The record for one playlist. Thread-safe; every mutation is saved."""
 
@@ -339,6 +368,7 @@ class PlaylistState:
                 return []
             removed: dict[str, dict[str, Any]] = self.data.setdefault("removed", {})
             fresh: dict[str, dict[str, Any]] = {}
+            old = _by_occurrence(old, [str(e["key"]) for e in entries])
             for e in entries:
                 key = str(e["key"])
                 t = dict(old.get(key) or removed.pop(key, None) or {

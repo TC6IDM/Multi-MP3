@@ -274,3 +274,30 @@ def test_index_files_maps_leading_numbers_to_songs(tmp_path):
     found = index_files(tmp_path)
     assert sorted(found) == [1, 2, 3]
     assert found[2].name == "002 B - y.mp3"
+
+
+def _twice(*ids):
+    seen = set()
+    return [{"key": state.key_for(i, seen), "index": n, "id": i} for n, i in enumerate(ids, 1)]
+
+
+def test_a_song_thats_in_a_playlist_twice_can_be_moved(tmp_path):
+    st = StateStore(tmp_path).open("youtube", "https://www.youtube.com/playlist?list=PL1")
+    st.sync_tracks(_twice("a", "b", "a", "a"))
+    assert [t["key"] for t in st.ordered()] == ["a", "b", "a#2", "a#3"]
+    for key in ("a", "a#2", "a#3"):
+        st.mark(key, DONE, file=tmp_path / "PL" / f"{key}.mp3")
+    assert st.sync_tracks(_twice("a", "a", "c", "b", "a")) == []
+    assert {t["key"]: t["status"] for t in st.ordered()} == {
+        "a": DONE, "a#2": DONE, "c": PENDING, "b": PENDING, "a#3": DONE}
+
+
+def test_keys_with_a_place_in_them_become_keys_with_a_count(tmp_path):
+    st = StateStore(tmp_path).open("youtube", "https://www.youtube.com/playlist?list=PL1")
+    st.sync_tracks([{"key": k, "index": i, "id": k.split("#")[0]} for i, k in (
+        (1, "a"), (5, "b"), (9, "a#9"), (12, "a#12"), (20, "b#20"))])
+    for t in st.ordered():
+        st.mark(t["key"], DONE, file=tmp_path / "PL" / f"{t['key']}.mp3")
+    assert st.sync_tracks(_twice("a", "b", "a", "a")) == ["b#20"]        # that one did leave
+    assert {t["key"]: t["file"] for t in st.ordered()} == {
+        "a": "PL/a.mp3", "b": "PL/b.mp3", "a#2": "PL/a#9.mp3", "a#3": "PL/a#12.mp3"}

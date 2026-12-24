@@ -68,6 +68,7 @@ from src.state import (
     PlaylistState,
     RecordSaveError,
     StateStore,
+    key_for,
     read_legacy_archive,
 )
 from src.tidy import (
@@ -723,14 +724,11 @@ class YtDlpEngine:
         # before those are dropped, or every song after one gets a number too low.
         numbers = info.get("requested_entries") or range(1, len(entries) + 1)
         tracks: list[dict[str, Any]] = []
-        seen = set()
+        seen: set[str] = set()
         for index, entry in zip(numbers, entries):
             if not entry:
                 continue
-            key = str(entry.get("id") or entry.get("url") or index)
-            if key in seen:            # the same track twice in one playlist
-                key = f"{key}#{index}"
-            seen.add(key)
+            key = key_for(str(entry.get("id") or entry.get("url") or index), seen)
             artist = entry.get("uploader") or entry.get("channel") or ""
             known = st.track(key) or {}
             duration = entry.get("duration")

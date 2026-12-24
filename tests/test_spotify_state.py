@@ -364,8 +364,15 @@ def test_a_song_thats_in_a_playlist_twice_gets_both_places(tmp_path):
 
     fake = FakeSpotdl(tmp_path / "PL", listing)         # it used to be skipped for good
     result, coord = run_spotify(tmp_path, fake)
-    assert result.code == CODE_OK and fake.downloaded == ["id1"]
-    assert first.read_bytes().endswith(b"kept") and (tmp_path / "PL" / "(0003) Song 1.mp3").is_file()
+    third = tmp_path / "PL" / "(0003) Song 1.mp3"
+    assert result.code == CODE_OK and fake.downloaded == []         # the first one is copied
+    assert first.read_bytes().endswith(b"kept") and third.read_bytes().endswith(b"kept")
+
+    # A reset is there to download again, both of them
+    StateStore(tmp_path).reset()
+    fake = FakeSpotdl(tmp_path / "PL", listing)
+    run_spotify(tmp_path, fake)
+    assert fake.downloaded == ["id1", "id2", "id1"]
 
 
 def test_recovery_goes_for_the_place_that_is_empty(tmp_path):

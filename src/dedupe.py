@@ -94,8 +94,13 @@ def copy_duplicate(index: DoneIndex, st: PlaylistState, t: dict[str, Any], folde
     target_dir = st.root / folder
     src = index.find(st.provider, t.get("id"), not_in=target_dir)
     if src is None:
-        return None
+        # The song can be in this very playlist a second time
+        src = index.find(st.provider, t.get("id"))
+        if src is None or st.owner_of(src) in (None, t["key"]):
+            return None
     plan = plan_for(st, t, suffix=src.suffix)      # copied in the format it has
+    if target_dir / (plan.name or src.name) == src:
+        return None
     try:
         dst = copy_track(src, target_dir / (plan.name or src.name), plan.tags)
     except Exception as e:                # whatever it is, the song can still be downloaded (#72)

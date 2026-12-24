@@ -16,7 +16,7 @@ from src.downloaders.youtube import YouTubeMatcher
 from src.layout import set_aside
 from src.settings import Audio, lane
 from src.songfile import is_song
-from src.state import DONE, FAILED, PENDING, SETTLED, PlaylistState, StateStore
+from src.state import DONE, FAILED, PENDING, SETTLED, PlaylistState, StateStore, key_for
 from src.tidy import plain_name
 from src.utils import spotdl_command, spotdl_python
 
@@ -148,10 +148,7 @@ class SpotifyDownloader(BaseDownloader):
         seen: set[str] = set()
         for i, s in enumerate(songs, 1):
             pos = int(s.get("list_position") or i)
-            key = str(s.get("song_id") or s.get("url") or f"pos-{pos}")
-            if key in seen:                       # the same song twice in a playlist
-                key = f"{key}#{pos}"
-            seen.add(key)
+            key = key_for(str(s.get("song_id") or s.get("url") or f"pos-{pos}"), seen)
             file_index = (int(s["track_number"]) if kind == "album" and s.get("track_number")
                           else pos if kind == "playlist" else None)
             out.append({
