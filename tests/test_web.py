@@ -23,7 +23,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(web_app, "DEFAULT_LINKS", tmp_path / "links.txt")
     # Jobs are created but never actually run in these tests.
     monkeypatch.setattr(web_app, "_launch", lambda job: None)
-    return TestClient(web_app.app)
+    return TestClient(web_app.app, base_url="http://localhost:8080")
 
 
 @pytest.mark.parametrize("url", [

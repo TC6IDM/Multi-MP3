@@ -84,6 +84,7 @@ The app finds `.venv-spotdl` by itself; set `SPOTDL_BIN` if spotdl lives elsewhe
 | `LINKS_FILE` | `links.txt` | The links file the Links tab edits |
 | `NOTIFY_URL` | — | ntfy topic or Discord webhook for "run finished" pings |
 | `WEB_USERNAME` / `WEB_PASSWORD` | — | Require a login. The server listens on your whole network |
+| `ALLOWED_HOSTS` | — | Extra names the page may be opened under, separated by commas (`music.example.com`). `localhost`, IP addresses, plain computer names and `.local` names always work |
 | `SPOTDL_BIN` / `SPOTDL_PYTHON` | auto | Where spotdl and its environment's Python are |
 | `CLIENTID` / `CLIENTSECRET` | — | Optional Spotify developer app, passed to spotdl (its owner needs Premium) |
 
@@ -271,6 +272,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── settings.py               # speed presets + environment overrides
 │   ├── event_bus.py              # replayable event log behind the live stream
 │   ├── events.py                 # the types of event it carries
+│   ├── site_guard.py             # refuses requests from other websites
 │   ├── layout.py                 # the names under downloads/; covers.py fetches the pictures
 │   ├── job_manager.py            # job lifecycle, queue, history
 │   ├── notify.py                 # ntfy / Discord notifications

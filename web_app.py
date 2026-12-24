@@ -31,6 +31,7 @@ from src.match import Want
 from src.models import CODE_FAILED, PROVIDERS
 from src.notify import configured, notify, ping, run_end
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio
+from src.site_guard import SiteGuard
 from src.songfile import MEDIA_TYPES, is_song
 from src.state import FAILED, PENDING, UNAVAILABLE, StateStore
 from src.utils import clean_url, deno_path, get_spotify_creds, provider_for, spotdl_command
@@ -93,6 +94,7 @@ class BasicAuth:
 
 if os.getenv("WEB_USERNAME") and os.getenv("WEB_PASSWORD"):
     app.add_middleware(BasicAuth, username=os.environ["WEB_USERNAME"], password=os.environ["WEB_PASSWORD"])
+app.add_middleware(SiteGuard)       # added last, so it looks at a request first
 
 # ── Static files & templates ─────────────────────────────────────────
 static_dir = Path(__file__).parent / "static"

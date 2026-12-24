@@ -116,6 +116,7 @@ main.py / web_app.py
 | `src/event_bus.py` | Replayable log: every event has a seq; readers keep cursors. |
 | `src/events.py` | Every event type, and which ones may be shed. |
 | `src/job_manager.py` | Singleton: current job, FIFO queue, cancel event, history. |
+| `src/site_guard.py` | Refuses requests from other websites (Origin) and under names that aren't ours (Host). |
 | `src/notify.py` | ntfy / Discord ping on run end (`NOTIFY_URL`). |
 | `src/maintenance.py` | Versions, one-click yt-dlp update (pip, or uv in uv-built envs), cleanup. |
 | `src/downloaders/ytdlp_engine.py` | yt-dlp as a library: resolve → reconcile → queue → workers → staging → promote. |
@@ -351,6 +352,7 @@ until its replacement is complete. This bit us once:
 | `OUTPUT_DIR` / `LINKS_FILE` | `downloads` / `links.txt` | Web UI paths |
 | `NOTIFY_URL` | — | ntfy topic or Discord webhook |
 | `WEB_USERNAME` / `WEB_PASSWORD` | — | Optional login |
+| `ALLOWED_HOSTS` | — | Extra names the page may be opened under (`src/site_guard.py`) |
 | `SPOTDL_BIN` / `SPOTDL_PYTHON` | auto | spotdl executable / its venv's Python |
 | `CLIENTID` / `CLIENTSECRET` | — | Optional, passed to spotdl |
 | `SPOTIFY_WORKERS` / `SPOTIFY_THREADS` | 2 / 6 | Playlists at once / spotdl `--threads` |
