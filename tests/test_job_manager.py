@@ -113,7 +113,7 @@ def test_history_saves_are_serialized_and_atomic(tmp_path, monkeypatch):
         replaced.append((Path(src).name, Path(dst).name))
         return real_replace(src, dst, *args, **kwargs)
 
-    monkeypatch.setattr("src.job_manager.os.replace", spy_replace)
+    monkeypatch.setattr("src.loudness.os.replace", spy_replace)
 
     threads = [threading.Thread(target=mgr._save_history) for _ in range(2)]
     for t in threads:
@@ -126,6 +126,24 @@ def test_history_saves_are_serialized_and_atomic(tmp_path, monkeypatch):
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert [j["job_id"] for j in saved] == ["a", "b"]
     assert not (tmp_path / "jobs.json.tmp").exists()
+
+
+def test_a_save_waits_for_a_file_something_has_open(tmp_path, monkeypatch):
+    # Windows refuses to replace an open file: the save used to be lost.
+    mgr = JobManager()
+    mgr.set_history_path(tmp_path / "jobs.json")
+    mgr._jobs["a"] = Job(job_id="a", status="completed", created_at=1.0)
+    real_replace, refusals = os.replace, [PermissionError("in use")]
+
+    def busy_once(src, dst):
+        if refusals:
+            raise refusals.pop()
+        real_replace(src, dst)
+
+    monkeypatch.setattr("src.loudness.os.replace", busy_once)
+    monkeypatch.setattr("src.loudness.time.sleep", lambda s: None)
+    mgr._save_history()
+    assert [j["job_id"] for j in json.loads((tmp_path / "jobs.json").read_text(encoding="utf-8"))] == ["a"]
 
 
 def test_save_failure_is_logged_not_raised(tmp_path, caplog):

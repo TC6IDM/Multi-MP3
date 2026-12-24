@@ -13,12 +13,12 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
+from src.loudness import replace_file
+
 FINISHED = ("completed", "partial", "failed", "cancelled")
 # Jobs kept in the history file; older finished runs age out so the file does
 # not grow forever (every job carries its full link list).
 HISTORY_LIMIT = 200
-# jobs.json is written through a temp file so a crash mid-write cannot leave
-# half a JSON document behind for the next startup to read.
 logger = logging.getLogger(__name__)
 
 
@@ -106,7 +106,7 @@ class JobManager:
         with self._lock:
             for jd in data:
                 if not isinstance(jd, dict) or not jd.get("job_id") or not jd.get("status"):
-                    logger.warning(f"⚠️ Skipping malformed job history entry: {jd!r}")
+                    logger.warning("⚠️ Skipping a job history entry with no id or status")
                     continue
                 try:
                     job = Job(**{k: v for k, v in jd.items() if k in known})
@@ -147,17 +147,16 @@ class JobManager:
         for job_id in list(self._jobs):
             if job_id not in keep:
                 del self._jobs[job_id]
-        for job_id in list(self._queue):
-            if job_id not in self._jobs:
-                self._queue.remove(job_id)
 
     def _save_history(self) -> None:
         if not self._history_path:
             return
         # Hold the write lock across snapshot + write: two threads saving at
         # once used to write the same file outside the lock, and the older
-        # snapshot could land last. The temp file + os.replace makes the swap
-        # atomic, so a crash mid-write leaves the previous jobs.json intact.
+        # snapshot could land last. The temp file makes the swap atomic, so a
+        # crash mid-write leaves the previous jobs.json intact. Retried, because
+        # Windows refuses to replace a file something has open (an antivirus
+        # scan, an editor), and this save would be lost.
         with self._history_write_lock:
             with self._lock:
                 self._prune_history_locked()
@@ -166,7 +165,7 @@ class JobManager:
             try:
                 self._history_path.parent.mkdir(parents=True, exist_ok=True)
                 tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-                os.replace(tmp, self._history_path)
+                replace_file(tmp, self._history_path, attempts=3)
             except Exception as exc:
                 logger.warning(f"⚠️ Could not save job history {self._history_path}: {exc}")
                 try:
