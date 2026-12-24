@@ -35,6 +35,9 @@ _NOISE = re.compile(
     r'|\r'                                 # carriage-return redraws
 )
 
+# What a line about one song has in it. Its title can look like any of the above.
+_ABOUT_A_SONG = ('Downloaded "', "open.spotify.com/track/", "No results found for song:")
+
 # spotdl_runner.py prints the playlist's song list on one line behind this.
 SONGS_MARKER = "@@MULTIMP3_SONGS@@"
 GONE_MARKER = "@@MULTIMP3_GONE@@"       # Spotify has no such playlist (any more)
@@ -238,12 +241,15 @@ class BaseDownloader(ABC):
                 if line.startswith(GONE_MARKER):
                     stats["gone"] = True
                     return
-                if 'DEBUG' in line or '[debug]' in line:
-                    return
-                if noise_search(line):
-                    if debug_on:
-                        log_debug(line)
-                    return
+                # Nor may a song called "BETA 2" or "DEBUG" be taken for ffmpeg talking:
+                # its row stayed at "downloading" for the rest of the run (#109).
+                if not any(words in line for words in _ABOUT_A_SONG):
+                    if 'DEBUG' in line or '[debug]' in line:
+                        return
+                    if noise_search(line):
+                        if debug_on:
+                            log_debug(line)
+                        return
 
                 # Subprocess output goes to file/console at DEBUG so the
                 # INFO-level SSE handler doesn't duplicate it — the web UI
