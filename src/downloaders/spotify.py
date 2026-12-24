@@ -3,6 +3,7 @@ import logging
 import os
 import re
 import threading
+import unicodedata
 from collections.abc import Callable, Collection
 from datetime import datetime
 from pathlib import Path
@@ -58,7 +59,8 @@ def _without_forbidden(name: str) -> str:
 
 
 def _norm(text: str) -> str:
-    return re.sub(r"[^0-9a-z]+", "", text.lower())
+    # NFC first: "é" in two characters kept its "e", and in one it didn't
+    return re.sub(r"[^0-9a-z]+", "", unicodedata.normalize("NFC", text).lower())
 
 
 class SpotifyDownloader(BaseDownloader):

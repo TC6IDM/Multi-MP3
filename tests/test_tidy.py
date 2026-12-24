@@ -4,6 +4,7 @@ import logging
 import os
 import threading
 import time
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -663,3 +664,36 @@ def test_a_song_without_a_number_is_never_named_after_a_windows_device(tmp_path,
     plan = plan_for(st, st.track("a"))
     assert plan.name == name and plan.tags["TIT2"] == title
     assert name_matches(Path(name), title)          # and it is still known as this song's
+
+
+@pytest.mark.parametrize("provider", ["soundcloud", "youtube", "spotify"])
+def test_an_accent_is_spelled_one_way(tmp_path, provider):
+    # As a Mac or an iPhone sends it: "e" and a combining accent
+    apart = lambda s: unicodedata.normalize("NFD", s)    # noqa: E731
+    whole = {"title": "Beyoncé - Déjà Vu", "artists": ["Inés"], "name": "Été", "by": "Zoë"}
+    plans = []
+    for form in (str, apart):
+        st = StateStore(tmp_path / form.__name__).open(provider, LINK)
+        st.update_meta(name=form(whole["name"]), folder="Set", album_artist=form(whole["by"]))
+        st.sync_tracks([{"key": "1", "index": 1, "id": "1", "title": form(whole["title"]),
+                         "artists": [form(a) for a in whole["artists"]], "file_index": 1}])
+        plans.append(plan_for(st, st.track("1")))
+    assert plans[0] == plans[1] and plans[0].sig == plans[1].sig
+    assert apart("é") not in str(plans[1])
+
+
+def test_a_file_with_accents_apart_is_renamed_once_and_its_folder_never(tmp_path):
+    folder = unicodedata.normalize("NFD", "Été")            # yt-dlp's own name for it: must stay
+    st = _record(tmp_path, n=1, folder=folder)
+    st.note("1", title="Déjà Vu")
+    st.mark("1", DONE, file=_mp3(tmp_path / folder / unicodedata.normalize("NFD", "(0001) Déjà Vu.mp3")))
+    assert tidy_playlist(st, since=time.time()).renamed == 1
+    assert tidy_playlist(st, since=time.time()).renamed == 0
+    assert os.listdir(tmp_path / folder) == ["(0001) Déjà Vu.mp3"] and st.folder == folder
+    assert folder in os.listdir(tmp_path)
+
+
+def test_artist_and_channel_names_are_composed():
+    apart = unicodedata.normalize("NFD", "Beyoncé")
+    assert clean_title(f"{apart} - Halo") == ("Halo", "Beyoncé")
+    assert tidy.uploader_name(f"{apart} - Topic") == "Beyoncé"

@@ -94,6 +94,13 @@ _CREDIT_ENDINGS = {"remix", "edit", "mix", "bootleg", "flip", "vip", "rework", "
 _ARTIST_JOINERS = re.compile(r"\s(?:x|&|vs\.?|ft\.?|feat\.?|and)\s|,\s", re.I)
 
 
+def _composed(text: str) -> str:
+    """One spelling for each letter. A title typed on a Mac or an iPhone can have
+    "é" as an "e" and an accent after it: it looks the same, but Apple Music and
+    Explorer take it for another name (#126)."""
+    return unicodedata.normalize("NFC", text)
+
+
 def _tidy_spaces(text: str) -> str:
     text = re.sub(r"\s+", " ", text).strip()
     return text.strip(" -–—|*").strip()
@@ -129,7 +136,7 @@ def clean_title(title: str, uploader: str = "") -> tuple[str, str | None]:
     The artist comes from an "Artist - Song" title, and is None when the title
     doesn't name one (the uploader is then the best guess, and is left alone).
     """
-    raw = _tidy_spaces(title or "")
+    raw = _tidy_spaces(_composed(title or ""))
     text = _JUNK_BRACKET.sub("", _FILE_EXTENSION.sub("", raw))
     text = _JUNK_PREFIX.sub("", text)
     text = _tidy_spaces(_JUNK_SUFFIX.sub("", text)) or _tidy_spaces(text)
@@ -146,7 +153,7 @@ def clean_title(title: str, uploader: str = "") -> tuple[str, str | None]:
 
 def uploader_name(name: str) -> str:
     """YouTube's auto-generated "Artist - Topic" channels are just the artist."""
-    return re.sub(r"\s+-\s+Topic$", "", name or "").strip()
+    return re.sub(r"\s+-\s+Topic$", "", _composed(name or "")).strip()
 
 
 # ── Names and tags ──────────────────────────────────────────────────────
@@ -169,7 +176,7 @@ _NAME_BYTES = 200
 
 def safe_filename(text: str, limit: int = 120) -> str:
     """Text usable as a Windows file name (and on a phone, and in a zip)."""
-    text = text.replace('"', "'")
+    text = _composed(text).replace('"', "'")
     text = re.sub(r"[:/\\|]", "-", text)
     # Cc and Cf: control characters, and invisible ones like the mark that makes
     # the rest of a name read from right to left.
@@ -246,8 +253,8 @@ def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
     # nothing, so they are named after the song alone (see below).
     number = t.get("file_index") if provider == "spotify" else t.get("index")
     title, artist = song_for(provider, t)
-    title = known(title) or known(fallback_title)
-    artist = known(artist or "") or None
+    title = _composed(known(title) or known(fallback_title))
+    artist = _composed(known(artist or "")) or None
     tags: dict[str, str] = {}
     if title:
         tags["TIT2"] = title
@@ -256,11 +263,11 @@ def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
     if provider != "spotify":
         # The playlist is the album (one album per playlist in Apple Music,
         # with a single album artist so it doesn't split by uploader).
-        album = str(st.data.get("name") or "")
+        album = _composed(str(st.data.get("name") or ""))
         if album:
             tags["TALB"] = album
         if st.data.get("album_artist"):
-            tags["TPE2"] = str(st.data["album_artist"])
+            tags["TPE2"] = _composed(str(st.data["album_artist"]))
         if number:
             tags["TRCK"] = str(number)
     name = None
