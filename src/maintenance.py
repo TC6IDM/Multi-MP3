@@ -17,7 +17,7 @@ from typing import Any
 
 from src.layout import ERRORS_DIR, PARTIAL_DIR, SET_ASIDE, WEB_DIR
 from src.songfile import is_song, temp_files
-from src.utils import deno_path, spotdl_command, spotdl_python
+from src.utils import deno_path, spotdl_command, spotdl_python, subprocess_env
 
 # yt-dlp's extractors break whenever a site changes, and a fix usually ships
 # within days — so this one package is allowed to move ahead of the lockfile.
@@ -26,7 +26,7 @@ YTDLP_SPEC = "yt-dlp[default,curl-cffi]"
 
 def _run(cmd: list[str], timeout: int = 300) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                          errors="replace", timeout=timeout)
+                          errors="replace", timeout=timeout, env=subprocess_env())
 
 
 def _package_version(python: str, package: str) -> str | None:

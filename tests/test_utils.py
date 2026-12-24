@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -55,6 +56,19 @@ def test_child_tools_find_our_deno_first(tmp_path, monkeypatch):
     assert os.environ["PATH"] == "before"                   # the app's own stays as it was
     monkeypatch.setattr(utils, "deno_path", lambda: None)
     assert utils.subprocess_env()["PATH"] == "before"
+
+
+def test_child_tools_get_none_of_the_secrets(monkeypatch):
+    # Every one .env-example lists that is a password, a token or an address only we may post to
+    example = (utils.PROJECT_ROOT / ".env-example").read_text(encoding="utf-8")
+    ours = re.findall(r"^#?\s*(\w*(?:PASSWORD|USERNAME|TOKEN|SECRET|CLIENTID|NOTIFY_URL)\w*)=", example, re.M)
+    assert {"WEB_PASSWORD", "NOTIFY_URL", "CLIENTSECRET"} <= set(ours)
+    for name in ours:
+        monkeypatch.setenv(name, "hunter2")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy")
+    env = utils.subprocess_env()
+    assert "hunter2" not in env.values() and env["HTTPS_PROXY"] == "http://proxy"
+    assert os.environ["WEB_PASSWORD"] == "hunter2"
 
 
 def test_deno_comes_from_the_wheel_or_from_path(monkeypatch):

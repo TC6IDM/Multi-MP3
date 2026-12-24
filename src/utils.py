@@ -32,13 +32,20 @@ def deno_path() -> str | None:
     return shutil.which("deno")
 
 
+# Ours alone. The programs we start read things from the internet, and one that
+# prints its environment when it fails would print these (#140). spotdl gets its
+# Spotify pair as arguments.
+_SECRETS = {"WEB_USERNAME", "WEB_PASSWORD", "NOTIFY_URL", "NOTIFY_TOKEN", "SOUNDCLOUD_AUTH_TOKEN",
+            "CLIENTID", "CLIENTSECRET"}
+
+
 def subprocess_env() -> dict[str, str]:
-    """Environment for child tools, with deno's directory on PATH.
+    """Environment for child tools: no secrets, and deno's directory on PATH.
 
     spotdl drives its own yt-dlp with `--js-runtimes deno`, which looks deno up
     on PATH — and a venv's Scripts directory is only on PATH when activated.
     """
-    env = os.environ.copy()
+    env = {name: value for name, value in os.environ.items() if name.upper() not in _SECRETS}
     deno = deno_path()
     if deno:
         env["PATH"] = str(Path(deno).parent) + os.pathsep + env.get("PATH", "")

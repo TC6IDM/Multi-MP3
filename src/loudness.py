@@ -29,6 +29,7 @@ from pathlib import Path
 
 from src import aac
 from src.songfile import read_tag
+from src.utils import subprocess_env
 
 GAIN_TAG = "MULTIMP3_GAIN"
 STEP_DB = 20 * math.log10(2 ** 0.25)          # one global_gain step: 1.505 dB
@@ -67,7 +68,7 @@ def measure(path: Path, timeout: int = 900) -> Loudness | None:
            "-af", "ebur128=peak=sample:framelog=quiet", "-f", "null", "-"]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=timeout)
+                           errors="replace", timeout=timeout, env=subprocess_env())
     except subprocess.TimeoutExpired as e:
         raise MeasureError(f"ffmpeg took longer than {timeout} s") from e
     except (OSError, subprocess.SubprocessError) as e:
