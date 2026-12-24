@@ -16,6 +16,11 @@ Protocol:
 
 "folder" is only sent when another playlist already has this one's name; the
 files then go there instead of into spotdl's {list-name}.
+
+{"abort": true}, or anything else that isn't such an answer, ends the run before
+the first download. It used to mean "skip nothing", and the app runs spotdl with
+--overwrite force: a whole playlist was fetched again, straight over the files
+that were there.
 """
 
 import json
@@ -33,6 +38,7 @@ sys.path[:] = [p for p in sys.path if os.path.abspath(p or os.getcwd()) != _HERE
 # and spotify_lane.py (cover_url) read from a song; one missing here reaches them
 # as None, with no error. tests/test_spotdl_runner.py checks both.
 MARKER = "@@MULTIMP3_SONGS@@"
+ABORTED = 3     # the exit code when there was no answer to go on
 FIELDS = ("url", "song_id", "name", "artists", "duration", "album_name", "track_number",
           "disc_number", "list_name", "list_url", "list_position", "list_length", "cover_url")
 
@@ -40,6 +46,17 @@ FIELDS = ("url", "song_id", "name", "artists", "duration", "album_name", "track_
 def in_folder(template: str, folder: str) -> str:
     """The --output template with its first part, the folder, replaced."""
     return folder + "/" + template.split("/", 1)[1]
+
+
+def read_answer(line: str) -> "dict | None":
+    """The app's answer with "skip" as a set, or None when there isn't one."""
+    try:
+        reply = json.loads(line)
+        if reply.get("abort"):
+            return None
+        return {**reply, "skip": set(reply["skip"])}
+    except (ValueError, AttributeError, KeyError, TypeError):
+        return None
 
 
 def main() -> None:
@@ -56,13 +73,13 @@ def main() -> None:
         # ASCII-escaped, so the line survives whatever encoding stdout has.
         sys.stdout.write(MARKER + " " + json.dumps(listing) + "\n")
         sys.stdout.flush()
-        try:
-            reply = json.loads(sys.stdin.readline() or "{}")
-            skip = set(reply.get("skip") or [])
-            answer.update(reply)
-        except (ValueError, AttributeError):
-            skip = set()   # no answer: behave exactly like plain spotdl
-        return [s for s in songs if s.url not in skip]
+        reply = read_answer(sys.stdin.readline())
+        if reply is None:
+            print("Stopped before downloading anything: no list of songs to skip")
+            sys.stdout.flush()
+            sys.exit(ABORTED)
+        answer.update(reply)
+        return [s for s in songs if s.url not in reply["skip"]]
 
     def download_into_folder(self, songs):
         if answer.get("folder"):

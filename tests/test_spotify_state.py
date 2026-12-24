@@ -6,8 +6,10 @@ import subprocess
 import sys
 import time
 
+import pytest
+
 from src.coordinator import Coordinator
-from src.downloaders import base
+from src.downloaders import base, spotify_lane
 from src.downloaders.base import BaseDownloader
 from src.downloaders.spotify import SpotifyDownloader, link_kind, spotdl_folder_name
 from src.lanes import ui_tracks
@@ -323,3 +325,66 @@ def test_an_error_while_spotdl_runs_doesnt_leave_it_running(tmp_path, monkeypatc
     code, _ = SpotifyDownloader(tmp_path, LOG)._download(
         "spotdl", "https://x", [sys.executable, "-c", "import time; time.sleep(60)"])
     assert code == 1 and started[0].wait(timeout=5) is not None
+
+
+def _child(marker_line):
+    """A stand-in for the runner: list songs, wait for the answer, say what it was."""
+    return [sys.executable, "-c", f"import sys; print({marker_line!r}, flush=True); "
+                                  "print('ANSWER', sys.stdin.readline(), flush=True)"]
+
+
+def test_a_failed_track_list_stops_spotdl_instead_of_downloading_everything(tmp_path):
+    said = []
+
+    def broken(listing):
+        raise PermissionError("in use")
+
+    code, _ = SpotifyDownloader(tmp_path, LOG)._download(
+        "spotdl", LINK, _child(f'{base.SONGS_MARKER} [{{"url": "u"}}]'),
+        on_progress=lambda event, data: said.append(data.get("line") or data.get("message")), on_songs=broken)
+    assert code == 1
+    assert 'ANSWER {"abort": true}' in said
+    assert "Couldn't prepare the track list (in use). Nothing was downloaded" in said
+
+
+def test_an_unreadable_song_list_stops_spotdl(tmp_path):
+    asked = []
+    code, _ = SpotifyDownloader(tmp_path, LOG)._download(
+        "spotdl", LINK, _child(f'{base.SONGS_MARKER} [{{"url": '), on_songs=asked.append)
+    assert code == 1 and asked == []
+
+
+@pytest.mark.parametrize("step", ["claim", "copy", "set_aside"])
+def test_a_link_whose_preparation_fails_keeps_its_files_and_record(tmp_path, monkeypatch, step):
+    run_spotify(tmp_path, FakeSpotdl(tmp_path / "PL", songs()))
+    StateStore(tmp_path).reset()
+    before = {p.name: p.read_bytes() for p in (tmp_path / "PL").iterdir()}
+
+    coord = make_coord(tmp_path)
+    lane = coord._spotify_lane()
+
+    def answering(link, on_progress=None, on_songs=None):
+        with pytest.raises(OSError, match="disk full"):      # which base.py answers with "abort"
+            on_songs(songs())
+        return 1, tmp_path / ".errors" / "none.txt"
+
+    lane.downloader.download = answering            # type: ignore[method-assign]
+    real = lane.downloader.set_aside_stale
+
+    def broken(*args, **kwargs):
+        if step == "set_aside":
+            assert real(*args, **kwargs) == 3       # moved away, and then it fails
+            assert not list((tmp_path / "PL").glob("*.mp3"))
+        raise OSError("disk full")
+
+    if step == "claim":
+        monkeypatch.setattr(spotify_lane, "claim_folder", broken)
+    elif step == "copy":
+        monkeypatch.setattr(lane, "_copy_duplicates", broken)
+    else:
+        monkeypatch.setattr(lane.downloader, "set_aside_stale", broken)
+    result = lane.run_link(LINK, 1, 1)
+    coord.finisher.close()
+    assert result.code == CODE_FAILED
+    assert {p.name: p.read_bytes() for p in (tmp_path / "PL").iterdir()} == before
+    assert [t["status"] for t in coord.store.open("spotify", LINK).ordered()] == [PENDING] * 3

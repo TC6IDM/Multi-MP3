@@ -4,11 +4,12 @@ The counterpart of YtDlpEngine. spotdl does the downloading (SpotifyDownloader
 runs it); this decides what it is asked for and what became of it. One link's
 steps, in the order they have to happen:
 
-  spotdl lists the songs, and waits for our answer (_answer):
+  spotdl lists the songs, and waits for our answer (_prepare):
     1. _open_record      the folder, the record and the files brought into line
     2. _copy_duplicates  songs another playlist already has
     3. set_aside_stale   old copies of songs being re-downloaded, out of spotdl's way
     4. the answer        which songs to skip, and the folder if it isn't the usual one
+    If one of these fails, spotdl is stopped before it downloads anything.
   spotdl downloads the rest and ends:
     5. _recover          songs it gave up on, searched for on YouTube
   then _settle:
@@ -54,11 +55,12 @@ class _Link:
     kind: str                       # playlist, album, artist or track
     name: str                       # the link's id until spotdl says what it's called
     started: float = field(default_factory=time.time)
-    # Set by _answer. No record: spotdl never got as far as listing the songs.
+    # Set by _prepare. No record: spotdl never got as far as listing the songs.
     st: PlaylistState | None = None
     folder: str = ""
     tracks: list[dict[str, Any]] = field(default_factory=list)
     todo: list[str] = field(default_factory=list)
+    refused: bool = False           # _prepare failed, so spotdl was stopped
     # Set by spotdl
     exit_code: int = 1
     errors_file: Path | None = None
@@ -129,23 +131,30 @@ class SpotifyLane:
                 ln.url, on_progress=self._emit(ln), on_songs=lambda songs: self._answer(ln, songs))
             if ln.exit_code not in (0, 130):
                 self.logger.warning(f"spotdl exited with code {ln.exit_code}")
-            if ln.st is not None and not self.cancel.is_set():
+            if ln.st is not None and not ln.refused and not self.cancel.is_set():
                 self._recover(ln)
         except Exception as e:
             self.logger.error(f"💥 {PROVIDER} error on {ln.url}: {e}")
             ln.exit_code = 1
 
     def _answer(self, ln: _Link, songs: list[dict[str, Any]]) -> dict[str, Any]:
+        try:
+            return self._prepare(ln, songs)
+        except Exception:
+            ln.refused = True
+            raise                   # the caller tells spotdl to stop, and says why
+
+    def _prepare(self, ln: _Link, songs: list[dict[str, Any]]) -> dict[str, Any]:
         """spotdl has read the playlist and handed over its songs (see
         spotdl_runner.py). Get everything ready, and say which it can skip."""
         own_folder = self.downloader.folder_for(songs, ln.kind)
         ln.name = self.downloader.list_name(songs, ln.kind, ln.name)
         ln.tracks = self.downloader.tracks_from_songs(songs, ln.kind)
         st, tidied = self._open_record(ln, own_folder)
+        ln.st = st                  # from here on _settle has something to put right
         copied = self._copy_duplicates(st, ln.folder)
         moved = self.downloader.set_aside_stale(st, ln.folder, ln.tracks)
         ln.todo = [t["key"] for t in st.ordered() if t.get("status") not in SETTLED]
-        ln.st = st
         # The first song's artwork stands for the playlist
         save_cover(self.output_dir, ln.folder, songs[0].get("cover_url") if songs else None,
                    self.logger, self.cancel)
@@ -254,6 +263,11 @@ class SpotifyLane:
             # No songs were listed (or spotdl ran without the handshake): no
             # record to settle, only its exit code to go on.
             return CODE_CANCELLED if stopped else (CODE_OK if ln.exit_code == 0 else CODE_FAILED)
+        if ln.refused:
+            # spotdl fetched nothing, so the record stands as it is; only what
+            # was already moved out of its way has to go back.
+            self.downloader.restore_stale(st, ln.folder, ln.tracks)
+            return CODE_FAILED
 
         self.downloader.reconcile(st, ln.folder, ln.tracks, ln.started, ln.errors_file,
                                   completed=not stopped and ln.exit_code != 130,

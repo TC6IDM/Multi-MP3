@@ -1,7 +1,13 @@
 """spotdl_runner.py runs in spotdl's own environment, so it is read here as text, never imported."""
 
 import ast
+import json
+import os
+import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 from src.downloaders import base
 from src.downloaders.spotify import SpotifyDownloader
@@ -29,6 +35,47 @@ class Song(dict):
     def __getitem__(self, key):
         self.read.add(key)
         return super().__getitem__(key)
+
+
+def _fake_spotdl(root):
+    """Just enough of spotdl to run the real runner: two songs, and a
+    "download" that prints what it was asked for."""
+    console = root / "spotdl" / "console"
+    console.mkdir(parents=True)
+    (root / "spotdl" / "__init__.py").write_text("")
+    (console / "__init__.py").write_text("")
+    (console / "download.py").write_text(
+        "from types import SimpleNamespace as Song\n"
+        "class Downloader:\n"
+        "    def __init__(self): self.settings = {'output': '{list-name}/x'}\n"
+        "    def download_multiple_songs(self, songs):\n"
+        "        print('GOT', self.settings['output'], *[s.url for s in songs])\n"
+        "def get_simple_songs(query): return [Song(url='u1'), Song(url='u2')]\n"
+        "def download(query, downloader):\n"
+        "    downloader.download_multiple_songs(get_simple_songs(query))\n")
+    (console / "entry_point.py").write_text(
+        "from spotdl.console import download as d\n"
+        "def console_entry_point():\n"
+        "    try: d.download([], d.Downloader())\n"
+        "    except Exception: raise SystemExit(1)\n")
+
+
+@pytest.mark.parametrize("answer, code, got", [
+    ('{"skip": ["u1"]}', 0, "GOT {list-name}/x u2"),
+    ('{"skip": [], "folder": "Music (2)"}', 0, "GOT Music (2)/x u1 u2"),
+    ('{"abort": true}', 3, None),
+    ("{}", 3, None),
+    ("garbled", 3, None),
+    ("", 3, None),          # the app is gone
+])
+def test_the_runner_downloads_only_on_a_proper_answer(tmp_path, answer, code, got):
+    _fake_spotdl(tmp_path)
+    r = subprocess.run([sys.executable, str(RUNNER)], input=answer, capture_output=True, text=True,
+                       env={**os.environ, "PYTHONPATH": str(tmp_path)}, timeout=60)
+    listed, *rest = r.stdout.splitlines()
+    assert [s["url"] for s in json.loads(listed.removeprefix(base.SONGS_MARKER))] == ["u1", "u2"]
+    assert r.returncode == code
+    assert [line for line in rest if line.startswith("GOT")] == ([got] if got else [])
 
 
 def test_the_marker_is_the_one_the_app_looks_for():

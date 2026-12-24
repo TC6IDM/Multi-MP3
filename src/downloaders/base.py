@@ -87,7 +87,9 @@ class BaseDownloader(ABC):
         `on_songs` answers spotdl_runner.py's handshake: it receives the song
         list the runner prints and returns the reply (the URLs to skip, and a
         folder when it isn't the playlist's own name), which is written back on
-        the child's stdin.
+        the child's stdin. If it raises, spotdl is told to stop: without a list
+        of songs to skip it would fetch every one again, over the files that
+        are there.
         """
         errors_file = _errors_file or (
             self.errors_dir / f"errors-{name}-{datetime.now().strftime('%Y%m%d%H%M%S%f')}.txt")
@@ -134,15 +136,27 @@ class BaseDownloader(ABC):
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     text=True, encoding="utf-8", errors="replace")
 
+            def _refuse(why: str) -> None:
+                stats["refused"] = True
+                message = f"{why}. Nothing was downloaded"
+                self.logger.error(f"💥 {message}: {link.split('?')[0]}")
+                if cb:
+                    cb("log", {"line": f"❌ {message}"})
+                    cb("error", {"message": message})
+
             def _answer_songs(line: str) -> None:
-                reply: dict[str, Any] = {"skip": []}
                 try:
                     songs = json.loads(line[len(SONGS_MARKER):].strip() or "[]")
-                    if on_songs is not None:
-                        reply = on_songs(songs)
+                except ValueError as e:
+                    _refuse(f"Couldn't read the song list from spotdl ({e})")
+                    self._kill_process_tree(proc)
+                    return
+                try:
+                    reply = on_songs(songs) if on_songs is not None else {"skip": []}
                 except Exception as e:
-                    # Answer anyway: an unanswered runner would wait forever.
-                    self.logger.error(f"💥 Couldn't prepare the track list: {e}")
+                    _refuse(f"Couldn't prepare the track list ({e})")
+                    # Answered all the same: an unanswered runner would wait forever.
+                    reply = {"abort": True}
                 if proc.stdin is not None:
                     try:
                         proc.stdin.write(json.dumps(reply) + "\n")
@@ -249,6 +263,8 @@ class BaseDownloader(ABC):
                     return 1, errors_file
 
             reader.join()
+            if stats.get("refused"):
+                return 1, errors_file
             rc = proc.returncode
             if stats["errors"]:
                 self.logger.warning(f"⚠️ {name}: {stats['errors']} track(s) failed — last: {stats['last_error']}")
