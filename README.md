@@ -214,7 +214,7 @@ Fine-tune the balanced preset (`fast` is derived from it; `careful` ignores thes
 | `SOUNDCLOUD_MAX_ATTEMPTS` / `YOUTUBE_MAX_ATTEMPTS` | 3 | Tries per track before it's recorded as failed |
 | `SPOTIFY_WORKERS` / `SPOTIFY_THREADS` | 2 / 6 | Playlists at once / spotdl `--threads` |
 | `SOUNDCLOUD_AUTH_TOKEN` | — | Optional OAuth token. A signed-in session gets much higher limits |
-| `SOUNDCLOUD_CLIENT_ID` / `SOUNDCLOUD_CLIENT_ID_TIMEOUT` | — / 90 | Skip, or allow more time for, the client-id lookup |
+| `SOUNDCLOUD_CLIENT_ID` / `SOUNDCLOUD_CLIENT_ID_TIMEOUT` | — / 90 | Skip, or allow more time (seconds, in all) for, the client-id lookup |
 
 ### Two playlists with the same name
 
