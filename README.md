@@ -350,6 +350,14 @@ CI runs lint, type checks and tests on Python 3.12 and 3.13, the tests on Window
 
 ---
 
+## Responsible use
+
+Multi-MP3 is for music you are allowed to download: your own, music that is free to share, or where the law where you live allows a private copy. Spotify, YouTube and SoundCloud each have terms that restrict downloading, and following them is up to you. It doesn't decrypt protected songs: what SoundCloud only streams encrypted isn't downloaded from there. If you like an artist, buy their music or see them play.
+
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) has how to report something or send a change, [SECURITY.md](SECURITY.md) where to report a security problem in private.
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Bundled fonts (Bricolage Grotesque, JetBrains Mono) are under the SIL Open Font License; see `static/fonts/`.

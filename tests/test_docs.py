@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-PAGES = [ROOT / "README.md", *(ROOT / "docs" / f"{n}.md" for n in ("getting-started", "troubleshooting", "upgrading"))]
+PAGES = [*(ROOT / f"{n}.md" for n in ("README", "CONTRIBUTING", "SECURITY")),
+         *(ROOT / "docs" / f"{n}.md" for n in ("getting-started", "troubleshooting", "upgrading"))]
 
 
 def _anchors(page: Path) -> set[str]:

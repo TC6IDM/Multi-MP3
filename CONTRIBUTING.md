@@ -1,0 +1,32 @@
+# Contributing
+
+Bug reports, ideas and pull requests are welcome. This is one person's spare-time project, so it can take a while before you hear back, and not everything fits.
+
+**A bug or an idea:** open an issue. For a bug, say what you did and what you expected, and paste the lines around it from **Run log** on the Live tab. Leave out passwords, tokens and links to private playlists. Something that could harm other people's computers: see [SECURITY.md](SECURITY.md).
+
+**A pull request:** for anything bigger than a small fix, open an issue first, so you don't build something that won't be merged. One subject per pull request.
+
+## Set it up
+
+Without Docker, as in [Getting started](docs/getting-started.md#2-start-it), with the tools for developers added:
+
+```bash
+uv sync --extra web --extra dev
+```
+
+## Before you send it
+
+```bash
+uv run ruff check src/ main.py web_app.py tests/
+uv run mypy src/ main.py web_app.py
+uv run pytest -q
+```
+
+CI runs these too, on Linux and Windows, and opens every tab of the page in a real browser.
+
+- A change comes with a test. Tests never go online: the ones here show how to stand in for YouTube, SoundCloud and spotdl.
+- Anything that writes, renames or moves songs must not lose one when it fails halfway. [CLAUDE.md](CLAUDE.md), "Never lose an existing file", has the ways that has gone wrong.
+- `CLAUDE.md` also has how it all fits together, and what each music service does that you wouldn't expect. It is written for Claude Code and just as useful to people.
+- Changed the page? Look at it at phone width too, in dark and light.
+
+What you send is published under the project's [MIT License](LICENSE).
