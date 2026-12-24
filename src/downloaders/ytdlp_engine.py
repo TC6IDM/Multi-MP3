@@ -557,9 +557,8 @@ class YtDlpEngine:
     # ── Resolve + reconcile ──────────────────────────────────────────
 
     def _resolve(self, pl: _Playlist) -> tuple[dict[str, Any], str] | None:
-        attempts = 0
+        attempts = 0        # that went wrong; a rate limit isn't one of them
         while not self._stopping():
-            attempts += 1
             if not self.p.limiter.acquire(self._stop):
                 return None
             issued = self.p.limiter.stamp()
@@ -582,6 +581,7 @@ class YtDlpEngine:
                 if f.kind == "rate_limited":
                     self._rate_limited(pl, f, issued)
                     continue
+                attempts += 1
                 if f.kind == "error" and attempts < self.p.max_attempts:
                     self._log(pl, f"🔁 Couldn't read the playlist ({f.message[:150]}) — retrying")
                     self._stop.wait(5 * attempts)

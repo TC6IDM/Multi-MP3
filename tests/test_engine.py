@@ -144,6 +144,83 @@ def test_a_playlist_that_comes_back_empty_changes_nothing_and_says_so(tmp_path, 
     assert len(list((tmp_path / "Test Set").glob("*.mp3"))) == done
 
 
+# ── Reading a playlist: the real _resolve, on what yt-dlp would answer ──
+
+def real_resolve(monkeypatch, engine, answers):
+    """yt-dlp's own class reads the link, and names the folder; only the network is made up."""
+    del engine._resolve                         # make_engine's stand-in
+    waits, asked = [], []
+
+    def extract(self, link, download=True):
+        asked.append((link, download))
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(ytdlp_engine.yt_dlp.YoutubeDL, "extract_info", extract)
+    real_wait = engine._stop.wait
+    monkeypatch.setattr(engine._stop, "wait",
+                        lambda seconds: waits.append(seconds) if seconds >= 5 else real_wait(seconds), raising=False)
+    return waits, asked
+
+
+@pytest.mark.parametrize("name, folder", [
+    ("Test Set", "Test Set"),
+    ("AC/DC: live?", "AC⧸DC： live？"),             # yt-dlp's own spelling: any other one starts a new folder
+    ("Phonk 🔥", "Phonk 🔥"),
+])
+def test_the_folder_is_the_one_yt_dlp_names(tmp_path, monkeypatch, name, folder):
+    class Ydl(FakeYdl):
+        def process_ie_result(self, entry, download=True, extra_info=None):
+            assert extra_info["playlist"] == name
+            return super().process_ie_result(entry, download, {**extra_info, "playlist": "any"})
+
+    engine, store = make_engine(tmp_path, Ydl(tmp_path, {}), n=0)
+    _, asked = real_resolve(monkeypatch, engine, [{**playlist_info(2), "title": name}])
+    [result] = engine.run([LINK])
+    assert result.code == CODE_OK and asked == [(LINK, False)]
+    assert store.open("soundcloud", LINK).folder == folder
+    assert sorted(p.name for p in (tmp_path / folder).iterdir()) == ["(0001) T1.mp3", "(0002) T2.mp3"]
+
+
+def test_a_link_to_one_song_is_a_playlist_of_one(tmp_path, monkeypatch):
+    fake = FakeYdl(tmp_path, {})
+    engine, store = make_engine(tmp_path, fake, n=0)
+    link = "https://soundcloud.com/someone/one-song"
+    real_resolve(monkeypatch, engine, [{"id": "77", "title": "One Song", "uploader": "someone",
+                                        "webpage_url": link, "extractor": "soundcloud", "extractor_key": "Soundcloud"}])
+    [result] = engine.run([link])
+    assert result.code == CODE_OK and fake.calls == ["77"]
+    assert store.open("soundcloud", link).summary()["total"] == 1
+    assert [p.name for p in tmp_path.rglob("*.mp3")] == ["(0001) One Song.mp3"]
+
+
+def test_a_playlist_is_asked_for_again_after_a_hiccup_or_a_rate_limit(tmp_path, monkeypatch):
+    engine, _ = make_engine(tmp_path, FakeYdl(tmp_path, {}), n=0)
+    waits, asked = real_resolve(monkeypatch, engine, [http_error(429), RuntimeError("cut off"), playlist_info(1)])
+    [result] = engine.run([LINK])
+    assert result.code == CODE_OK and len(asked) == 3
+    assert waits == [5]                         # after the hiccup; the rate limit is the limiter's to wait out
+
+
+@pytest.mark.parametrize("answers, tries", [
+    ([http_error(404)], 1),                     # gone, or private: asking again changes nothing
+    ([RuntimeError("cut off")] * 2, 2),
+    ([None, None], 2),
+])
+def test_a_playlist_that_cant_be_read_fails_and_touches_nothing(tmp_path, monkeypatch, answers, tries):
+    engine, store = make_engine(tmp_path, FakeYdl(tmp_path, {}), n=2)
+    engine.run([LINK])
+    before = store.open("soundcloud", LINK).ordered()
+    engine, store = make_engine(tmp_path, FakeYdl(tmp_path, {}), n=0)
+    _, asked = real_resolve(monkeypatch, engine, list(answers))
+    [result] = engine.run([LINK])
+    assert result.code == CODE_FAILED and len(asked) == tries
+    assert store.open("soundcloud", LINK).ordered() == before
+    assert len(list((tmp_path / "Test Set").glob("*.mp3"))) == 2
+
+
 def test_a_playlist_that_crashes_at_the_end_is_still_reported(tmp_path, monkeypatch):
     engine, _ = make_engine(tmp_path, FakeYdl(tmp_path, {}))
     ended = []
