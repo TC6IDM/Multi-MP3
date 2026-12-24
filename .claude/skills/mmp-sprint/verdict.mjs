@@ -374,6 +374,10 @@ export function decisionsComment(questions, attribution = '', answered = new Set
   return lines.join('\n');
 }
 
+// What the permission hook posts itself, under the owner's own login (claude-workflow#32): the question,
+// and the line that says how it ended.
+const HOOK_POST = /^\s*(?:<!-- sprint-permission\b|(?:⏱ No answer to|✅|⛔) P\d+\b)/u;
+
 /**
  * The comments after the last questions post: [{ author, at, body, url }]. Empty
  * when no post was made, or nobody has answered since. `seen` skips ones shown already.
@@ -385,7 +389,7 @@ export function answersSince(comments, seen = null, answerers = ANSWERERS) {
   let last = -1;
   list.forEach((c, i) => { if (String(c.body || '').includes(DECISIONS_MARK)) last = i; });
   if (last < 0) return [];
-  return list.slice(last + 1).filter(c => !String(c.body || '').includes(DECISIONS_MARK) && (!seen || c.at > seen));
+  return list.slice(last + 1).filter(c => !String(c.body || '').includes(DECISIONS_MARK) && !HOOK_POST.test(c.body || '') && (!seen || c.at > seen));
 }
 
 // ---------- the PR's "Now working on" line (claude-workflow#1) ----------

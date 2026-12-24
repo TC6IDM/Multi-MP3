@@ -310,6 +310,10 @@ test('answers are the comments after the last decisions post, minus the ones see
   assert.deepEqual(answersSince(list).map(c => c.body), ['1 A', '2 keep main']);
   assert.deepEqual(answersSince(list, '2026-11-20T14:00:00Z').map(c => c.body), ['2 keep main']);
   assert.deepEqual(answersSince(list.slice(0, 1)), []);
+  // The permission hook writes under the owner's login; none of it is an answer (claude-workflow#32).
+  const at = '2026-11-20T23:00:00Z', association = 'OWNER';
+  const hook = ['<!-- sprint-permission P2 -->\n🔐 **Permission needed (P2)**: ...', '⏱ No answer to P1 in 15 minutes: the sprint skips it for now.', '✅ P1 allowed by @owner; the sprint carries on.', '⛔ P2 denied by @owner; the sprint skips it.'];
+  assert.deepEqual(answersSince([...list, ...hook.map(body => ({ association, at, body })), { association, at, body: '✅ 3 A, P2 is fine' }]).map(c => c.body), ['1 A', '2 keep main', '✅ 3 A, P2 is fine']);
 });
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -637,6 +641,11 @@ test("only the owner's own issues count in a public repo, until the owner says y
   assert.match(outsideWhy({ author: null, owner: 'owner' }), /deleted account/);
   assert.ok(outsideWhy({ author: 'stranger', owner: 'owner', isPrivate: undefined }), 'unknown counts as public');
   assert.equal(outsideWhy({ author: 'mate', owner: 'owner', isPrivate: true }), null);
+  for (const author of ['dependabot', 'dependabot[bot]', 'app/dependabot']) {
+    assert.match(outsideWhy({ author, owner: 'owner', isPrivate: true }), /not by the owner/, `${author} waits in a private repo too`);
+    assert.equal(outsideWhy({ author, owner: 'owner', isPrivate: true, approved: true }), null);
+  }
+  assert.equal(outsideWhy({ author: 'dependabot-fan', owner: 'owner', isPrivate: true }), null, 'only Dependabot itself');
   assert.equal(outsideWhy({ author: 'stranger', owner: 'owner', approved: true }), null);
   assert.equal(isReady({ labels: ['who:claude'], outside: true }, 'Todo'), false, 'never on Ready');
   assert.equal(columnFor({ labels: [], outside: true, openBlockers: 1, status: 'Ready' }), AWAITING, 'it waits where the owner looks for decisions');

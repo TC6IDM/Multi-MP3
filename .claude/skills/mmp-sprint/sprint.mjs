@@ -526,11 +526,11 @@ function openTree() {
 const approvedByOwner = (s, n) => (s?.outsideOk || []).some(a => a.n === n);
 const heldBack = (n, tree, s) => outsideWhy({ author: tree.get(n)?.author, owner: OWNER, isPrivate: tree.isPrivate, approved: approvedByOwner(s, n) });
 
-// What strangers have open: { list: [{ n, kind, who, approved }], prsRead }. Numbers and logins only: a title is their text.
+// What strangers have open (in a private repo, only Dependabot): { list: [{ n, kind, who, approved }], prsRead }.
+// Numbers and logins only: a title is their text.
 function outsideOpen(s, tree) {
-  if (tree.isPrivate === true) return { list: [], prsRead: true };
   const list = [], add = (kind, n, author) => {
-    if (outsideWhy({ author, owner: OWNER })) list.push({ n, kind, who: author || '(deleted account)', approved: approvedByOwner(s, n) });
+    if (outsideWhy({ author, owner: OWNER, isPrivate: tree.isPrivate })) list.push({ n, kind, who: author || '(deleted account)', approved: approvedByOwner(s, n) });
   };
   for (const n of tree.keys()) add('issue', n, tree.get(n).author);
   try {
