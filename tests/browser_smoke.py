@@ -118,6 +118,8 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     visit(page, f"{base}/#library", TABS["library"], problems)
     page.locator("#btn-report").click()
     page.locator("#failed-report a").first.wait_for()
+    if not page.get_by_role("tab", name=re.compile(r"^Library ?, \d+ failed tracks$")).count():
+        problems.add("the Library tab doesn't say what its number is")
     fits(page, problems)
 
     problems.where = f"{view}, a question"

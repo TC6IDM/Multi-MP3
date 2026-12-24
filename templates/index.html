@@ -18,7 +18,7 @@
     <nav class="tabs" role="tablist" aria-label="Sections">
       <button class="tab" role="tab" id="tab-links" aria-controls="panel-links" aria-selected="true">Links</button>
       <button class="tab" role="tab" id="tab-live" aria-controls="panel-live" aria-selected="false" tabindex="-1">Live</button>
-      <button class="tab" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Library<span id="failed-count" class="count" hidden></span></button>
+      <button class="tab" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Library<span id="failed-count" class="count" hidden><span aria-hidden="true"></span><span class="sr-only"></span></span></button>
       <button class="tab" role="tab" id="tab-history" aria-controls="panel-history" aria-selected="false" tabindex="-1">History</button>
       <button class="tab" role="tab" id="tab-system" aria-controls="panel-system" aria-selected="false" tabindex="-1">System</button>
     </nav>
@@ -1688,8 +1688,9 @@ async function loadReportCount() {
     setText($('btn-report-label'), n ? `Failed tracks (${n})` : 'Failed tracks');
     const badge = $('failed-count');
     badge.hidden = !n;
-    setText(badge, String(n));
-    badge.setAttribute('aria-label', `${n} failed tracks`);
+    // Said in words, or the tab reads "Library 21". A label on a plain span isn't read (#201).
+    setText(badge.firstChild, String(n));
+    setText(badge.lastChild, `, ${plural(n, 'failed track')}`);
     if (reportOpen) renderReport(report);
   } catch (_) { /* non-essential */ }
 }
