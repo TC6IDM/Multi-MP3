@@ -16,6 +16,7 @@ aren't yt-dlp's fault.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import statistics
 import threading
@@ -29,6 +30,7 @@ from src.models import ENGINE_PROVIDERS, PROVIDER_LABELS
 
 HISTORY = 20            # runs kept per provider
 MIN_TRACKS = 5          # fewer attempts than this say nothing either way
+MIN_FIRST = 10          # and with no earlier run to compare with, fewer than this
 ALERT_RATE = 0.2        # a fifth of the tracks failing...
 USUAL_FACTOR = 2.0      # ...and at least twice the usual rate
 
@@ -51,10 +53,22 @@ def _load(output_dir: Path) -> dict[str, list[dict[str, Any]]]:
         data = json.loads(_path(output_dir).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    # Only what this file wrote: one odd value in here ended a run after all its work (#78)
+    return {provider: [r for r in runs if isinstance(r, dict)]
+            for provider, runs in data.items() if isinstance(runs, list)}
 
 
 def record(output_dir: Path, provider: str, downloaded: int, failures: list[str]) -> None:
+    """Remember how a run went. Never fails: the run is over, and its results count for more."""
+    try:
+        _record(output_dir, provider, downloaded, failures)
+    except Exception as e:
+        logging.getLogger("multi_mp3").warning(f"⚠️ Couldn't keep how many songs failed this run: {e}")
+
+
+def _record(output_dir: Path, provider: str, downloaded: int, failures: list[str]) -> None:
     """Add one run's outcome for a provider (no-op when it fetched nothing)."""
     if downloaded + len(failures) == 0:
         return
@@ -74,7 +88,8 @@ def record(output_dir: Path, provider: str, downloaded: int, failures: list[str]
             tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
             tmp.replace(path)
         except OSError:
-            pass
+            path.with_name(path.name + ".tmp").unlink(missing_ok=True)
+            raise
 
 
 def _rate(run: dict[str, Any]) -> float | None:
@@ -114,6 +129,8 @@ def assess(output_dir: Path, ytdlp: str | None = None, spotdl_ytdlp: str | None 
             continue
         earlier = [r for r in (_rate(x) for x in runs[:-1]) if r is not None]
         usual = statistics.median(earlier) if earlier else None
+        if usual is None and int(last.get("failed", 0)) + int(last.get("downloaded", 0)) < MIN_FIRST:
+            continue
         if usual is not None and rate < max(USUAL_FACTOR * usual, usual + 0.1):
             continue
         label = PROVIDER_LABELS.get(provider, provider)
@@ -124,12 +141,15 @@ def assess(output_dir: Path, ytdlp: str | None = None, spotdl_ytdlp: str | None 
         # spotdl downloads through its own copy of yt-dlp.
         version = ytdlp if provider in ENGINE_PROVIDERS else spotdl_ytdlp
         age = version_age_days(version)
-        if int(last.get("breakage", 0)) * 2 >= failed:
+        breakage = int(last.get("breakage", 0)) * 2 >= failed
+        if breakage:
             msg += " The errors look like yt-dlp no longer understanding the site."
         if version and age is not None and age > 14:
             msg += f" yt-dlp {version} is {age} days old — updating it usually fixes this."
-        else:
+        elif breakage:
             msg += " Updating yt-dlp usually fixes this."
+        else:
+            msg += " The errors don't look like yt-dlp's doing, so updating it may not help."
         out.append({"provider": provider, "rate": round(rate, 3),
                     "usual": round(usual, 3) if usual is not None else None,
                     "failed": failed, "total": total, "at": last.get("at"),
