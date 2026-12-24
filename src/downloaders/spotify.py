@@ -25,7 +25,7 @@ SPOTDL_RUNNER = Path(__file__).with_name("spotdl_runner.py")
 # once the record has them (src/tidy.py); spotdl only ever writes new ones.
 # spotdl pads {list-position} to the digits of the playlist's length and
 # {track-number} to two (its utils/formatter.py; checked in 4.6.0): the
-# coordinator's recovery pass writes its own files with the same padding.
+# lane's recovery pass (spotify_lane.py) writes its own files with the same padding.
 OUTPUT_TEMPLATES = {
     "playlist": "{list-name}/{list-position} {title} - {artists}.{output-ext}",
     "album": "{list-name}/{track-number} {title} - {artists}.{output-ext}",

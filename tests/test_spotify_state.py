@@ -10,7 +10,8 @@ from src.coordinator import Coordinator
 from src.downloaders import base
 from src.downloaders.base import BaseDownloader
 from src.downloaders.spotify import SpotifyDownloader, link_kind, spotdl_folder_name
-from src.models import CODE_OK, CODE_PARTIAL
+from src.lanes import ui_tracks
+from src.models import CODE_FAILED, CODE_OK, CODE_PARTIAL
 from src.state import DONE, FAILED, PENDING, StateStore
 from src.tidy import Finisher
 from src.tui import DownloadProgress
@@ -186,10 +187,10 @@ def make_coord(tmp_path):
 
 def run_spotify(tmp_path, fake, link=LINK):
     coord = make_coord(tmp_path)
-    d = coord._get_spotify()
-    d.download = fake            # type: ignore[method-assign]
-    d.search_and_download = lambda **kw: (None, "not in tests")   # type: ignore[method-assign]
-    result = coord._download_spotify_link(link, 1, 1)
+    lane = coord._spotify_lane()
+    lane.downloader.download = fake            # type: ignore[method-assign]
+    lane.downloader.search_and_download = lambda **kw: (None, "not in tests")   # type: ignore[method-assign]
+    result = lane.run_link(link, 1, 1)
     coord.finisher.close()
     return result, coord
 
@@ -203,6 +204,22 @@ def test_spotify_run_records_every_track_through_the_handshake(tmp_path):
     assert (s["done"], s["total"]) == (3, 3)
     names = sorted(p.name for p in (tmp_path / "PL").glob("*.mp3"))
     assert names == ["(0001) Song 1.mp3", "(0002) Song 2.mp3", "(0003) Song 3.mp3"]
+
+
+def test_a_crash_after_spotdl_still_tells_the_page_the_link_ended(tmp_path, monkeypatch):
+    coord = make_coord(tmp_path)
+    lane = coord._spotify_lane()
+    lane.downloader.download = FakeSpotdl(tmp_path / "PL", songs())            # type: ignore[method-assign]
+    ended = []
+    monkeypatch.setattr(coord.progress, "link_complete", lambda *args: ended.append(args))
+
+    def locked(*args, **kwargs):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(lane.downloader, "reconcile", locked)
+    result = lane.run_link(LINK, 1, 1)
+    coord.finisher.close()
+    assert result.code == CODE_FAILED and ended == [("spotify", LINK, "PL", CODE_FAILED)]
 
 
 def test_spotify_files_get_a_sort_title_in_playlist_order(tmp_path):
@@ -277,7 +294,7 @@ def test_song_in_two_playlists_is_downloaded_once(tmp_path):
 def test_the_page_is_told_which_titles_are_made_up(tmp_path):
     st = StateStore(tmp_path).open("spotify", "https://open.spotify.com/playlist/x")
     st.sync_tracks([{"key": "a", "index": 1, "title": "Track 1"}, {"key": "b", "index": 2, "title": ""}])
-    sent = [(t["title"], t["placeholder"]) for t in Coordinator._ui_tracks(st)]
+    sent = [(t["title"], t["placeholder"]) for t in ui_tracks(st)]
     assert sent == [("Track 1", False), ("Track 2", True)]
 
 

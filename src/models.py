@@ -7,7 +7,7 @@ PROVIDERS = tuple(PROVIDER_LABELS)
 # The ones our own yt-dlp engine downloads. Spotify goes through spotdl.
 ENGINE_PROVIDERS = ("youtube", "soundcloud")
 
-# Per-playlist outcome codes, shared by the coordinator, the engine and the UI.
+# Per-playlist outcome codes, shared by the lanes and the UI.
 CODE_OK = 0          # every track done (or unavailable at the source)
 CODE_FAILED = 1      # nothing usable: the playlist couldn't even be resolved
 CODE_PARTIAL = 2     # some tracks failed or are still to do — re-run to continue

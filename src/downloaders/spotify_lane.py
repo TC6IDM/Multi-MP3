@@ -1,0 +1,282 @@
+"""The Spotify lane: every Spotify link of a run, through spotdl.
+
+The counterpart of YtDlpEngine. spotdl does the downloading (SpotifyDownloader
+runs it); this decides what it is asked for and what became of it. One link's
+steps, in the order they have to happen:
+
+  spotdl lists the songs, and waits for our answer (_answer):
+    1. _open_record      the folder, the record and the files brought into line
+    2. _copy_duplicates  songs another playlist already has
+    3. set_aside_stale   old copies of songs being re-downloaded, out of spotdl's way
+    4. the answer        which songs to skip, and the folder if it isn't the usual one
+  spotdl downloads the rest and ends:
+    5. _recover          songs it gave up on, searched for on YouTube
+  then _settle:
+    6. reconcile         the record against what is on disk now
+    7. restore_stale     set-aside copies whose replacement never came
+    8. _tidy             final names
+    9. the done index, the health count, tags and volume, the page
+
+Whatever happens on the way, the page is told how the link ended.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from src import health
+from src.covers import save_cover
+from src.dedupe import DoneIndex, copy_duplicate
+from src.downloaders.spotify import SpotifyDownloader, link_kind
+from src.folders import claim_folder, foreign_files
+from src.lanes import log_end, log_start, ui_tracks
+from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, PROVIDER_LABELS, LinkResult
+from src.settings import Lane
+from src.state import DONE, FAILED, SETTLED, PlaylistState, StateStore
+from src.tidy import Finisher, TidyReport, tidy_playlist
+from src.tui import DownloadProgress
+
+PROVIDER = "spotify"
+LABEL = PROVIDER_LABELS[PROVIDER]
+
+
+@dataclass
+class _Link:
+    """One link's way through the lane, and what each step found out."""
+    url: str
+    kind: str                       # playlist, album, artist or track
+    name: str                       # the link's id until spotdl says what it's called
+    started: float = field(default_factory=time.time)
+    # Set by _answer. No record: spotdl never got as far as listing the songs.
+    st: PlaylistState | None = None
+    folder: str = ""
+    tracks: list[dict[str, Any]] = field(default_factory=list)
+    todo: list[str] = field(default_factory=list)
+    # Set by spotdl
+    exit_code: int = 1
+    errors_file: Path | None = None
+
+
+class SpotifyLane:
+    def __init__(self, downloader: SpotifyDownloader, cfg: Lane, output_dir: Path, logger: logging.Logger,
+                 store: StateStore, progress: DownloadProgress, cancel: threading.Event,
+                 done_index: DoneIndex, finisher: Finisher) -> None:
+        self.downloader = downloader
+        self.cfg = cfg
+        self.output_dir = output_dir
+        self.logger = logger
+        self.store = store
+        self.progress = progress
+        self.cancel = cancel
+        self.done_index = done_index
+        self.finisher = finisher
+        self._lock = threading.Lock()
+        self._downloaded = 0
+        self._failures: list[str] = []
+
+    def run(self, links: list[str]) -> list[LinkResult]:
+        total = len(links)
+        task_name = f"{PROVIDER} ({total} links)"
+        self.progress.add_task(task_name, total=total)
+        self.logger.info(f"🎯 {PROVIDER}: {total} playlist(s) · {self.cfg.workers} at a time · "
+                         f"{self.cfg.threads} spotdl threads")
+        results: list[LinkResult] = []
+        with ThreadPoolExecutor(max_workers=max(1, min(self.cfg.workers, total)),
+                                thread_name_prefix=PROVIDER) as executor:
+            futures = [executor.submit(self.run_link, link, i, total) for i, link in enumerate(links, 1)]
+            for future in as_completed(futures):
+                results.append(future.result())
+                self.progress.advance(task_name)
+        health.record(self.output_dir, PROVIDER, self._downloaded, self._failures)
+        return results
+
+    def run_link(self, url: str, index: int, total: int) -> LinkResult:
+        """One link, start to end. Never raises."""
+        ln = _Link(url, link_kind(url), url.split("?")[0].rstrip("/").split("/")[-1] or url)
+        code = CODE_FAILED
+        try:
+            if self.cancel.is_set():
+                code = CODE_CANCELLED
+            else:
+                self.logger.info(f"\n{'=' * 60}")
+                self.logger.info(f"[SPOTIFY {index}/{total}] {url.split('?')[0]}")
+                self.progress.link_started(PROVIDER, url, ln.name, 0)
+                self._download(ln)
+                code = self._settle(ln)
+        except Exception as e:
+            self.logger.error(f"💥 {PROVIDER} crashed on {url}: {e}")
+        finally:
+            self.progress.link_complete(PROVIDER, url, ln.name, code)
+        return LinkResult(PROVIDER, url, ln.name, code, index, total)
+
+    def _emit(self, ln: _Link) -> Callable[[str, dict[str, Any]], None]:
+        return lambda event, data: self.progress.track_progress(PROVIDER, ln.url, event, data)
+
+    # ── spotdl's run ─────────────────────────────────────────────────
+
+    def _download(self, ln: _Link) -> None:
+        """spotdl, then the songs it gave up on. A crash in here still leaves
+        songs on disk, so it's logged and the link is settled all the same."""
+        try:
+            ln.exit_code, ln.errors_file = self.downloader.download(
+                ln.url, on_progress=self._emit(ln), on_songs=lambda songs: self._answer(ln, songs))
+            if ln.exit_code not in (0, 130):
+                self.logger.warning(f"spotdl exited with code {ln.exit_code}")
+            if ln.st is not None and not self.cancel.is_set():
+                self._recover(ln)
+        except Exception as e:
+            self.logger.error(f"💥 {PROVIDER} error on {ln.url}: {e}")
+            ln.exit_code = 1
+
+    def _answer(self, ln: _Link, songs: list[dict[str, Any]]) -> dict[str, Any]:
+        """spotdl has read the playlist and handed over its songs (see
+        spotdl_runner.py). Get everything ready, and say which it can skip."""
+        own_folder = self.downloader.folder_for(songs, ln.kind)
+        ln.name = self.downloader.list_name(songs, ln.kind, ln.name)
+        ln.tracks = self.downloader.tracks_from_songs(songs, ln.kind)
+        st, tidied = self._open_record(ln, own_folder)
+        copied = self._copy_duplicates(st, ln.folder)
+        moved = self.downloader.set_aside_stale(st, ln.folder, ln.tracks)
+        ln.todo = [t["key"] for t in st.ordered() if t.get("status") not in SETTLED]
+        ln.st = st
+        # The first song's artwork stands for the playlist
+        save_cover(self.output_dir, ln.folder, songs[0].get("cover_url") if songs else None,
+                   self.logger, self.cancel)
+
+        note = f" ({copied} copied from other playlists)" if copied else ""
+        if tidied.note():
+            note += f" ({tidied.note()})"
+        log_start(self.logger, LABEL, ln.name, st, st.summary()["left"], note)
+        if moved:
+            self.logger.info(f"📦 Set aside {moved} old cop{'y' if moved == 1 else 'ies'} "
+                             f"until their re-downloads finish")
+        self.progress.link_started(PROVIDER, ln.url, ln.name, len(ln.tracks))
+        self.progress.link_metadata(PROVIDER, ln.url, ui_tracks(st, failed="failed"))
+        return {"skip": self.downloader.skip_urls(st),
+                **({"folder": ln.folder} if ln.folder != own_folder else {})}
+
+    def _open_record(self, ln: _Link, own_folder: str) -> tuple[PlaylistState, TidyReport]:
+        with self.store.folder_lock:
+            claim = claim_folder(self.store, self.store.open(PROVIDER, ln.url), own_folder,
+                                 [t["key"] for t in ln.tracks],
+                                 lambda f: len(self.downloader.match_files(f, ln.tracks)))
+            ln.folder = claim.folder
+            if ln.folder != own_folder:
+                self.logger.info(f"📁 Another playlist is already called {own_folder}: "
+                                 f"this one's folder is {ln.folder}")
+            st = self.downloader.prepare_state(self.store, ln.url, ln.name, ln.folder, ln.tracks)
+            tidied = self._tidy(ln, st, claim.foreign, claim.came_from)
+            st.save()
+        return st, tidied
+
+    def _tidy(self, ln: _Link, st: PlaylistState, foreign: set[Path], came_from: str = "") -> TidyReport:
+        return tidy_playlist(st, since=ln.started, shared_folder=self.store.shares_folder(st),
+                             on_move=self.done_index.moved, logger=self.logger,
+                             foreign=foreign, came_from=came_from)
+
+    def _copy_duplicates(self, st: PlaylistState, folder: str) -> int:
+        copied = 0
+        for t in st.ordered():
+            if t.get("status") not in SETTLED and copy_duplicate(
+                    self.done_index, st, t, folder, self.logger, save=False):
+                copied += 1
+        if copied:
+            st.save()
+        return copied
+
+    def _recover(self, ln: _Link) -> None:
+        """Re-attempt tracks spotdl couldn't fetch, via a direct YouTube search.
+
+        spotdl resolves each track to a single YouTube URL and reports failure
+        if that one is unavailable (age-gated, region-locked, taken down). A
+        plain search usually turns up a working upload of the same song.
+        """
+        if ln.errors_file is None:
+            return
+        by_id = {t["id"]: t for t in ln.tracks if t.get("id")}
+        targets = [(tid, by_id[tid]) for tid in self.downloader.failed_ids(ln.errors_file) if tid in by_id]
+        if not targets:
+            return
+        # Same numbering as spotdl's {list-position} / {track-number}.
+        padding = len(str(max((t["index"] for t in ln.tracks), default=0))) if ln.kind == "playlist" else 2
+        emit = self._emit(ln)
+
+        # Into the owning playlist's log pane rather than the global one,
+        # matching how subprocess output is handled.
+        def say(msg: str) -> None:
+            emit("log", {"line": msg})
+
+        say(f"🔁 {len(targets)} track(s) failed — retrying via YouTube search...")
+        recovered = 0
+        for tid, t in targets:
+            if self.cancel.is_set():
+                break
+            title = t.get("title") or ""
+            if not title:
+                continue
+            emit("track_retry", {"track_id": tid, "title": title})
+            ms = t.get("duration_ms")
+            try:
+                found, why = self.downloader.search_and_download(
+                    title=title, artists=t.get("artists") or [], playlist_dir=ln.folder,
+                    position=t.get("file_index"), padding=padding,
+                    duration=ms / 1000 if ms else None, on_log=say,
+                )
+            except Exception as e:
+                say(f"Retry crashed for {title}: {e}")
+                found, why = None, f"the retry crashed ({e})"
+            if found is not None:
+                recovered += 1
+                emit("track_complete", {"title": title, "recovered": True, "match": found.record()})
+            else:
+                emit("track_failed", {
+                    "track_id": tid, "title": title,
+                    "error": f"spotdl's YouTube video wouldn't download, and {why}",
+                })
+        say(f"🔁 Recovered {recovered}/{len(targets)} previously failed track(s)")
+        # One line in the global log so the run summary still reflects it
+        self.logger.info(f"🔁 recovered {recovered}/{len(targets)} failed track(s)")
+
+    # ── Afterwards ───────────────────────────────────────────────────
+
+    def _settle(self, ln: _Link) -> int:
+        """Make the record say what is really on disk. Returns the link's code."""
+        stopped = self.cancel.is_set()
+        st = ln.st
+        if st is None:
+            # No songs were listed (or spotdl ran without the handshake): no
+            # record to settle, only its exit code to go on.
+            return CODE_CANCELLED if stopped else (CODE_OK if ln.exit_code == 0 else CODE_FAILED)
+
+        self.downloader.reconcile(st, ln.folder, ln.tracks, ln.started, ln.errors_file,
+                                  completed=not stopped and ln.exit_code != 130,
+                                  check_truncation=stopped or ln.exit_code != 0)
+        restored = self.downloader.restore_stale(st, ln.folder, ln.tracks)
+        if restored:
+            self.logger.info(f"📦 Put back {restored} old cop{'y' if restored == 1 else 'ies'} "
+                             f"whose re-download didn't finish")
+        # spotdl's fresh "005 Title - Artist.mp3" files get their final names.
+        with self.store.folder_lock:
+            self._tidy(ln, st, foreign_files(self.store, st))
+        self.done_index.add_all(st)
+        self._count_health(st, ln.todo)
+        self.finisher.submit_playlist(st)
+        code = log_end(self.logger, LABEL, ln.name, st, self.cancel.is_set())
+        # The record is exact now; let the track list show exactly that.
+        self.progress.link_metadata(PROVIDER, ln.url, ui_tracks(st, failed="failed"))
+        return code
+
+    def _count_health(self, st: PlaylistState, todo: list[str]) -> None:
+        """This link's tracks that spotdl was asked for: fetched, or failed."""
+        asked = [t for t in map(st.track, todo) if t is not None]
+        with self._lock:
+            self._downloaded += sum(t.get("status") == DONE for t in asked)
+            self._failures += [str(t.get("error") or "Download failed")
+                               for t in asked if t.get("status") == FAILED]

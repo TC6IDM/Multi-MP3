@@ -260,7 +260,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 ├── pyproject.toml / uv.lock      # app dependencies, pinned
 ├── requirements-spotdl.txt       # spotdl's environment, pinned
 ├── src/
-│   ├── coordinator.py            # one lane per provider, all at once; Spotify flow
+│   ├── coordinator.py            # one lane per provider, all at once
 │   ├── state.py                  # per-playlist progress records
 │   ├── ratelimit.py              # shared adaptive rate limiter
 │   ├── dedupe.py                 # download each track once, copy into other playlists
@@ -280,6 +280,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │       ├── ytdlp_engine.py       # in-app yt-dlp worker pool (SoundCloud + YouTube)
 │       ├── soundcloud.py         # client id, title + length backfill
 │       ├── youtube.py            # YouTube profile + search-and-match fallback
+│       ├── spotify_lane.py       # the Spotify flow, step by step
 │       ├── spotify.py            # spotdl + records against disk
 │       ├── spotdl_runner.py      # spotdl with the track-list handshake
 │       └── base.py               # subprocess runner, YouTube-search recovery

@@ -135,7 +135,7 @@ def test_spotdl_copies_the_aac_whatever_the_quality():
 
 def test_the_coordinator_hands_its_quality_to_spotify(tmp_path):
     coord = Coordinator(tmp_path, LOG, quality="best", progress=DownloadProgress(enabled=False))
-    assert coord._get_spotify().audio == Audio("best")
+    assert coord._spotify_lane().downloader.audio == Audio("best")
 
 
 def test_the_cli_flag(monkeypatch):

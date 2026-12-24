@@ -76,7 +76,7 @@ small download) are manual, never in the test suite.
 ```
 main.py / web_app.py
   └─ Coordinator (src/coordinator.py)       one lane per provider, all concurrent
-       ├─ Spotify    → SpotifyDownloader → spotdl_runner.py (spotdl's venv)
+       ├─ Spotify    → SpotifyLane → SpotifyDownloader → spotdl_runner.py (spotdl's venv)
        │                 handshake: spotdl prints the song list, we answer with
        │                 URLs to skip, it downloads only the rest
        ├─ YouTube    ─┐
@@ -99,7 +99,8 @@ main.py / web_app.py
 
 | File | Role |
 |---|---|
-| `src/coordinator.py` | Lanes, Spotify flow (handshake → record → tidy → copy duplicates → set aside → spotdl → recovery → reconcile → restore → tidy → finish), cancel, the Finisher, health advice. |
+| `src/coordinator.py` | Starts one lane per provider, cancel, the Finisher, totals, health advice. |
+| `src/lanes.py` | What both kinds of lane do the same way: the page's track list, a playlist's first and last log line. |
 | `src/state.py` | Per-playlist records — the source of truth for "done / still to do". Reset lives here. |
 | `src/ratelimit.py` | Adaptive token bucket shared by all workers of a provider; AIMD + global cooldown. |
 | `src/dedupe.py` | Done-track index across all records; copy + retag into another playlist. |
@@ -119,6 +120,7 @@ main.py / web_app.py
 | `src/maintenance.py` | Versions, one-click yt-dlp update (pip, or uv in uv-built envs), cleanup. |
 | `src/downloaders/ytdlp_engine.py` | yt-dlp as a library: resolve → reconcile → queue → workers → staging → promote. |
 | `src/downloaders/spotify.py` | spotdl command, track list from songs, file matching, set-aside/restore, reconcile. |
+| `src/downloaders/spotify_lane.py` | The Spotify flow: handshake → record → tidy → copy duplicates → set aside → spotdl → recovery → reconcile → restore → tidy → finish. |
 | `src/downloaders/spotdl_runner.py` | Runs inside spotdl's venv; must not import `src`. |
 | `src/downloaders/soundcloud.py` | client_id resolution/cache, title + length backfill, engine profile. |
 | `src/downloaders/youtube.py` | YouTube engine profile (`youtube_args`), and `YouTubeMatcher`: search → score → download, for the fallback and Spotify recovery. |

@@ -12,14 +12,17 @@ Music.
 
 from __future__ import annotations
 
+import logging
 import shutil
 import threading
 from pathlib import Path
+from typing import Any
 
 from mutagen import MutagenError
 
 from src.songfile import COPYING, is_song, replace_file, temp_path, write_tags
-from src.state import DONE, StateStore
+from src.state import DONE, PlaylistState, StateStore
+from src.tidy import plan_for, replace_superseded
 
 
 class DoneIndex:
@@ -29,12 +32,14 @@ class DoneIndex:
         self._lock = threading.Lock()
         self._files: dict[tuple[str, str], Path] = {}
         for st in store.all():
-            for t in st.ordered():
-                if t.get("status") != DONE or not t.get("id"):
-                    continue
-                path = st.file_path(t)
-                if path is not None and path.is_file():
-                    self._files.setdefault((st.provider, str(t["id"])), path)
+            self.add_all(st)
+
+    def add_all(self, st: PlaylistState) -> None:
+        """Every song this playlist has."""
+        for t in st.ordered():
+            path = st.file_path(t) if t.get("status") == DONE else None
+            if path is not None and path.is_file():
+                self.add(st.provider, t.get("id"), path)
 
     def find(self, provider: str, track_id: str | None, not_in: Path | None = None) -> Path | None:
         """A copy of this track that isn't already in `not_in` (the target folder)."""
@@ -62,6 +67,33 @@ class DoneIndex:
 
     def __len__(self) -> int:
         return len(self._files)
+
+
+def copy_duplicate(index: DoneIndex, st: PlaylistState, t: dict[str, Any], folder: str,
+                   logger: logging.Logger, save: bool = True) -> tuple[Path, Path] | None:
+    """Copy a track in from another playlist that already has it, and record it
+    done. No request, so no rate-limit budget spent. Returns (the file it was
+    copied from, the copy), or None when it has to be downloaded.
+
+    How much of the tags changes is plan_for's to say: spotdl tags songs with
+    their real album, so there only the name and the sort title are this
+    playlist's own.
+    """
+    if not folder or t.get("refresh"):
+        return None                       # refresh: reset, so download it, don't copy the old one in
+    target_dir = st.root / folder
+    src = index.find(st.provider, t.get("id"), not_in=target_dir)
+    if src is None:
+        return None
+    plan = plan_for(st, t, suffix=src.suffix)      # copied in the format it has
+    try:
+        dst = copy_track(src, target_dir / (plan.name or src.name), plan.tags)
+    except OSError as e:
+        logger.debug(f"Couldn't copy {src.name}: {e}")
+        return None
+    replace_superseded(st, t["key"], dst)
+    st.mark(t["key"], DONE, file=dst, save=save, tagged=plan.sig)
+    return src, dst
 
 
 def copy_track(src: Path, dst: Path, tags: dict[str, str] | None = None) -> Path:

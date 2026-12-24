@@ -382,7 +382,7 @@ class BaseDownloader(ABC):
             pass
 
     @staticmethod
-    def _parse_spotdl_errors(errors_file: Path) -> list[str]:
+    def failed_ids(errors_file: Path) -> list[str]:
         """Extract failed Spotify track ids from spotdl's --save-errors file.
 
         The file holds a timestamp line followed by one entry per failure:

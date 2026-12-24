@@ -40,8 +40,9 @@ from yt_dlp.utils import DownloadCancelled
 
 from src import health
 from src.covers import save_cover
-from src.dedupe import DoneIndex, copy_track
+from src.dedupe import DoneIndex, copy_duplicate
 from src.folders import claim_folder
+from src.lanes import log_end, log_start, ui_tracks
 from src.layout import metadata_for, staging, ytdlp_cache
 from src.match import Want
 from src.models import (
@@ -591,16 +592,14 @@ class YtDlpEngine:
             pl.folder = st.folder
             self._log(pl, f"⚠️ {pl.error}")
             self.progress.link_started(self.provider, pl.link, pl.name, st.summary()["total"], queued=True)
-            self.progress.link_metadata(self.provider, pl.link, self._ui_tracks(st))
+            self.progress.link_metadata(self.provider, pl.link, ui_tracks(st))
             return []
         note = self._open_record(pl, st, tracks, folder)
         items = self._work_items(pl, st, {t["key"]: t["entry"] for t in tracks})
 
-        s = st.summary()
-        self.logger.info(f"📋 {self.p.label}: {pl.name} — {s['total']} tracks, {s['done']} done, "
-                         f"{len(items)} to fetch{note}")
+        log_start(self.logger, self.p.label, pl.name, st, len(items), note)
         self.progress.link_started(self.provider, pl.link, pl.name, pl.total, queued=True)
-        self.progress.link_metadata(self.provider, pl.link, self._ui_tracks(st))
+        self.progress.link_metadata(self.provider, pl.link, ui_tracks(st))
         return items
 
     @staticmethod
@@ -677,22 +676,6 @@ class YtDlpEngine:
         """The tracks to download, in playlist order."""
         return [_Track(pl=pl, key=t["key"], index=int(t.get("index") or 0), entry=entries[t["key"]])
                 for t in st.ordered() if t.get("status", PENDING) in (PENDING, FAILED)]
-
-    @staticmethod
-    def _ui_tracks(st: PlaylistState) -> list[dict[str, Any]]:
-        """The track list the page shows, with what earlier runs already have."""
-        rows = []
-        for t in st.ordered():
-            status = t.get("status", PENDING)
-            rows.append({
-                "num": t.get("index"), "title": t.get("title") or f"Track {t.get('index')}",
-                "placeholder": not t.get("title"),  # the page replaces the made-up title when it learns the real one
-                "artists": t.get("artists") or [], "id": t["key"],
-                "status": {DONE: "downloaded", UNAVAILABLE: "unavailable"}.get(status, "pending"),
-                "error": t.get("error") or "", "archived": status == DONE,
-                **({"recovered": True, "match": t["match"]} if status == DONE and t.get("match") else {}),
-            })
-        return rows
 
     def _seed(self, st: PlaylistState, tracks: list[dict[str, Any]], folder: str,
               foreign: set[Path] | None = None) -> int:
@@ -837,27 +820,16 @@ class YtDlpEngine:
         return meta
 
     def _copy_duplicate(self, item: _Track) -> bool:
-        """Copy the track from another playlist that already has it. No request,
-        so no rate-limit budget spent. True if the track is now done."""
+        """True if another playlist already has the track, which is now copied in."""
         pl = item.pl
-        if self.done_index is None or pl.state is None or not pl.folder:
+        if self.done_index is None or pl.state is None:
             return False
-        known = pl.state.track(item.key) or {}
-        if known.get("refresh"):
-            return False                  # reset: download it, don't copy the old one in
-        target_dir = self.output_dir / pl.folder
-        src = self.done_index.find(self.provider, item.entry.get("id"), not_in=target_dir)
-        if src is None:
+        t = pl.state.track(item.key)
+        copied = copy_duplicate(self.done_index, pl.state, t, pl.folder, self.logger) if t else None
+        if copied is None:
             return False
-        plan = plan_for(pl.state, known, suffix=src.suffix)      # copied in the format it has
-        try:
-            path = copy_track(src, target_dir / (plan.name or src.name), plan.tags)
-        except OSError as e:
-            self.logger.debug(f"Couldn't copy {src.name}: {e}")
-            return False
+        src, path = copied
         self._start_playlist(pl)
-        replace_superseded(pl.state, item.key, path)
-        pl.state.mark(item.key, DONE, file=path, tagged=plan.sig)
         self._log(pl, f"📎 #{item.index} already downloaded in {src.parent.name} — copied")
         self._emit(pl, "track_complete", {"index": item.index, "title": path.stem, "copied": True})
         self._track_finished(pl)
@@ -1061,25 +1033,13 @@ class YtDlpEngine:
             pl.name = pl.name or pl.link.split("?")[0].rstrip("/").split("/")[-1]
         else:
             pl.state.save()
-            s = pl.state.summary()
-            extra = f" · {s['unavailable']} unavailable" if s["unavailable"] else ""
             if pl.error and not self.cancel.is_set():
                 # Not "done", even with every known track here: nobody could
                 # check the playlist this time.
                 pl.code = CODE_FAILED
                 self.logger.warning(f"⚠️ {label}: {pl.name} — {pl.error}")
-            elif s["left"] == 0:
-                pl.code = CODE_OK
-                self.logger.info(f"✅ {label}: {pl.name} — all {s['done']} tracks downloaded{extra}")
-            elif self.cancel.is_set():
-                pl.code = CODE_CANCELLED
-                self.logger.info(f"⏹️ {label}: {pl.name} — stopped at {s['done']}/{s['total']}, "
-                                 f"{s['left']} still to do")
             else:
-                pl.code = CODE_PARTIAL
-                self.logger.warning(
-                    f"⚠️ {label}: {pl.name} — {s['done']}/{s['total']} done · {s['failed']} failed · "
-                    f"{s['pending']} still to do{extra}. Re-run to continue from here.")
+                pl.code = log_end(self.logger, label, pl.name, pl.state, self.cancel.is_set())
             self._write_metadata(pl)
             if self.finisher is not None:
                 self.finisher.submit_playlist(pl.state)
