@@ -1,0 +1,33 @@
+"""Small pure functions from the page's own script, run in Node — offline.
+
+The page has no build step, so its functions are cut out of the template as
+they are. Skipped where Node isn't installed.
+"""
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+PAGE = Path(__file__).parent.parent / "templates" / "index.html"
+NODE = shutil.which("node")
+
+pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node")
+
+
+def js(name: str, *calls: list) -> list:
+    """What the page's top-level `function name(…)` returns for each argument list."""
+    found = re.search(rf"^function {name}\(.*?^\}}", PAGE.read_text(encoding="utf-8"), re.S | re.M)
+    assert found, f"{name} isn't in {PAGE.name}"
+    script = f"{found.group(0)}\nconsole.log(JSON.stringify({json.dumps(calls)}.map(a => {name}(...a))));"
+    out = subprocess.run([str(NODE), "-e", script], capture_output=True, encoding="utf-8", timeout=30, check=True)
+    return json.loads(out.stdout)
+
+
+def test_a_duration_never_shows_sixty_seconds():
+    # 119.6 s used to print "1m 60s": the seconds were rounded after the split.
+    assert js("fmtDuration", [59.4], [59.6], [119.6], [3599.6], [3600], [0], [None], [5400]) == [
+        "59s", "1m 00s", "2m 00s", "1h 0m", "1h 0m", "0s", "—", "1h 30m"]
