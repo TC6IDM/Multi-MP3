@@ -9,11 +9,11 @@ from src.coordinator import ENGINE_DOWNLOADERS, Coordinator
 from src.downloaders.soundcloud import SoundCloudDownloader
 from src.downloaders.spotify import SpotifyDownloader
 from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher
+from src.links import read_links
 from src.models import ENGINE_PROVIDERS, PROVIDER_LABELS, PROVIDERS
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import QUALITIES, Audio, audio, lane
 from src.tui import DownloadProgress
-from src.utils import read_links
 
 LOG = logging.getLogger("test")
 

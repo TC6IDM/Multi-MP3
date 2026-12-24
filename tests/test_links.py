@@ -1,4 +1,11 @@
+import logging
+
+import pytest
+
+import web_app
 from src import links
+
+LOG = logging.getLogger("test-links")
 
 TEXT = """#https://open.spotify.com/playlist/AAA?si=1 metal?
 
@@ -44,3 +51,28 @@ def test_toggle_relabel_remove_and_add_keep_comments_in_place():
 def test_invalid_urls_are_ignored():
     out = links.apply_edits("", [{"url": "https://example.com/nope", "label": "x"}])
     assert out == ""
+
+
+OFF = ["  #https://soundcloud.com/a/sets/b", "\ufeff#https://soundcloud.com/a/sets/b",
+       "\t## https://soundcloud.com/a/sets/b x", "\ufeff  # [b](https://www.youtube.com/playlist?list=PL2)"]
+
+
+@pytest.mark.parametrize("line", OFF)
+def test_a_link_shown_as_off_is_never_downloaded(tmp_path, line):
+    on = "https://open.spotify.com/playlist/AAA"
+    text = f"{line}\n{on}\n"
+    assert [e.enabled for e in links.entries(text)] == [False, True]
+    assert web_app.parse_link_text(text) == [on]
+    path = tmp_path / "some.txt"
+    path.write_text(text, encoding="utf-8")
+    assert links.read_links(path, LOG) == {"spotify": [on], "youtube": [], "soundcloud": []}
+
+
+def test_a_first_line_behind_a_byte_order_mark_is_still_a_link():
+    [e] = links.entries("\ufeffhttps://soundcloud.com/a/sets/b mine")
+    assert (e.enabled, e.url, e.label) == (True, "https://soundcloud.com/a/sets/b", "mine")
+
+
+def test_a_links_file_that_isnt_there_is_no_links(tmp_path, caplog):
+    assert not any(links.read_links(tmp_path / "none.txt", LOG).values())
+    assert "Failed to read links" in caplog.text

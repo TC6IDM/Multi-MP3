@@ -4,17 +4,26 @@ The file stays plain text you can still edit by hand: one link per line, an
 optional label after it (or a Markdown `[label](url)`), and a leading `#` to
 switch a link off. Comments and blank lines are kept exactly where they were,
 so the grouping you've given the file survives the Dashboard editing it.
+
+Everything that reads links.txt goes through parse(): the Links tab, a run from
+the page and one from the command line. Each used to have its own reader, and a
+playlist the tab showed as switched off was downloaded all the same (#115).
 """
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
+from src.models import PROVIDER_LABELS, PROVIDERS
 from src.state import playlist_key
 from src.utils import clean_url, provider_for
 
 _MD_LINK = re.compile(r"^\[(?P<label>[^\]]*)\]\((?P<url>[^)\s]+)\)\s*(?P<rest>.*)$")
+
+_ICONS = {"spotify": "📀", "youtube": "📺", "soundcloud": "🔊"}
 
 
 @dataclass
@@ -35,7 +44,7 @@ def parse(text: str) -> list[LinkEntry | str]:
     """Each line → a LinkEntry, or the raw line itself (comments, blanks)."""
     out: list[LinkEntry | str] = []
     for i, raw in enumerate(text.splitlines()):
-        stripped = raw.strip()
+        stripped = raw.strip().lstrip("\ufeff").strip()     # the mark an older Notepad starts a file with
         enabled = not stripped.startswith("#")
         body = stripped.lstrip("#").strip()
         url = clean_url(body) if body else ""
@@ -56,6 +65,30 @@ def parse(text: str) -> list[LinkEntry | str]:
 
 def entries(text: str) -> list[LinkEntry]:
     return [e for e in parse(text) if isinstance(e, LinkEntry)]
+
+
+def enabled(text: str) -> list[LinkEntry]:
+    """The links a run downloads."""
+    return [e for e in entries(text) if e.enabled]
+
+
+def read_links(path: Path, logger: logging.Logger) -> dict[str, list[str]]:
+    """The links of a file that are switched on, by provider."""
+    links: dict[str, list[str]] = {p: [] for p in PROVIDERS}
+    try:
+        found = enabled(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        logger.error(f"❌ Failed to read links: {e}")
+        return links
+    for entry in found:
+        links[entry.provider].append(entry.url)
+    logger.info(f"✅ Parsed {len(found)} total links:")
+    for provider, urls in links.items():
+        logger.info(f"   {_ICONS[provider]} {PROVIDER_LABELS[provider]}: {len(urls)}")
+    everything = [(p, url) for p, urls in links.items() for url in urls]
+    for i, (provider, url) in enumerate(everything, 1):
+        logger.info(f"   {i}. {_ICONS[provider]} {PROVIDER_LABELS[provider]} {url.split('?')[0]}")
+    return links
 
 
 def render_entry(e: LinkEntry) -> str:

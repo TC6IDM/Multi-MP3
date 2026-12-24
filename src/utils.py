@@ -107,10 +107,10 @@ def setup_logging(output_dir: Path) -> logging.Logger:
 
 def clean_url(line: str) -> str:
     """Extract a Spotify, SoundCloud, or YouTube URL from a plain or markdown line."""
-    if line.startswith("#"):
-        return ""
-    line = line.strip()
-    if not line:
+    # Stripped first: an indented "#", or one behind the mark an older Notepad puts
+    # at the start of a file, still switches a link off (#115).
+    line = line.strip().lstrip("\ufeff").strip()
+    if not line or line.startswith("#"):
         return ""
 
     # YouTube markdown [text](youtube_url)
@@ -154,52 +154,6 @@ def provider_for(url: str) -> str | None:
     if "youtube.com" in url or "youtu.be" in url:
         return "youtube"
     return None
-
-
-def read_links(input_path: Path, logger: logging.Logger) -> dict[str, list[str]]:
-    """Read and categorize all links from the input file by provider."""
-    spotify_links: list[str] = []
-    soundcloud_links: list[str] = []
-    youtube_links: list[str] = []
-    buckets = {
-        "spotify": spotify_links,
-        "soundcloud": soundcloud_links,
-        "youtube": youtube_links,
-    }
-
-    try:
-        with input_path.open("r", encoding="utf-8") as f:
-            for raw in f:
-                url = clean_url(raw)
-                if url:
-                    bucket = buckets.get(provider_for(url) or "")
-                    if bucket is not None:
-                        bucket.append(url)
-
-        total = len(spotify_links) + len(soundcloud_links) + len(youtube_links)
-        logger.info(f"✅ Parsed {total} total links:")
-        logger.info(f"   📀 Spotify: {len(spotify_links)}")
-        logger.info(f"   🔊 SoundCloud: {len(soundcloud_links)}")
-        logger.info(f"   📺 YouTube: {len(youtube_links)}")
-
-        all_links = spotify_links + soundcloud_links + youtube_links
-        for i, link in enumerate(all_links, 1):
-            if "spotify.com" in link:
-                kind = "📀 Spotify"
-            elif "soundcloud.com" in link:
-                kind = "🔊 SoundCloud"
-            else:
-                kind = "📺 YouTube"
-            logger.info(f"   {i}. {kind} {link.split('?')[0]}")
-
-        return {
-            "spotify": spotify_links,
-            "soundcloud": soundcloud_links,
-            "youtube": youtube_links,
-        }
-    except Exception as e:
-        logger.error(f"❌ Failed to read links: {e}")
-        return {"spotify": [], "soundcloud": [], "youtube": []}
 
 
 def get_spotify_creds(logger: logging.Logger) -> tuple[str, str]:

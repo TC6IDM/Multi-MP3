@@ -12,13 +12,13 @@ from src.downloaders.spotify_lane import SpotifyLane
 from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher
 from src.downloaders.ytdlp_engine import YtDlpEngine
 from src.layout import cache_file
+from src.links import read_links
 from src.models import CODE_FAILED, ENGINE_PROVIDERS, PROVIDER_LABELS, PROVIDERS, LinkResult
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import DEFAULT_SPEED, Lane, audio, env_rate_override, lane
 from src.state import StateStore
 from src.tidy import Finisher
 from src.tui import DownloadProgress
-from src.utils import read_links
 
 ENGINE_DOWNLOADERS: dict[str, type[SoundCloudDownloader] | type[YouTubeDownloader]] = {
     "youtube": YouTubeDownloader, "soundcloud": SoundCloudDownloader,

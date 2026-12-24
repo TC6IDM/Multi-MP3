@@ -34,7 +34,7 @@ from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio
 from src.site_guard import SiteGuard
 from src.songfile import MEDIA_TYPES, is_song
 from src.state import FAILED, PENDING, UNAVAILABLE, StateStore
-from src.utils import clean_url, deno_path, get_spotify_creds, provider_for, spotdl_command
+from src.utils import deno_path, get_spotify_creds, provider_for, spotdl_command
 from src.web_handler import SSELogHandler
 from src.web_progress import WebProgress
 
@@ -143,13 +143,8 @@ def _safe_path(rel: str, root: Path | None = None) -> Path:
 
 
 def parse_link_text(text: str) -> list[str]:
-    """Parse links from plain text input."""
-    links: list[str] = []
-    for line in text.splitlines():
-        url = clean_url(line)
-        if url:
-            links.append(url)
-    return links
+    """The links a run of this text downloads."""
+    return [e.url for e in links_file.enabled(text)]
 
 
 def parse_link_counts(text: str) -> dict[str, int]:
