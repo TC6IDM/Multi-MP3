@@ -2,6 +2,8 @@ downloads/
 # Everyone's own playlists; the app makes one from links.example.txt (#165)
 /links.txt
 .env
+# spotdl's own settings, with room for a Spotify secret. An early commit had this file, with
+# nothing of ours in it: its genius_token is the one spotdl gives everybody (#188)
 /.spotdl/*
 examplecmd.py
 .venv
