@@ -88,6 +88,12 @@ jobs:
           sh .claude/skills/impeccable/scripts/impeccable detect --json \
             templates/index.html templates/playlist.html static/style.css | tee findings.json
           python3 -c "import json; assert json.load(open('findings.json')) == []"
+      # They come from claude-workflow and are tested there: this notices one changed here (#176)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: The Claude hooks and issue scripts still do what they should
+        run: node --test .claude/tests/*.test.mjs
 
   docker-build:
     runs-on: ubuntu-latest
