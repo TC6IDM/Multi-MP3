@@ -29,6 +29,7 @@ import shutil
 import threading
 import time
 import unicodedata
+from collections import Counter
 from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
@@ -257,11 +258,18 @@ def song_for(provider: str, t: dict[str, Any]) -> tuple[str, str | None]:
     return title, artist
 
 
+def title_counts(st: PlaylistState) -> Counter[str]:
+    """How many of a record's songs have each title. Only Spotify's names need it."""
+    return Counter(_norm(str(t.get("title") or "")) for t in st.ordered()) if st.provider == "spotify" else Counter()
+
+
 def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
-             suffix: str | None = None) -> Plan:
+             suffix: str | None = None, titles: Counter[str] | None = None) -> Plan:
     """The name and tags for a track. The name keeps the format of the file the
     record has; `suffix` says it for a file that isn't on record yet, which
-    after a reset can differ from the old copy the record still points at."""
+    after a reset can differ from the old copy the record still points at.
+    `titles` is title_counts(st), for a caller with many tracks: counting again
+    for each took 8 seconds for an artist page of 1,000 songs (#135)."""
     provider = st.provider
     suffix = song_suffix(f"x{suffix}" if suffix else t.get("file"))
     # Spotify albums are numbered by track number; artist pages and single
@@ -295,14 +303,14 @@ def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
         # every other file, unless another song in the record has the same
         # title (an artist page's two "Intro"s): those keep the artist, or
         # tidying would rename them over each other on every run.
-        same = sum(1 for o in st.ordered() if _norm(str(o.get("title") or "")) == _norm(title))
+        same = (title_counts(st) if titles is None else titles)[_norm(title)]
         artists = ", ".join(a for a in (t.get("artists") or []) if a)
         label = f"{title} - {artists}" if same > 1 and artists else title
         name = _not_a_device(safe_filename(label)) or "Track"
     return Plan(f"{fit_name(name, st.root / st.folder)}{suffix}" if name else None, tags)
 
 
-def plan_for_file(st: PlaylistState, t: dict[str, Any]) -> Plan:
+def plan_for_file(st: PlaylistState, t: dict[str, Any], titles: Counter[str] | None = None) -> Plan:
     """The plan for a track whose file is already there: a title the record got
     mangled is read back from the file itself.
 
@@ -313,10 +321,10 @@ def plan_for_file(st: PlaylistState, t: dict[str, Any]) -> Plan:
     """
     title = song_for(st.provider, t)[0]
     if known(title):
-        return plan_for(st, t)           # nearly every track: no file read
+        return plan_for(st, t, titles=titles)       # nearly every track: no file read
     path = st.file_path(t)
     own = read_tag(path, "TIT2") if path is not None else ""
-    return plan_for(st, t, fallback_title=own if _could_be(title, own) else "")
+    return plan_for(st, t, fallback_title=own if _could_be(title, own) else "", titles=titles)
 
 
 def _could_be(mangled: str, title: str) -> bool:
@@ -741,13 +749,14 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
 
     # Done tracks: the right name, in the right folder.
     moves: list[tuple[str, Path, Path]] = []
+    titles = title_counts(st)
     for t in tracks:
         if t.get("status") != DONE:
             continue
         path = st.file_path(t)
         if path is None or not path.is_file():
             continue
-        plan = plan_for_file(st, t)
+        plan = plan_for_file(st, t, titles)
         returning = _in_removed(path, root)
         if plan.name:
             target = folder / plan.name
@@ -921,15 +930,15 @@ class Finisher:
         self._announced = False
         self._last_report = time.monotonic()
 
-    def needs(self, st: PlaylistState, t: dict[str, Any]) -> bool:
+    def needs(self, st: PlaylistState, t: dict[str, Any], titles: Counter[str] | None = None) -> bool:
         if t.get("status") != DONE or not t.get("file"):
             return False
         if self.level and (t.get("gain") is None or self.target != (
                 loudness.DEFAULT_TARGET_LUFS if t.get("target") is None else t["target"])):
             return True
-        return t.get("tagged") != plan_for_file(st, t).sig
+        return t.get("tagged") != plan_for_file(st, t, titles).sig
 
-    def submit(self, st: PlaylistState, key: str) -> None:
+    def submit(self, st: PlaylistState, key: str, titles: Counter[str] | None = None) -> None:
         if self.cancel.is_set():
             return
         ident = (st.provider, st.key, key)
@@ -937,20 +946,21 @@ class Finisher:
             if ident in self._queued:
                 return
             self._queued.add(ident)
-            self._futures.append(self._pool.submit(self._run, st, key))
+            self._futures.append(self._pool.submit(self._run, st, key, titles))
 
     def submit_playlist(self, st: PlaylistState) -> int:
-        todo = [t for t in st.ordered() if self.needs(st, t)]
+        titles = title_counts(st)
+        todo = [t for t in st.ordered() if self.needs(st, t, titles)]
         if len(todo) > 20 and not self._announced:
             self._announced = True
             what = "tagging and levelling the volume of" if self.level else "tagging"
             self.logger.info(f"🎚️ {what.capitalize()} existing files in the background — "
                              f"a one-off for the library, new downloads after that")
         for t in todo:
-            self.submit(st, t["key"])
+            self.submit(st, t["key"], titles)
         return len(todo)
 
-    def _run(self, st: PlaylistState, key: str) -> None:
+    def _run(self, st: PlaylistState, key: str, titles: Counter[str] | None = None) -> None:
         if self.cancel.is_set():
             return
         t = st.track(key)
@@ -959,7 +969,7 @@ class Finisher:
         path = st.file_path(t)
         if path is None or not path.is_file():
             return
-        plan = plan_for_file(st, t)
+        plan = plan_for_file(st, t, titles)
         try:
             result = finish_file(path, plan.tags, level=self.level, target=self.target)
         except Exception as e:

@@ -711,3 +711,24 @@ def test_artist_and_channel_names_are_composed():
     apart = unicodedata.normalize("NFD", "Beyoncé")
     assert clean_title(f"{apart} - Halo") == ("Halo", "Beyoncé")
     assert tidy.uploader_name(f"{apart} - Topic") == "Beyoncé"
+
+
+def test_a_long_artist_page_counts_its_titles_once(tmp_path, monkeypatch):
+    st = StateStore(tmp_path).open("spotify", "https://open.spotify.com/artist/x")
+    st.update_meta(name="Who", folder="Who")
+    st.sync_tracks([{"key": str(i), "index": i, "id": str(i), "title": "Intro" if i < 3 else f"Song {i}",
+                     "artists": ["Who", f"Guest {i}"], "file_index": None} for i in range(1, 61)])
+    for i in range(1, 61):
+        st.mark(str(i), DONE, file=_mp3(tmp_path / "Who" / f"Song {i} - Who.mp3"))
+    looks, ordered = [], st.ordered
+    monkeypatch.setattr(st, "ordered", lambda: looks.append(1) or ordered())
+    tidy_playlist(st, since=time.time())
+    fin = Finisher(logging.getLogger("t"), level=False, workers=2)
+    monkeypatch.setattr(tidy, "finish_file", lambda path, tags, **kw: tidy.Finished(None, False))
+    assert fin.submit_playlist(st) == 60
+    fin.close()
+    assert len(looks) < 12                      # it was more than three for every song
+    assert tidy.title_counts(st)["intro"] == 2
+    assert plan_for(st, ordered()[0]).name == "Intro - Who, Guest 1.mp3"       # two of one name keep the artist
+    assert plan_for(st, ordered()[5]).name == "Song 6.mp3"
+    assert not any(fin.needs(st, t) for t in ordered())     # counted or not: the same plan
