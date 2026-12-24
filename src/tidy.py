@@ -75,6 +75,12 @@ _JUNK_PREFIX = re.compile(r"^\s*(?:premiere|exclusive|free\s*(?:dl|download)|out
 # the separator: "Get Out Now" is a song.
 _JUNK_SUFFIX = re.compile(r"(?:\s*[|*\-–—]+\s*\*?\s*(?:free\s*(?:dl|download)|out\s+now)|"
                           r"\s+\*?free\s*(?:dl|download))\b.*$", re.I)
+# What a bracket after that says about the song: "Song - Free Download (feat. X)"
+_CREDIT = re.compile(r"\b(?:feat|ft|featuring|prod|remix|edit|mix|version|vip|flip|bootleg|rework|cover|live)\b", re.I)
+# "Song (Official Video) | Channel"
+_CHANNEL_AFTER = re.compile(_JUNK_BRACKET.pattern + r"(?P<tail>(?:\s*\|[^|()\[\]{}]+)+)$", re.I)
+# "'Til I Die'": the first one is an apostrophe, not a quotation mark
+_ELIDED = re.compile(r"'(?:til|till|cause|cuz|round|bout|em|n|tis|twas|neath|nuff)\b", re.I)
 # SoundCloud uploads often keep the producer's file name: "BE YOUR GIRL DUB.wav".
 _FILE_EXTENSION = re.compile(r"\.(?:wav|mp3|flac|aiff?|m4a|aac|ogg)\s*$", re.I)
 _SEPARATOR = re.compile(r"\s+[-–—]\s+")
@@ -103,7 +109,16 @@ def _composed(text: str) -> str:
 
 def _tidy_spaces(text: str) -> str:
     text = re.sub(r"\s+", " ", text).strip()
-    return text.strip(" -–—|*").strip()
+    if len(text) > 2 and text[0] == text[-1] == "*":
+        text = text[1:-1]
+    # A star in front stays when it is part of the name: *NSYNC
+    return re.sub(r"^(?:[ \-–—|]|\*(?= ))+|[ \-–—|*]+$", "", text)
+
+
+def _unquoted(text: str) -> str:
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'“”" and not _ELIDED.match(text):
+        return text[1:-1].strip()
+    return text
 
 
 def _words(text: str) -> list[str]:
@@ -137,17 +152,18 @@ def clean_title(title: str, uploader: str = "") -> tuple[str, str | None]:
     doesn't name one (the uploader is then the best guess, and is left alone).
     """
     raw = _tidy_spaces(_composed(title or ""))
-    text = _JUNK_BRACKET.sub("", _FILE_EXTENSION.sub("", raw))
-    text = _JUNK_PREFIX.sub("", text)
-    text = _tidy_spaces(_JUNK_SUFFIX.sub("", text)) or _tidy_spaces(text)
-    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'“”":
-        text = text[1:-1].strip()
+    text = _CHANNEL_AFTER.sub(lambda m: m[0] if _is_version(m["tail"]) else "", _FILE_EXTENSION.sub("", raw))
+    text = _JUNK_PREFIX.sub("", _JUNK_BRACKET.sub("", text))
+    rest = _JUNK_SUFFIX.sub(lambda m: "".join(f" {b}" for b in _BRACKETED.findall(m[0]) if _CREDIT.search(b)), text)
+    text = _unquoted(_tidy_spaces(rest) or _tidy_spaces(text))
     artist: str | None = None
     parts = _SEPARATOR.split(text, maxsplit=1)
-    if len(parts) == 2 and parts[0] and parts[1] and _names_artist(parts[0], parts[1], uploader):
-        artist, text = _tidy_spaces(parts[0]), _tidy_spaces(parts[1])
-        if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'“”":
-            text = text[1:-1].strip()
+    if len(parts) == 2 and _same_name(parts[1], uploader) and not _same_name(parts[0], uploader):
+        # "Song ft. B - Artist", on the artist's own page. Anywhere else it reads
+        # like "A ft. B - Song", which is far more common.
+        artist, text = _tidy_spaces(parts[1]), _unquoted(_tidy_spaces(parts[0]))
+    elif len(parts) == 2 and parts[0] and parts[1] and _names_artist(parts[0], parts[1], uploader):
+        artist, text = _tidy_spaces(parts[0]), _unquoted(_tidy_spaces(parts[1]))
     return (text or raw), artist
 
 

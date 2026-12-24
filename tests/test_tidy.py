@@ -48,6 +48,20 @@ LINK = "https://soundcloud.com/someone/sets/test-set"
     ("Get Out Now", "x", "Get Out Now", None),
     ("Song (feat. Someone) [Official Audio]", "x", "Song (feat. Someone)", None),
     ("[Official Video]", "x", "[Official Video]", None),          # nothing left: keep it as it was
+    ("*NSYNC - Bye Bye Bye", "x", "Bye Bye Bye", "*NSYNC"),
+    ("*Song*", "x", "Song", None), ("* Song *FREE DL*", "x", "Song", None),
+    ("Song (Official Music Video) | Artist", "x", "Song", None),
+    ("Artist - Song [Official Audio] | Label | Channel", "x", "Song", "Artist"),
+    ("Song (Official Audio) | Extended Mix", "x", "Song | Extended Mix", None),
+    ("Song | Other Half", "x", "Song | Other Half", None),
+    ("Song ft. B - Artist", "Artist", "Song ft. B", "Artist"),
+    ("A ft. B - Song", "Label", "Song", "A ft. B"),
+    ("Artist - Artist", "Artist", "Artist", "Artist"),
+    ("'Til I Die'", "x", "'Til I Die'", None), ("'Til I Die", "x", "'Til I Die", None),
+    ("'Song'", "x", "Song", None), ('Artist - "Song"', "x", "Song", "Artist"),
+    ("Song - Free Download (feat. X)", "x", "Song (feat. X)", None),
+    ("Song | FREE DL (link in bio) [B Remix]", "x", "Song [B Remix]", None),
+    ("Song - Free Download on my page", "x", "Song", None),
 ])
 def test_clean_title(raw, uploader, title, artist):
     assert clean_title(raw, uploader) == (title, artist)
