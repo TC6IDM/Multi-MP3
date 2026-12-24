@@ -1,2 +1,2 @@
-docker build --no-cache -t playlist-downloader .
+docker build --no-cache --target cli -t multi-mp3-cli .
 .\run.ps1 -InputFile "links.txt"

@@ -1,4 +1,4 @@
-# Everything stays out, except what the Dockerfiles copy. It was a list of what to
+# Everything stays out, except what the Dockerfile copies. It was a list of what to
 # leave out: every new folder of tools or notes was sent to Docker on every build, 70 MB
 # of them by then, and before that list the whole music library (#170).
 *

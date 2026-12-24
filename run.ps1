@@ -3,9 +3,9 @@ param(
     [switch]$Parallel
 )
 
-$ImageName = "playlist-downloader"
+$ImageName = "multi-mp3-cli"
 
-docker build -t $ImageName .
+docker build --target cli -t $ImageName .
 
 if (-not (Test-Path "./downloads")) {
     New-Item -ItemType Directory -Path "./downloads" | Out-Null

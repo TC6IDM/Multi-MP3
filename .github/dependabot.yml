@@ -31,7 +31,7 @@ updates:
       docker:
         patterns: ["*"]
     ignore:
-      # The Python version is chosen by hand, in CI and in both Dockerfiles at once.
+      # The Python version is chosen by hand, in CI and in the Dockerfile at once.
       - dependency-name: python
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: github-actions

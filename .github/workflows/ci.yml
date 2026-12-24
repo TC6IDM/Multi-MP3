@@ -74,30 +74,31 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
+          target: cli
           load: true
-          tags: playlist-downloader:latest
+          tags: multi-mp3-cli:latest
           cache-from: type=gha,scope=cli
           cache-to: type=gha,scope=cli,mode=max
       - name: Build Web Docker image
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: Dockerfile.web
+          target: web
           load: true
-          tags: playlist-downloader-web:latest
+          tags: multi-mp3-web:latest
           cache-from: type=gha,scope=web
           cache-to: type=gha,scope=web,mode=max
       # Building proves nothing about running: a bad spotdl pin or a missing ffmpeg
       # was the owner's to find, at the first download (#177).
       - name: The tools are there and start
         run: |
-          for image in playlist-downloader playlist-downloader-web; do
+          for image in multi-mp3-cli multi-mp3-web; do
             echo "== $image"
             docker run --rm --entrypoint /opt/spotdl/bin/spotdl "$image" --version
             docker run --rm --entrypoint ffmpeg "$image" -version | head -1
             docker run --rm --entrypoint deno "$image" --version | head -1
           done
-          docker run --rm playlist-downloader --help > /dev/null
+          docker run --rm multi-mp3-cli --help > /dev/null
       - name: Without a links.txt it refuses to start, and leaves no folder behind
         run: |
           if docker compose up -d --no-build web; then echo "it started"; exit 1; fi

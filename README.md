@@ -293,7 +293,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 
 ```
 ├── main.py / web_app.py          # CLI / FastAPI app
-├── Dockerfile / Dockerfile.web   # Python 3.13 + uv images
+├── Dockerfile                    # Python 3.13 + uv images: web and cli
 ├── pyproject.toml / uv.lock      # app dependencies, pinned
 ├── requirements-spotdl.txt       # spotdl's environment, pinned
 ├── src/

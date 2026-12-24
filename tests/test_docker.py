@@ -6,6 +6,7 @@ from pathlib import Path
 import web_app
 
 ROOT = Path(__file__).parent.parent
+DOCKERFILE = (ROOT / "Dockerfile").read_text(encoding="utf-8")
 
 
 def test_a_missing_env_file_is_never_mounted():
@@ -24,23 +25,33 @@ def test_only_this_computer_can_open_the_page_unless_asked():
 
 def test_a_closing_container_gives_the_run_time_to_stop():
     grace = re.search(r"stop_grace_period: (\d+)s", (ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
-    pages = re.search(r'"--timeout-graceful-shutdown", "(\d+)"', (ROOT / "Dockerfile.web").read_text(encoding="utf-8"))
+    pages = re.search(r'"--timeout-graceful-shutdown", "(\d+)"', DOCKERFILE)
     assert grace and pages and int(grace[1]) >= int(pages[1]) + web_app.SHUTDOWN_SECONDS + 5
 
 
 def test_a_native_setups_paths_dont_reach_the_containers():
     # .env's values are real environment variables there now, so they'd win over the image's own.
     compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-    for name in ("Dockerfile", "Dockerfile.web"):
-        [spotdl] = re.findall(r"^ENV (SPOTDL_BIN=\S+)", (ROOT / name).read_text(encoding="utf-8"), re.M)
-        assert compose.count(f"- {spotdl}\n") == 2
+    [spotdl] = re.findall(r"^ENV (SPOTDL_BIN=\S+)", DOCKERFILE, re.M)
+    assert compose.count(f"- {spotdl}\n") == 2
 
 
 def test_docker_is_sent_what_the_images_copy_and_nothing_else():
     sent = {line[1:].rstrip("/") for line in (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
             if line.startswith("!")}
     copied = set()
-    for name in ("Dockerfile", "Dockerfile.web"):
-        for line in re.findall(r"^COPY (?!--from)(.+)$", (ROOT / name).read_text(encoding="utf-8"), re.M):
-            copied |= {part.rstrip("/") for part in line.split()[:-1]}
+    for line in re.findall(r"^COPY (?!--from)(.+)$", DOCKERFILE, re.M):
+        copied |= {part.rstrip("/") for part in line.split()[:-1]}
     assert sent == copied and "\n*\n" in (ROOT / ".dockerignore").read_text(encoding="utf-8")
+
+
+def test_every_place_builds_a_stage_that_exists():
+    stages = re.findall(r"^FROM \S+ AS (\w+)$", DOCKERFILE, re.M)
+    assert stages == ["base", "web", "cli"]             # the last is what a plain "docker build ." makes
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    for text, image in ((compose, "image"), (ci, "tags")):
+        assert re.findall(rf"target: (\w+)\n(?: +load: true\n)? +{image}: multi-mp3-(\w+):latest", text)
+        assert all(target == name for target, name in re.findall(
+            rf"target: (\w+)\n(?: +load: true\n)? +{image}: multi-mp3-(\w+):latest", text))
+        assert set(re.findall(r"target: (\w+)$", text, re.M)) == {"web", "cli"}

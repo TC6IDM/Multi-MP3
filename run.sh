@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -e
 
-IMAGE_NAME="playlist-downloader"
+IMAGE_NAME="multi-mp3-cli"
 
 # Build image (cached if unchanged)
-docker build -t "$IMAGE_NAME" .
+docker build --target cli -t "$IMAGE_NAME" .
 
 # Ensure downloads folder exists
 mkdir -p downloads

@@ -1,11 +1,9 @@
-version: "3.8"
-
 services:
   web:
     build:
       context: .
-      dockerfile: Dockerfile.web
-    image: playlist-downloader-web:latest
+      target: web
+    image: multi-mp3-web:latest
     # This computer only, unless .env says WEB_BIND=0.0.0.0: without a login, anyone
     # on the same network could reset playlists and fetch the songs (#169).
     ports:
@@ -52,8 +50,8 @@ services:
   cli:
     build:
       context: .
-      dockerfile: Dockerfile
-    image: playlist-downloader:latest
+      target: cli
+    image: multi-mp3-cli:latest
     volumes:
       - ./.spotdl:/root/.config/spotdl
       - type: bind
