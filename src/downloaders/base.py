@@ -103,8 +103,24 @@ class BaseDownloader(ABC):
         self.logger.info(f"🎵 {name}: {link.split('?')[0]}")
         self.logger.info(f"📁 → {self.output_dir}")
 
+        stats: dict[str, Any] = stats_out if stats_out is not None else {}
+        stats.update({"errors": 0, "last_error": "", "last_output": time.monotonic()})
+
+        def safely(event: str, data: dict[str, Any]) -> None:
+            """Progress is never worth a run. One exception in here used to end the
+            thread that reads spotdl's output: spotdl then stood still on a full
+            pipe until the idle timeout, which blamed spotdl for it (#94)."""
+            assert on_progress is not None
+            try:
+                on_progress(event, data)
+            except Exception as e:
+                if not stats.get("progress_failed"):
+                    stats["progress_failed"] = True
+                    self.logger.warning(f"⚠️ {name}: the page couldn't be told about {event} "
+                                        f"({type(e).__name__}: {e}). The run goes on")
+
         # Per-call callback keeps this instance safe for concurrent links
-        cb = on_progress
+        cb = safely if on_progress is not None else None
 
         # spotdl titles can still arrive without a closing quote if any TUI
         # wrapping occurs, so the closing quote is optional and a trailing
@@ -131,8 +147,6 @@ class BaseDownloader(ABC):
             r'(?:LookupError:\s*)?No results found for song:\s*(.+?)\s*$'
         )
 
-        stats: dict[str, Any] = stats_out if stats_out is not None else {}
-        stats.update({"errors": 0, "last_error": "", "last_output": time.monotonic()})
         proc: subprocess.Popen[str] | None = None
         try:
             # deno's directory goes on PATH: spotdl's bundled yt-dlp looks it
@@ -171,80 +185,84 @@ class BaseDownloader(ABC):
                     except OSError:
                         pass
 
-            def _reader(pipe: Any, logger: Logger) -> None:
-                # Hoist attribute lookups out of the loop — this runs once per
-                # subprocess line, tens of thousands of times per playlist.
-                debug_on = logger.isEnabledFor(logging.DEBUG)
-                log_debug = logger.debug
-                noise_search = _NOISE.search
-                try:
-                    for raw in iter(pipe.readline, ''):
-                        stats["last_output"] = time.monotonic()
-                        line = raw.rstrip('\n')
-                        if not line:
-                            continue
-                        # Before every filter: a song list is one long line
-                        # that could contain anything, including "ETA 3".
-                        if line.startswith(SONGS_MARKER):
-                            _answer_songs(line)
-                            continue
-                        if 'DEBUG' in line or '[debug]' in line:
-                            continue
-                        if noise_search(line):
-                            if debug_on:
-                                log_debug(line)
-                            continue
+            # Hoist attribute lookups out of the loop — this runs once per
+            # subprocess line, tens of thousands of times per playlist.
+            debug_on = self.logger.isEnabledFor(logging.DEBUG)
+            log_debug = self.logger.debug
+            noise_search = _NOISE.search
 
-                        # Subprocess output goes to file/console at DEBUG so the
-                        # INFO-level SSE handler doesn't duplicate it — the web UI
-                        # receives it via cb("log") routed to the owning playlist.
-                        if debug_on:
-                            log_debug(line)
-                        if not cb:
-                            continue
-                        cb("log", {"line": line[:400]})
+            def _read_line(line: str) -> None:
+                if not line:
+                    return
+                # Before every filter: a song list is one long line
+                # that could contain anything, including "ETA 3".
+                if line.startswith(SONGS_MARKER):
+                    _answer_songs(line)
+                    return
+                if 'DEBUG' in line or '[debug]' in line:
+                    return
+                if noise_search(line):
+                    if debug_on:
+                        log_debug(line)
+                    return
 
-                        # Checked before the completion patterns: a failure
-                        # line also contains a track URL and would otherwise be
-                        # misread as progress.
-                        m = _SPOTDL_FAIL.search(line)
-                        if m:
-                            stats["errors"] += 1
-                            stats["last_error"] = m.group(2).strip()[:200]
-                            cb("track_failed", {"track_id": m.group(1),
-                                                "error": m.group(2).strip()[:200]})
-                            continue
-                        m = re_spotdl_notfound.search(line)
-                        if m:
-                            stats["errors"] += 1
-                            cb("track_failed", {"title": m.group(1).strip(),
-                                                "error": "No match found on YouTube"})
-                            continue
-                        m = re_spotdl_done.search(line)
-                        if m:
-                            cb("track_complete", {"title": m.group(1).strip()})
-                            continue
-                        m = re_spotdl_skip.search(line)
-                        if m:
-                            title = (m.group(1) or m.group(2) or "").strip()
-                            cb("track_complete", {"title": title})
-                            continue
-                        m = re_spotdl_search.search(line)
-                        if m:
-                            cb("searching", {"query": m.group(1).strip()})
-                            continue
-                        m = re_spotdl_tally.search(line)
-                        if m:
-                            cb("tally", {"done": int(m.group(1)), "total": int(m.group(2))})
-                            continue
-                        m = re_spotdl_active.search(line)
-                        if m:
-                            cb("searching", {"query": m.group(1).strip()})
-                            continue
-                except Exception:
-                    pass
+                # Subprocess output goes to file/console at DEBUG so the
+                # INFO-level SSE handler doesn't duplicate it — the web UI
+                # receives it via cb("log") routed to the owning playlist.
+                if debug_on:
+                    log_debug(line)
+                if not cb:
+                    return
+                cb("log", {"line": line[:400]})
 
-            reader = threading.Thread(target=_reader, args=(proc.stdout, self.logger), daemon=True,
+                # Checked before the completion patterns: a failure
+                # line also contains a track URL and would otherwise be
+                # misread as progress.
+                m = _SPOTDL_FAIL.search(line)
+                if m:
+                    stats["errors"] += 1
+                    stats["last_error"] = m.group(2).strip()[:200]
+                    cb("track_failed", {"track_id": m.group(1),
+                                        "error": m.group(2).strip()[:200]})
+                    return
+                m = re_spotdl_notfound.search(line)
+                if m:
+                    stats["errors"] += 1
+                    cb("track_failed", {"title": m.group(1).strip(),
+                                        "error": "No match found on YouTube"})
+                    return
+                m = re_spotdl_done.search(line)
+                if m:
+                    cb("track_complete", {"title": m.group(1).strip()})
+                    return
+                m = re_spotdl_skip.search(line)
+                if m:
+                    title = (m.group(1) or m.group(2) or "").strip()
+                    cb("track_complete", {"title": title})
+                    return
+                m = re_spotdl_search.search(line)
+                if m:
+                    cb("searching", {"query": m.group(1).strip()})
+                    return
+                m = re_spotdl_tally.search(line)
+                if m:
+                    cb("tally", {"done": int(m.group(1)), "total": int(m.group(2))})
+                    return
+                m = re_spotdl_active.search(line)
+                if m:
+                    cb("searching", {"query": m.group(1).strip()})
+                    return
+
+            def _reader(pipe: Any) -> None:
+                # Whatever one line does, the rest must be read: see safely().
+                for raw in iter(pipe.readline, ''):
+                    stats["last_output"] = time.monotonic()
+                    try:
+                        _read_line(raw.rstrip('\n'))
+                    except Exception as e:
+                        self.logger.warning(f"⚠️ {name}: couldn't make sense of a line of output ({e}): {raw[:200]!r}")
+
+            reader = threading.Thread(target=_reader, args=(proc.stdout,), daemon=True,
                                       name=f"reader-{name}")
             reader.start()
 
