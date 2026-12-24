@@ -269,6 +269,17 @@ def test_library_merges_records_with_folders_and_sizes(client):
     assert client.get("/api/covers/..%2F..%2F.env").status_code == 404
 
 
+def test_a_playlist_that_is_gone_says_so_until_retry(client):
+    st = _record(client, [DONE, "failed"])
+    st.update_meta(gone_at=1.0)
+    st.save()
+    web_app.DEFAULT_LINKS.write_text("https://soundcloud.com/a/sets/b\n", encoding="utf-8")
+    assert client.get("/api/library").json()["items"][0]["gone_at"] == 1.0
+    assert client.get("/api/links").json()["entries"][0]["record"]["gone"] is True
+    client.post("/api/state/retry", json={"targets": [{"provider": "soundcloud", "key": st.key}]})
+    assert client.get("/api/library").json()["items"][0]["gone_at"] is None
+
+
 def test_library_keeps_removed_songs_out_of_the_playlists(client):
     removed = web_app.DEFAULT_OUTPUT / "_removed" / "My Playlist"
     removed.mkdir(parents=True)

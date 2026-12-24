@@ -20,7 +20,7 @@ from yt_dlp.utils import DownloadCancelled, DownloadError, ExtractorError
 from src import state
 from src.downloaders import ytdlp_engine
 from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine, classify
-from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, CODE_PARTIAL
+from src.models import CODE_CANCELLED, CODE_FAILED, CODE_GONE, CODE_OK, CODE_PARTIAL
 from src.ratelimit import AdaptiveRateLimiter
 from src.state import DONE, PENDING, UNAVAILABLE, StateStore, playlist_key
 from src.tui import DownloadProgress
@@ -204,19 +204,19 @@ def test_a_playlist_is_asked_for_again_after_a_hiccup_or_a_rate_limit(tmp_path, 
     assert waits == [5]                         # after the hiccup; the rate limit is the limiter's to wait out
 
 
-@pytest.mark.parametrize("answers, tries", [
-    ([http_error(404)], 1),                     # gone, or private: asking again changes nothing
-    ([RuntimeError("cut off")] * 2, 2),
-    ([None, None], 2),
+@pytest.mark.parametrize("answers, tries, code", [
+    ([http_error(404)], 1, CODE_GONE),          # or private: asking again changes nothing (tests/test_gone.py)
+    ([RuntimeError("cut off")] * 2, 2, CODE_FAILED),
+    ([None, None], 2, CODE_FAILED),
 ])
-def test_a_playlist_that_cant_be_read_fails_and_touches_nothing(tmp_path, monkeypatch, answers, tries):
+def test_a_playlist_that_cant_be_read_fails_and_touches_nothing(tmp_path, monkeypatch, answers, tries, code):
     engine, store = make_engine(tmp_path, FakeYdl(tmp_path, {}), n=2)
     engine.run([LINK])
     before = store.open("soundcloud", LINK).ordered()
     engine, store = make_engine(tmp_path, FakeYdl(tmp_path, {}), n=0)
     _, asked = real_resolve(monkeypatch, engine, list(answers))
     [result] = engine.run([LINK])
-    assert result.code == CODE_FAILED and len(asked) == tries
+    assert result.code == code and len(asked) == tries
     assert store.open("soundcloud", LINK).ordered() == before
     assert len(list((tmp_path / "Test Set").glob("*.mp3"))) == 2
 

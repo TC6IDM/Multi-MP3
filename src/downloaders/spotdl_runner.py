@@ -13,6 +13,8 @@ and without a second, slow `spotdl save` pass to learn the track list.
 Protocol:
     stdout  @@MULTIMP3_SONGS@@ [{"url": ..., "name": ..., ...}, ...]
     stdin   {"skip": [0, 1, 4, ...], "folder": "Music (2)"}
+or, when Spotify says there is no such playlist, only
+    stdout  @@MULTIMP3_GONE@@
 
 "skip" counts from 0 through the list as printed. It used to be URLs, but a song
 that is in a playlist twice has one URL for both: when only one of them was on
@@ -38,11 +40,13 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:] = [p for p in sys.path if os.path.abspath(p or os.getcwd()) != _HERE]
 
-# Copies: this file can't import the app. MARKER is SONGS_MARKER in base.py, and
+# Copies: this file can't import the app. MARKER is SONGS_MARKER in base.py,
+# GONE_MARKER has its own name there, and
 # FIELDS has to cover what spotify.py (tracks_from_songs, folder_for, list_name)
 # and spotify_lane.py (cover_url) read from a song; one missing here reaches them
 # as None, with no error. tests/test_spotdl_runner.py checks both.
 MARKER = "@@MULTIMP3_SONGS@@"
+GONE_MARKER = "@@MULTIMP3_GONE@@"
 ABORTED = 3     # the exit code when there was no answer to go on
 FIELDS = ("url", "song_id", "name", "artists", "duration", "album_name", "track_number",
           "disc_number", "list_name", "list_url", "list_position", "list_length", "cover_url", "explicit")
@@ -73,6 +77,24 @@ def read_answer(line: str) -> "dict | None":
         return {**reply, "skip": set(reply["skip"])}
     except (ValueError, AttributeError, KeyError, TypeError):
         return None
+
+
+def tell_when_gone() -> None:
+    """Print GONE_MARKER when Spotify answers that there is no such playlist. spotdl
+    says "not available or not accessible" for that and for every other odd answer."""
+    try:
+        from SpotipyFree.Formatter import SpotifyFormatter
+        original = SpotifyFormatter.formatPlaylist
+    except Exception:       # another version of spotdl: it stays an ordinary failure
+        return
+
+    def format_playlist(playlist):
+        if isinstance(playlist, dict) and playlist.get("__typename") == "NotFound":
+            sys.stdout.write(GONE_MARKER + "\n")
+            sys.stdout.flush()
+        return original(playlist)
+
+    SpotifyFormatter.formatPlaylist = staticmethod(format_playlist)
 
 
 def main() -> None:
@@ -106,6 +128,7 @@ def main() -> None:
 
     download_module.get_simple_songs = get_simple_songs_and_ask
     download_module.Downloader.download_multiple_songs = download_into_folder
+    tell_when_gone()
     sys.argv = ["spotdl", *sys.argv[1:]]
     console_entry_point()
 

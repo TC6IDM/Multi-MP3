@@ -88,6 +88,7 @@ def test_the_runner_downloads_only_on_a_proper_answer(tmp_path, answer, code, go
 
 def test_the_marker_is_the_one_the_app_looks_for():
     assert _constant("MARKER") == base.SONGS_MARKER
+    assert _constant("GONE_MARKER") == base.GONE_MARKER
 
 
 def test_the_runner_sends_every_field_the_app_reads(tmp_path):

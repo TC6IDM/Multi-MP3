@@ -286,7 +286,19 @@ class PlaylistState:
                 "removed": len(self.data.get("removed") or {}),
                 "updated_at": self.data.get("updated_at"),
                 "reset_at": self.data.get("reset_at"),
+                "gone_at": self.gone_at,
             }
+
+    @property
+    def gone_at(self) -> float | None:
+        """When the playlist turned out to be deleted or private at the source.
+        Runs then skip it instead of failing on it for good (#38)."""
+        return self.data.get("gone_at")
+
+    def look_again(self) -> None:
+        """Let the next run ask the source, even if the playlist was gone."""
+        with self._lock:
+            self.data.pop("gone_at", None)
 
     # ── Write ───────────────────────────────────────────────────────────
 
@@ -342,6 +354,7 @@ class PlaylistState:
                     if e.get(extra) is not None:
                         t[extra] = e[extra]
                 fresh[key] = t
+            self.data.pop("gone_at", None)      # it's there (again)
             now = time.time()
             gone = [k for k in old if k not in fresh]
             for k in gone:
@@ -444,6 +457,7 @@ class PlaylistState:
         it, so a song that lives in two playlists was never refreshed.
         """
         with self._lock:
+            self.data.pop("gone_at", None)
             for t in self.data["tracks"].values():
                 t.update(status=PENDING, error="", attempts=0, updated_at=None, refresh=True)
             now = time.time()
@@ -561,8 +575,9 @@ class StateStore:
                    for o in self.everyone())
 
     def reset(self, targets: list[tuple[str, str]] | None = None) -> int:
-        """Reset the given (provider, key) records, or every record. Returns how many."""
-        states = self.all() if targets is None else [
+        """Reset the given (provider, key) records, or every record. Returns how many.
+        "Every" leaves out the ones that are gone: nothing could download them again."""
+        states = [st for st in self.all() if not st.gone_at] if targets is None else [
             st for st in (self.load(p, k) for p, k in targets) if st is not None
         ]
         for st in states:

@@ -145,7 +145,7 @@ connection replays from 0 (that's how a refreshed page rebuilds the Live tab),
 - `link.metadata {provider, link, tracks:[{num,title,placeholder,artists,id,status,error}]}`
   — full list with saved statuses; Spotify re-sends it after reconciling.
 - `link.complete {provider, link, name, code}` — 0 done, 1 failed, 2 partial,
-  3 cancelled (`src/models.py`).
+  3 cancelled, 4 gone at the source (`src/models.py`).
 - `track.progress {provider, link, event, ...}` — `track`, `track_active`,
   `track_complete` (engine: exact `index`; may carry `copied`/`recovered`, and
   `match {url,title,channel,score}` when the file came from a YouTube search),
@@ -334,6 +334,13 @@ until its replacement is complete. This bit us once:
   refuses or a dropped connection leaves it failed, so the next run looks again (#65).
 - Recovery used to take `ytsearch1:` on trust. Never go back to a blind first
   result: it's often a music video with a skit, or a slowed + reverb edit.
+
+**A playlist that is gone** (#38)
+- A 404, "does not exist" or "is private" for the whole playlist sets `gone_at` on its record: said once,
+  then skipped, files kept. A run of that one playlist alone, Retry, or a reset looks again. A link with no
+  record yet stays a failure (more likely a typo).
+- spotdl says "not available or not accessible" for every odd answer, so `spotdl_runner.py` reads Spotify's
+  own `NotFound` (`tell_when_gone`). YouTube answers a malformed list id with HTTP 400, which isn't "gone".
 
 **Spotify**
 - **spotdl is the primary source** — no Spotify developer app needed. Spotify

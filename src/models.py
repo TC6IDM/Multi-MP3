@@ -12,6 +12,7 @@ CODE_OK = 0          # every track done (or unavailable at the source)
 CODE_FAILED = 1      # nothing usable: the playlist couldn't even be resolved
 CODE_PARTIAL = 2     # some tracks failed or are still to do — re-run to continue
 CODE_CANCELLED = 3   # stopped by Cancel / Ctrl-C; the rest stays pending
+CODE_GONE = 4        # deleted or private at the source: nothing to do, and no failure of the run
 
 
 @dataclass

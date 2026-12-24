@@ -37,6 +37,8 @@ _NOISE = re.compile(
 
 # spotdl_runner.py prints the playlist's song list on one line behind this.
 SONGS_MARKER = "@@MULTIMP3_SONGS@@"
+GONE_MARKER = "@@MULTIMP3_GONE@@"       # Spotify has no such playlist (any more)
+GONE = 404                              # the "exit code" of a run that ended that way
 
 # A subprocess that prints nothing for this long is wedged. This replaces a flat
 # one-hour cap on the whole run, which a large Spotify playlist could exceed
@@ -233,6 +235,9 @@ class BaseDownloader(ABC):
                 if line.startswith(SONGS_MARKER):
                     _answer_songs(line)
                     return
+                if line.startswith(GONE_MARKER):
+                    stats["gone"] = True
+                    return
                 if 'DEBUG' in line or '[debug]' in line:
                     return
                 if noise_search(line):
@@ -344,6 +349,8 @@ class BaseDownloader(ABC):
                 stats["abandoned"] = True       # whatever it still reads is too late
             if stats.get("refused"):
                 return 1, errors_file
+            if stats.get("gone"):
+                return GONE, errors_file
             rc = proc.returncode
             if stats["errors"]:
                 self.logger.warning(f"⚠️ {name}: {stats['errors']} track(s) failed — last: {stats['last_error']}")

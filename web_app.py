@@ -414,7 +414,7 @@ def _link_entries(text: str) -> list[dict[str, Any]]:
         s = st.summary() if st is not None else None
         out.append({**e.to_dict(), "record": None if s is None else {
             "name": s["name"], "total": s["total"], "done": s["done"], "left": s["left"],
-            "failed": s["failed"], "unavailable": s["unavailable"]}})
+            "failed": s["failed"], "unavailable": s["unavailable"], "gone": bool(s["gone_at"])}})
     return out
 
 
@@ -659,6 +659,7 @@ def api_state_retry(data: dict[str, Any] | None = None):
             if t.get("status") in (FAILED, UNAVAILABLE):
                 st.mark(t["key"], PENDING, error="", save=False)
                 count += 1
+        st.look_again()
         st.save()
     return {"tracks": count, "playlists": len(states)}
 

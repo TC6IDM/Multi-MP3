@@ -13,7 +13,7 @@ from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher, youtube_c
 from src.downloaders.ytdlp_engine import YtDlpEngine
 from src.layout import cache_file
 from src.links import read_links
-from src.models import CODE_FAILED, ENGINE_PROVIDERS, PROVIDER_LABELS, PROVIDERS, LinkResult
+from src.models import CODE_FAILED, CODE_GONE, CODE_OK, ENGINE_PROVIDERS, PROVIDER_LABELS, PROVIDERS, LinkResult
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import DEFAULT_SPEED, Lane, audio, env_rate_override, lane
 from src.state import StateStore
@@ -62,6 +62,7 @@ class Coordinator:
         self._limiters: dict[str, AdaptiveRateLimiter] = {}
         self._limiters_lock = threading.Lock()
         self._active: set[str] = set()          # providers with a lane in this run
+        self._look_again = False                # at a playlist that was gone
         # Suggestions for after the run (e.g. "update yt-dlp"), for the UI.
         self.advice: list[str] = []
 
@@ -131,10 +132,11 @@ class Coordinator:
             for link in links:
                 self.progress.link_complete(provider, link, "", CODE_FAILED)     # the page keeps its own name for it
             return [LinkResult(provider, link, link, CODE_FAILED) for link in links]
+        provider_lane.look_again = self._look_again
         # Once it runs, a lane tells the page itself how each of its links ended,
         # also when something in it breaks.
         results = provider_lane.run(links)
-        worst = max((r.code for r in results), default=0)
+        worst = max((r.code for r in results if r.code != CODE_GONE), default=CODE_OK)
         self.logger.info(f"🏁 {provider} lane done (worst code: {worst})")
         return results
 
@@ -150,6 +152,9 @@ class Coordinator:
             return 0
 
         self._active = {p for p, _ in active}
+        # A run of one playlist is somebody asking for that one, in the Library
+        # or on the command line: then it's looked for even if it was gone.
+        self._look_again = sum(len(links) for _, links in active) == 1
         youtube_cookies(self.output_dir, self.logger)       # says so, once, if the file is no use
         self.logger.info(f"⚙️ Speed: {self.speed} · Quality: {self.audio.quality} · "
                          f"{len(self.done_index)} tracks already on disk")
@@ -167,7 +172,7 @@ class Coordinator:
                             provider = futures[future]
                             try:
                                 results = future.result()
-                                exit_code = max([exit_code] + [r.code for r in results])
+                                exit_code = max([exit_code] + [r.code for r in results if r.code != CODE_GONE])
                             except Exception as e:
                                 self.logger.error(f"💥 {provider} lane crashed: {e}")
                                 exit_code = max(exit_code, 1)

@@ -35,12 +35,12 @@ from typing import Any
 from src import health
 from src.covers import save_cover
 from src.dedupe import DoneIndex, copy_duplicate
-from src.downloaders.base import SearchError
+from src.downloaders.base import GONE, SearchError
 from src.downloaders.spotify import SpotifyDownloader, link_kind
 from src.folders import claim_folder, foreign_files
-from src.lanes import log_end, log_start, ui_tracks
+from src.lanes import known_playlist, log_end, log_start, show_gone, ui_tracks
 from src.links import once_each
-from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, PROVIDER_LABELS, LinkResult
+from src.models import CODE_CANCELLED, CODE_FAILED, CODE_GONE, CODE_OK, PROVIDER_LABELS, LinkResult
 from src.playlist_file import write_playlist
 from src.settings import Lane
 from src.state import DONE, FAILED, SETTLED, PlaylistState, StateStore
@@ -86,6 +86,7 @@ class SpotifyLane:
         self.cancel = cancel
         self.done_index = done_index
         self.finisher = finisher
+        self.look_again = False         # ask for playlists that were gone, too
         self._lock = threading.Lock()
         self._downloaded = 0
         self._failures: list[str] = []
@@ -117,9 +118,22 @@ class SpotifyLane:
             else:
                 self.logger.info(f"\n{'=' * 60}")
                 self.logger.info(f"[SPOTIFY {index}/{total}] {url.split('?')[0]}")
-                self.progress.link_started(PROVIDER, url, ln.name, 0)
-                self._download(ln)
-                code = self._settle(ln)
+                known = known_playlist(self.store, PROVIDER, url)
+                if known is not None and known.gone_at and not self.look_again:
+                    ln.name = show_gone(self.logger, self.progress, LABEL, url, known)
+                    code = CODE_GONE
+                else:
+                    self.progress.link_started(PROVIDER, url, ln.name, 0)
+                    self._download(ln)
+                    if ln.exit_code != GONE:
+                        code = self._settle(ln)
+                    elif known is not None:
+                        ln.name = show_gone(self.logger, self.progress, LABEL, url, known)
+                        code = CODE_GONE
+                    else:
+                        # Never seen before: a wrong link as likely as a playlist that is gone.
+                        self.logger.error(f"❌ {LABEL}: no playlist at {url}. "
+                                          f"It was deleted, is private, or the link is wrong")
         except Exception as e:
             self.logger.error(f"💥 {PROVIDER} crashed on {url}: {e}")
         finally:
@@ -137,7 +151,7 @@ class SpotifyLane:
         try:
             ln.exit_code, ln.errors_file = self.downloader.download(
                 ln.url, on_progress=self._emit(ln), on_songs=lambda songs: self._answer(ln, songs))
-            if ln.exit_code not in (0, 130):
+            if ln.exit_code not in (0, 130, GONE):
                 self.logger.warning(f"spotdl exited with code {ln.exit_code}")
             if ln.st is not None and not ln.refused and not self.cancel.is_set():
                 self._recover(ln)

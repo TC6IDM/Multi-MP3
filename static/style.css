@@ -366,7 +366,8 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .pl-row[data-state="partial"] .pl-state { color: var(--warn); }
 .pl-row[data-state="failed"] .pl-state { color: var(--bad); }
 .pl-row[data-state="pending"] .pl-name,
-.pl-row[data-state="cancelled"] .pl-name { color: var(--text-2); }
+.pl-row[data-state="cancelled"] .pl-name,
+.pl-row[data-state="gone"] .pl-name { color: var(--text-2); }
 .pl-toggle .icon { transition: transform var(--dur) var(--ease); }
 .pl-toggle[aria-expanded="false"] .icon { transform: rotate(-90deg); }
 
@@ -377,7 +378,8 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 [data-state="completed"] .bar .fill { background: var(--ok); }
 [data-state="partial"] .bar .fill { background: var(--warn); }
 [data-state="failed"] .bar .fill { background: var(--bad); }
-[data-state="pending"] .bar .fill, [data-state="cancelled"] .bar .fill { background: var(--text-3); }
+[data-state="pending"] .bar .fill, [data-state="cancelled"] .bar .fill,
+[data-state="gone"] .bar .fill { background: var(--text-3); }
 
 .pl-log-pane, .run-log pre {
   margin: 0 0 12px var(--pl-indent); padding: 10px 12px; max-height: 220px; overflow: auto;

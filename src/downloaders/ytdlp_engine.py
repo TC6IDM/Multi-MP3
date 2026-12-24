@@ -43,13 +43,14 @@ from src import health
 from src.covers import save_cover
 from src.dedupe import DoneIndex, copy_duplicate
 from src.folders import claim_folder, is_foreign
-from src.lanes import log_end, log_start, ui_tracks
+from src.lanes import known_playlist, log_end, log_start, show_gone, ui_tracks
 from src.layout import metadata_for, staging, ytdlp_cache
 from src.links import once_each
 from src.match import Want
 from src.models import (
     CODE_CANCELLED,
     CODE_FAILED,
+    CODE_GONE,
     CODE_OK,
     CODE_PARTIAL,
     PROVIDER_LABELS,
@@ -114,6 +115,11 @@ _UNAVAILABLE_MARKERS = (
     "join this channel", "confirm your age", "this track is not available",
     "track was not found", "is not available",
 )
+
+
+# What there is to read when a whole playlist is deleted or private. Narrower than
+# the markers above: it is skipped from then on.
+_GONE = re.compile(r"http error (?:404|410)\b|\bdoes not exist\b|\bplaylist is private\b", re.I)
 
 
 def _retry_after(headers: Any) -> float | None:
@@ -294,6 +300,7 @@ class _Playlist:
     finished: bool = False
     code: int = CODE_OK
     error: str = ""
+    gone: bool = False              # deleted or private at the source
     foreign: set[Path] = field(default_factory=set)     # files in its folder that other playlists own
     lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -369,6 +376,7 @@ class YtDlpEngine:
                  finisher: Finisher | None = None,
                  matcher: YouTubeMatcher | None = None) -> None:
         self.p = profile
+        self.look_again = False         # ask for playlists that were gone, too
         # Tracks already downloaded for another playlist are copied, not fetched.
         self.done_index = done_index
         # Songs the source can't deliver (encrypted, gone, blocked) are looked
@@ -596,6 +604,10 @@ class YtDlpEngine:
                 if f.kind == "rate_limited":
                     self._rate_limited(pl, f, issued)
                     continue
+                if f.kind in ("unavailable", "error") and _GONE.search(f.message):
+                    pl.gone = True
+                    pl.error = f.message
+                    return None
                 attempts += 1
                 if f.kind == "error" and attempts < self.p.max_attempts:
                     self._log(pl, f"🔁 Couldn't read the playlist ({f.message[:150]}) — retrying")
@@ -636,7 +648,21 @@ class YtDlpEngine:
     def _prepare(self, pl: _Playlist) -> list[_Track] | None:
         """Read the playlist, bring its record and folder up to date, and say
         which tracks are to be downloaded. None if it couldn't be read."""
-        resolved = self._resolve(pl)
+        known = known_playlist(self.store, self.provider, pl.link)
+        resolved = None
+        if known is not None and known.gone_at and not self.look_again:
+            pl.gone = True
+        else:
+            resolved = self._resolve(pl)
+        if pl.gone:
+            if known is not None:
+                pl.name = show_gone(self.logger, self.progress, self.p.label, pl.link, known)
+            else:
+                # Never seen before: a wrong link as likely as a playlist that is gone.
+                pl.gone = False
+                message = f"no playlist at {pl.link}. It was deleted, is private, or the link is wrong"
+                self.logger.error(f"❌ {self.p.label}: {message} ({pl.error[:300]})")
+                self._log(pl, f"❌ There is {message}")
         if resolved is None:
             return None
         info, folder = resolved
@@ -1192,7 +1218,9 @@ class YtDlpEngine:
     def _settle(self, pl: _Playlist) -> None:
         """Save the record and work out how the playlist ended (pl.code)."""
         label = self.p.label
-        if pl.state is None:
+        if pl.gone:
+            pl.code = CODE_GONE
+        elif pl.state is None:
             # Never resolved: Cancel, the lane giving up before reaching it
             # (still to do — not a failure of this playlist), or a dead link.
             pl.code = (CODE_CANCELLED if self.cancel.is_set()

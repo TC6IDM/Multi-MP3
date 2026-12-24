@@ -5,10 +5,12 @@ is dedupe.copy_duplicate; counting failures is health.record.)"""
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 from src.models import CODE_CANCELLED, CODE_OK, CODE_PARTIAL
-from src.state import DONE, FAILED, PENDING, UNAVAILABLE, PlaylistState
+from src.state import DONE, FAILED, PENDING, UNAVAILABLE, PlaylistState, StateStore, playlist_key
+from src.tui import DownloadProgress
 
 
 def ui_tracks(st: PlaylistState, failed: str = "pending") -> list[dict[str, Any]]:
@@ -27,6 +29,29 @@ def ui_tracks(st: PlaylistState, failed: str = "pending") -> list[dict[str, Any]
             **({"recovered": True, "match": t["match"]} if status == DONE and t.get("match") else {}),
         })
     return rows
+
+
+def known_playlist(store: StateStore, provider: str, link: str) -> PlaylistState | None:
+    """The record an earlier run left, without making it part of this run's totals."""
+    st = store.load(provider, playlist_key(provider, link))
+    return st if st is not None and st.summary()["total"] else None
+
+
+def show_gone(logger: logging.Logger, progress: DownloadProgress, label: str, link: str, st: PlaylistState) -> str:
+    """Say that a playlist is gone at the source, and remember it. Returns its name."""
+    s = st.summary()
+    name = s["name"] or link
+    if st.gone_at:
+        since = time.strftime("%Y-%m-%d", time.localtime(st.gone_at))
+        logger.info(f"⏭️ {label}: {name} — gone since {since}, so skipped. Its files are kept")
+    else:
+        st.update_meta(gone_at=time.time())
+        st.save()
+        logger.warning(f"⚠️ {label}: {name} is gone: deleted, or made private. Its files are kept, and runs skip it "
+                       f"from now on. To look again, run it on its own, or press Check again in the Library")
+    progress.link_started(st.provider, link, name, s["total"], queued=True)
+    progress.link_metadata(st.provider, link, ui_tracks(st))
+    return name
 
 
 def log_start(logger: logging.Logger, label: str, name: str, st: PlaylistState, to_fetch: int, note: str) -> None:

@@ -373,6 +373,7 @@ const STATES = {
   cancelled: { icon: 'stop', run: 'Stopped', playlist: '' },
   failed: { icon: 'x', run: 'Run failed', playlist: 'Failed', track: 'Failed' },
   unavailable: { icon: 'ban', track: 'Unavailable' },
+  gone: { icon: 'ban', playlist: 'Gone — files kept' },
 };
 function runWord(state) { return (STATES[state] || {}).run; }
 function trackState(t) { return STATES[t.status] || STATES.pending; }
@@ -533,6 +534,7 @@ function saveEntries({ rerender } = {}) {
 
 function syncBadge(rec) {
   if (!rec || !rec.total) return ['pending', 'New'];
+  if (rec.gone) return ['pending', 'Gone · files kept'];
   if (!rec.left) return ['completed', `Up to date · ${rec.done}`];
   return ['partial', `${rec.left} left of ${rec.total}`];
 }
@@ -964,7 +966,7 @@ function finalizeTrackStates(provider, linkId, info) {
 }
 // Playlist outcome codes from the server (src/models.py).
 function linkStatusFromCode(code) {
-  return code === 0 ? 'completed' : code === 2 ? 'partial' : code === 3 ? 'cancelled' : 'failed';
+  return code === 0 ? 'completed' : code === 2 ? 'partial' : code === 3 ? 'cancelled' : code === 4 ? 'gone' : 'failed';
 }
 
 function handleLiveEvent(d) {
@@ -1375,7 +1377,7 @@ function syncAccordion() {
     const links = Object.values(data.links);
     const count = s => links.filter(l => l.status === s).length;
     const running = count('running'), pending = count('pending'), done = count('completed');
-    const failed = count('failed'), incomplete = count('partial') + count('cancelled');
+    const failed = count('failed'), incomplete = count('partial') + count('cancelled'), gone = count('gone');
     const totalTracks = links.reduce((s, l) => s + (l.tracks_total || 0), 0);
     const doneTracks = links.reduce((s, l) => s + (l.status === 'completed' ? (l.tracks_total || l.tracks_done || 0) : (l.tracks_done || 0)), 0);
 
@@ -1398,6 +1400,7 @@ function syncAccordion() {
       : pending ? ['pending', `${pending} queued`]
       : failed && !done ? ['failed', `${failed} failed`]
       : incomplete ? ['partial', `${incomplete} incomplete`]
+      : gone ? ['completed', (done ? `${done}/${links.length - gone} done · ` : '') + `${gone} gone`]
       : ['completed', `${done}/${links.length} done`];
     pEntry.state.className = 'lane-state ' + state;
     setText(pEntry.state, label);
@@ -1518,7 +1521,7 @@ $('lib-search').addEventListener('input', renderLibrary);
 
 function libraryRow(it) {
   const row = mk('div', 'lib-row');
-  row.dataset.state = !it.key ? 'pending' : it.left ? 'partial' : 'completed';
+  row.dataset.state = !it.key || it.gone_at ? 'pending' : it.left ? 'partial' : 'completed';
 
   if (it.cover) {
     const img = mk('img', 'cover');
@@ -1538,6 +1541,11 @@ function libraryRow(it) {
   main.appendChild(name);
   const meta = mk('div', 'lib-meta');
   if (it.provider) meta.appendChild(mk('span', '', PROVIDER_BRANDS[it.provider]?.label || it.provider));
+  if (it.gone_at) {
+    const gone = mk('span', 'left', `Gone at ${PROVIDER_BRANDS[it.provider]?.label || it.provider} — files kept`);
+    gone.title = 'The playlist was deleted or made private, so runs skip it';
+    meta.appendChild(gone);
+  }
   if (it.key) {
     meta.appendChild(mk('span', 'num', `${it.done}/${it.total} done`));
     if (it.pending) meta.appendChild(mk('span', 'left', `${it.pending} to do`));
@@ -1569,22 +1577,24 @@ function libraryRow(it) {
 
   const actions = mk('div', 'lib-actions');
   if (it.key && it.url) {
-    const go = mk('button', 'btn btn-sm', it.left ? 'Resume' : 'Check for new');
+    const go = mk('button', 'btn btn-sm', it.gone_at ? 'Check again' : it.left ? 'Resume' : 'Check for new');
     go.type = 'button';
-    go.title = it.left ? `Download the ${it.left} track(s) still to do` : 'Re-check the playlist and fetch anything added since';
+    go.title = it.gone_at ? `See if the playlist is back at ${PROVIDER_BRANDS[it.provider]?.label || it.provider}` : it.left ? `Download the ${it.left} track(s) still to do` : 'Re-check the playlist and fetch anything added since';
     go.addEventListener('click', () => launchJob(it.url, [it.provider]));
     actions.appendChild(go);
-    if (it.failed || it.unavailable) {
+    if (!it.gone_at && (it.failed || it.unavailable)) {
       const retry = mk('button', 'btn btn-sm btn-ghost', 'Retry failed');
       retry.type = 'button';
       retry.title = 'Try the failed and unavailable tracks again';
       retry.addEventListener('click', () => retryAndRun([it]));
       actions.appendChild(retry);
     }
-    const reset = mk('button', 'btn btn-sm btn-ghost-danger', 'Reset');
-    reset.type = 'button';
-    reset.addEventListener('click', () => resetProgress([{ provider: it.provider, key: it.key }], it.name));
-    actions.appendChild(reset);
+    if (!it.gone_at) {      // a reset would only forget songs that nothing can download again
+      const reset = mk('button', 'btn btn-sm btn-ghost-danger', 'Reset');
+      reset.type = 'button';
+      reset.addEventListener('click', () => resetProgress([{ provider: it.provider, key: it.key }], it.name));
+      actions.appendChild(reset);
+    }
   }
   row.appendChild(actions);
   return row;
