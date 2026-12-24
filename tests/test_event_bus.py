@@ -126,6 +126,42 @@ def test_past_the_cap_the_log_stays_bounded_and_readable():
     assert got == list(range(got[0], 1001))             # the newest, with no gaps
 
 
+def test_a_very_long_run_still_replays_the_page():
+    # The oldest events went first past the cap, and those are the run's layout.
+    bus = EventBus(log_maxlen=10)
+    progress = WebProgress(bus)
+    link, other = "https://soundcloud.com/a/sets/b", "https://soundcloud.com/a/sets/c"
+    bus.push(events.JOB_STARTED, links={"soundcloud": [link, other]})
+    progress.link_started("soundcloud", link, "B", 3, queued=True)
+    for title in ("before", "after"):
+        progress.link_metadata("soundcloud", link, [{"num": 1, "title": title}])
+    progress.link_started("soundcloud", link, "B", 3)
+    progress.track_progress("soundcloud", link, "track_failed", {"index": 1, "error": "HTTP 403"})
+    progress.track_progress("soundcloud", link, "track_complete", {"index": 1})
+    progress.track_progress("soundcloud", link, "track_failed", {"index": 2, "error": "gone"})
+    for _ in range(2):
+        progress.track_progress("soundcloud", link, "track_complete", {"title": "Intro"})     # two of one name
+    progress.link_complete("soundcloud", link, "B", 2)
+    for i in range(70_000):
+        progress.track_progress("soundcloud", other, "track_active", {"filename": str(i)})
+
+    got, cursor = [], 0
+    while batch := bus.read(cursor):
+        got += batch
+        cursor = batch[-1][0]
+    seqs = [seq for seq, _ in got]
+    assert seqs == sorted(set(seqs)) and seqs[-1] == bus.last_seq
+    assert len(got) == len(bus) == bus.last_seq - bus.dropped
+    kept = [json.loads(p) for _, p in got[:9]]
+    assert [(e["type"], e.get("event")) for e in kept] == [
+        ("job.started", None), ("link.metadata", None), ("link.started", None),
+        ("track.progress", "track_complete"), ("track.progress", "track_failed"),
+        ("track.progress", "track_complete"), ("track.progress", "track_complete"),
+        ("link.complete", None), ("track.progress", "track_active")]
+    assert kept[1]["tracks"][0]["title"] == "after" and kept[2]["queued"] is False
+    assert bus.read(seqs[2], limit=1) == [got[3]]         # a dropped connection resumes among them
+
+
 def test_a_type_nobody_listed_is_kept():
     bus = EventBus(log_maxlen=10)
     bus.push("something.new")

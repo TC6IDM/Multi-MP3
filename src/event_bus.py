@@ -17,6 +17,7 @@ and stays in the log; each reader keeps its own cursor:
 Two lanes:
   * control — lifecycle/state events (link.*, track.progress, job.*). Kept in
     full (up to a generous cap): replaying them is how the UI rebuilds state.
+    Past the cap the oldest go, but for those the state is made of: see _pin.
   * bulk    — log lines. Only the most recent few hundred are kept.
 Which type goes where is src/events.py's to say.
 """
@@ -28,29 +29,61 @@ import threading
 from bisect import bisect_right
 from typing import Any
 
-from src.events import LOG_EVENTS
+from src.events import (
+    JOB_ENDED,
+    JOB_STARTED,
+    LINK_COMPLETE,
+    LINK_METADATA,
+    LINK_STARTED,
+    LOG_EVENTS,
+    TRACK_PROGRESS,
+)
+
+# (sequence number, payload, what it is the latest word on: see _pin)
+_Item = tuple[int, str, tuple[Any, ...] | None]
+
+
+def _pin(kind: str, seq: int, data: dict[str, Any]) -> tuple[Any, ...] | None:
+    """What this event is the latest word on, or None if a replay can do without it.
+
+    Trimming used to take the oldest events whatever they were. Those are
+    job.started and the track lists, so on the longest runs a refreshed page had
+    no playlists to put the rest in (#156). How each song ended is kept for the
+    same reason: without it, a finished one is back at "To do".
+    """
+    if kind == JOB_STARTED or kind in JOB_ENDED.values():
+        return (kind,)
+    if kind in (LINK_STARTED, LINK_METADATA, LINK_COMPLETE):
+        return (kind, data.get("link"))
+    if kind == TRACK_PROGRESS and data.get("event") in ("track_complete", "track_failed"):
+        # spotdl gives only a title, and a playlist can hold two songs of one title
+        return (kind, data.get("link"), data.get("index") or f"#{seq}")
+    return None
 
 
 class _Lane:
     def __init__(self, cap: int) -> None:
         self.cap = cap
         self.seqs: list[int] = []
-        self.items: list[str] = []
+        self.items: list[_Item] = []
 
-    def append(self, seq: int, payload: str) -> int:
-        self.seqs.append(seq)
-        self.items.append(payload)
+    def append(self, item: _Item) -> list[_Item]:
+        """Add an event. Returns the ones that had to go for it."""
+        self.seqs.append(item[0])
+        self.items.append(item)
         # Trim in chunks rather than per event, so a long run isn't paying for
         # a list shift on every push.
         excess = len(self.items) - self.cap
-        if excess > self.cap // 10:
-            del self.seqs[:excess]
-            del self.items[:excess]
-            return excess
-        return 0
+        if excess <= self.cap // 10:
+            return []
+        gone = self.items[:excess]
+        del self.seqs[:excess]
+        del self.items[:excess]
+        return gone
 
-    def after(self, seq: int) -> int:
-        return bisect_right(self.seqs, seq)
+    def after(self, seq: int, limit: int) -> list[_Item]:
+        start = bisect_right(self.seqs, seq)
+        return self.items[start:start + limit]
 
 
 class EventBus:
@@ -59,6 +92,8 @@ class EventBus:
     def __init__(self, maxlen: int = 60_000, log_maxlen: int = 600) -> None:
         self._control = _Lane(maxlen)
         self._bulk = _Lane(log_maxlen)
+        # Trimmed from the control lane but still needed, each under its own number
+        self._pinned: dict[tuple[Any, ...], _Item] = {}
         self._lock = threading.Lock()
         self._seq = 0
         self._closed = False
@@ -71,9 +106,15 @@ class EventBus:
             if self._closed:
                 return
             self._seq += 1
+            if kind in LOG_EVENTS:
+                self._dropped += len(self._bulk.append((self._seq, payload, None)))
+                return
             # A type nobody listed is kept: the page may be waiting for it.
-            lane = self._bulk if kind in LOG_EVENTS else self._control
-            self._dropped += lane.append(self._seq, payload)
+            gone = self._control.append((self._seq, payload, _pin(kind, self._seq, data)))
+            if gone:
+                before = len(self._pinned)
+                self._pinned.update({item[2]: item for item in gone if item[2] is not None})
+                self._dropped += len(gone) - (len(self._pinned) - before)
 
     def read(self, after: int = 0, limit: int = 500) -> list[tuple[int, str]]:
         """Events with a sequence number above `after`, oldest first.
@@ -82,18 +123,11 @@ class EventBus:
         pushed, so a replay is indistinguishable from having watched live.
         """
         with self._lock:
-            c, b = self._control.after(after), self._bulk.after(after)
-            cs, ci = self._control.seqs, self._control.items
-            bs, bi = self._bulk.seqs, self._bulk.items
-            out: list[tuple[int, str]] = []
-            while len(out) < limit and (c < len(cs) or b < len(bs)):
-                if b >= len(bs) or (c < len(cs) and cs[c] < bs[b]):
-                    out.append((cs[c], ci[c]))
-                    c += 1
-                else:
-                    out.append((bs[b], bi[b]))
-                    b += 1
-            return out
+            found = self._control.after(after, limit) + self._bulk.after(after, limit)
+            if self._pinned and after < self._control.seqs[0]:
+                found += [item for item in self._pinned.values() if item[0] > after]
+        found.sort(key=lambda item: item[0])
+        return [(seq, payload) for seq, payload, _ in found[:limit]]
 
     @property
     def last_seq(self) -> int:
@@ -117,4 +151,4 @@ class EventBus:
 
     def __len__(self) -> int:
         with self._lock:
-            return len(self._control.items) + len(self._bulk.items)
+            return len(self._pinned) + len(self._control.items) + len(self._bulk.items)
