@@ -89,7 +89,7 @@ _SWEARING = re.compile(r"(?<!\w)(?:\w*f[u*]ck\w*|(?:bull|dip|horse)?sh[i*]t(?:s|
 def fold(text: str) -> str:
     """Lowercase, accents off, "&" as "and": the form two titles are compared in.
 
-    tidy._norm also folds titles, for file names: it drops everything but the
+    tidy.plain_name also folds titles, for file names: it drops everything but the
     letters and digits. Here the words have to survive, and "&" is one.
     """
     kept: list[str] = []

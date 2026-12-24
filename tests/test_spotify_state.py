@@ -129,6 +129,18 @@ def test_artist_pages_match_files_by_name(tmp_path):
     assert list(d.match_files("Artist", tracks)) == ["id2"]
 
 
+def test_songs_in_another_alphabet_dont_all_get_one_file(tmp_path):
+    # Only a to z used to count, so all of these had the same, empty, name
+    d = SpotifyDownloader(tmp_path, LOG)
+    names = ["봄날", "Бумер", "東京", "!!!"]
+    listed = [{**s, "name": name, "artists": ["방탄소년단"] if name != "!!!" else ["!!!"]}
+              for s, name in zip(songs(4, "Artist"), names, strict=True)]
+    tracks = d.tracks_from_songs(listed, "artist")
+    file = old_file(tmp_path / "Artist", "봄날 - 방탄소년단.mp3")
+    old_file(tmp_path / "Artist", "….mp3")
+    assert d.match_files("Artist", tracks) == {"id1": file}
+
+
 def test_reconcile_marks_fresh_files_done_and_errors_failed(tmp_path):
     d = SpotifyDownloader(tmp_path, LOG)
     tracks = d.tracks_from_songs(songs(), "playlist")

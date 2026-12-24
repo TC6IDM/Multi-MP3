@@ -3,7 +3,6 @@ import logging
 import os
 import re
 import threading
-import unicodedata
 from collections.abc import Callable, Collection
 from datetime import datetime
 from pathlib import Path
@@ -16,6 +15,7 @@ from src.layout import set_aside
 from src.settings import Audio, lane
 from src.songfile import is_song
 from src.state import DONE, FAILED, PENDING, SETTLED, PlaylistState, StateStore
+from src.tidy import plain_name
 from src.utils import spotdl_command, spotdl_python
 
 SPOTDL_RUNNER = Path(__file__).with_name("spotdl_runner.py")
@@ -56,11 +56,6 @@ def spotdl_folder_name(name: str) -> str:
 def _without_forbidden(name: str) -> str:
     out = "".join(c for c in name if c not in "/?\\*|<>")
     return out.replace('"', "'").replace(":", "-")
-
-
-def _norm(text: str) -> str:
-    # NFC first: "é" in two characters kept its "e", and in one it didn't
-    return re.sub(r"[^0-9a-z]+", "", unicodedata.normalize("NFC", text).lower())
 
 
 class SpotifyDownloader(BaseDownloader):
@@ -218,7 +213,7 @@ class SpotifyDownloader(BaseDownloader):
 
     @staticmethod
     def _name_key(track: dict[str, Any]) -> str:
-        return _norm(f"{track.get('title', '')} - {', '.join(track.get('artists') or [])}")
+        return plain_name(f"{track.get('title', '')} - {', '.join(track.get('artists') or [])}")
 
     def match_files(self, folder: str, tracks: list[dict[str, Any]]) -> dict[str, Path]:
         """Which file on disk belongs to which track: by the number in the
@@ -233,15 +228,17 @@ class SpotifyDownloader(BaseDownloader):
         try:
             for p in directory.iterdir():
                 if is_song(p) and p.is_file():
-                    by_name.setdefault(_norm(_LEADING_NUMBER.sub("", p.stem)), p)
+                    by_name.setdefault(plain_name(_LEADING_NUMBER.sub("", p.stem)), p)
         except OSError:
             return {}
-        found = {t["key"]: by_name[k] for t in tracks if (k := self._name_key(t)) in by_name}
+        # An empty key is a name with no letter in it. This kept only a to z once, and
+        # every Korean or Russian song on an artist's page took the same file (#91).
+        found = {t["key"]: by_name[k] for t in tracks if (k := self._name_key(t)) and k in by_name}
         # Tidied files are named after the song alone ("Song.mp3", plan_for):
         # match those by title, where exactly one track has that title.
         titles: dict[str, list[str]] = {}
         for t in tracks:
-            titles.setdefault(_norm(str(t.get("title") or "")), []).append(t["key"])
+            titles.setdefault(plain_name(str(t.get("title") or "")), []).append(t["key"])
         taken = set(found.values())
         for k, keys in titles.items():
             hit = by_name.get(k)

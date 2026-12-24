@@ -183,7 +183,7 @@ def _plain(text: str) -> str:
     return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
 
 
-def _norm(text: str) -> str:
+def plain_name(text: str) -> str:
     return re.sub(r"[\W_]+", "", _plain(text))
 
 
@@ -261,7 +261,9 @@ def song_for(provider: str, t: dict[str, Any]) -> tuple[str, str | None]:
 
 def title_counts(st: PlaylistState) -> Counter[str]:
     """How many of a record's songs have each title. Only Spotify's names need it."""
-    return Counter(_norm(str(t.get("title") or "")) for t in st.ordered()) if st.provider == "spotify" else Counter()
+    if st.provider != "spotify":
+        return Counter()
+    return Counter(plain_name(str(t.get("title") or "")) for t in st.ordered())
 
 
 def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
@@ -304,7 +306,7 @@ def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
         # every other file, unless another song in the record has the same
         # title (an artist page's two "Intro"s): those keep the artist, or
         # tidying would rename them over each other on every run.
-        same = (title_counts(st) if titles is None else titles)[_norm(title)]
+        same = (title_counts(st) if titles is None else titles)[plain_name(title)]
         artists = ", ".join(a for a in (t.get("artists") or []) if a)
         label = f"{title} - {artists}" if same > 1 and artists else title
         name = _not_a_device(safe_filename(label)) or "Track"
@@ -332,8 +334,8 @@ def _could_be(mangled: str, title: str) -> bool:
     """Does `title` fit what is still readable of a title that lost letters to
     U+FFFD? If not, the record pairs the track with some other song's file, and
     naming the file after its tag would only make the mix-up permanent."""
-    pieces = [re.escape(_norm(piece)) for piece in mangled.split("\ufffd")]
-    return re.fullmatch(".*".join(pieces), _norm(title)) is not None
+    pieces = [re.escape(plain_name(piece)) for piece in mangled.split("\ufffd")]
+    return re.fullmatch(".*".join(pieces), plain_name(title)) is not None
 
 
 @dataclass
@@ -606,7 +608,7 @@ def match_files(folder: Path, tracks: list[dict[str, Any]], number_key: str = "i
             claimed.add(best)
     for t in tracks:
         key = str(t["key"])
-        if key in found or t.get(number_key) is None or not _norm(str(t.get("title") or "")):
+        if key in found or t.get(number_key) is None or not plain_name(str(t.get("title") or "")):
             continue
         fits = [p for p in files if p not in claimed and _fits(stems[p], titles[key])]
         if len(fits) == 1:
@@ -866,7 +868,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
     # songs that left the playlist before _removed/ existed.
     if not shared_folder and not st.is_new:
         owned = {p for t in st.ordered() if (p := st.file_path(t)) is not None}
-        keys = [_title_keys(str(t.get("title") or "")) for t in tracks if _norm(str(t.get("title") or ""))]
+        keys = [_title_keys(str(t.get("title") or "")) for t in tracks if plain_name(str(t.get("title") or ""))]
         for path in numbered_files(folder):
             if path in owned or path in foreign or _mtime(path) >= since or _mtime(path) == 0.0:
                 continue
