@@ -245,6 +245,15 @@ function toast(message, kind) {
   setTimeout(() => el.remove(), kind === 'bad' ? 8000 : 5000);
 }
 function announce(message) { setText($('announcer'), message); }
+function extLink(href, text, cls) {
+  const a = mk('a', cls || '', text);
+  a.href = href;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  return a;
+}
+// 409: the server refuses to touch records or yt-dlp while a run uses them.
+function apiErrorText(e) { return e.status === 409 ? 'Wait for the current download to finish first.' : e.message; }
 
 function confirmDialog({ title, body, ok = 'OK' }) {
   const dlg = $('confirm');
@@ -363,14 +372,15 @@ const STATUS_LABEL = {
   completed: 'All done', partial: 'Finished — tracks left', failed: 'Run failed', cancelled: 'Stopped',
 };
 let runState = 'idle';
+// Stopping counts: the run still owns its files until the server says it ended.
+function isBusy() { return runState === 'running' || runState === 'stopping'; }
 function setRunStatus(state) {
   runState = state;
   const el = $('run-status');
   setAttr(el, 'data-state', state);
   setText($('run-status-label'), STATUS_LABEL[state] || state);
-  const busy = state === 'running' || state === 'stopping';
   $('btn-cancel').disabled = state !== 'running';
-  $('btn-reset-all').disabled = busy;
+  $('btn-reset-all').disabled = isBusy();
   renderStartButton();
 }
 
@@ -390,7 +400,7 @@ async function pollStatus() {
       // A refreshed page, or the next queued job starting: replay its events.
       attachToJob(s.current_job_id, { switchTab: firstPoll && !START_TAB });
     }
-  } else if (runState === 'running' || runState === 'stopping') {
+  } else if (isBusy()) {
     // Finished while the stream was down; the History tab has the outcome.
     setRunStatus('idle');
   }
@@ -529,11 +539,7 @@ function renderLinks() {
     label.addEventListener('change', () => { entry().label = label.value.trim(); saveEntries(); });
     label.addEventListener('keydown', ev => { if (ev.key === 'Enter') label.blur(); });
     main.appendChild(label);
-    const a = mk('a', 'link-url', shortUrl(e.url));
-    a.href = e.url;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    main.appendChild(a);
+    main.appendChild(extLink(e.url, shortUrl(e.url), 'link-url'));
     row.appendChild(main);
 
     const [cls, text] = syncBadge(e.record);
@@ -630,7 +636,7 @@ function renderChips() {
       cb.name = 'provider';
       cb.value = p;
       cb.checked = true;
-      cb.addEventListener('change', () => { renderParsePreview(); renderStartButton(); });
+      cb.addEventListener('change', renderStartButton);
       chip.appendChild(cb);
       chip.appendChild(brandMark(p, 15));
       chip.appendChild(mk('span', '', PROVIDER_BRANDS[p].label));
@@ -649,9 +655,8 @@ function renderStartButton() {
   const providers = selectedProviders();
   const picked = linkEntries.filter(e => e.enabled && providers.includes(e.provider));
   const from = PROVIDER_ORDER.filter(p => picked.some(e => e.provider === p)).map(p => PROVIDER_BRANDS[p].label);
-  const busy = runState === 'running' || runState === 'stopping';
   setText($('btn-start-label'), picked.length
-    ? `${busy ? 'Queue' : 'Download'} ${plural(picked.length, 'playlist')}` : 'No playlists selected');
+    ? `${isBusy() ? 'Queue' : 'Download'} ${plural(picked.length, 'playlist')}` : 'No playlists selected');
   setText($('btn-start-from'), picked.length ? `from ${listJoin(from)}` : '');
   $('btn-start').disabled = picked.length === 0;
 }
@@ -1246,8 +1251,7 @@ function ensureCard(provider, linkId) {
   toggle.addEventListener('click', () => toggleTracks(provider, linkId));
 
   const main = mk('div', 'pl-main');
-  const name = mk('a', 'pl-name');
-  if (/^https?:\/\//i.test(linkId)) { name.href = linkId; name.target = '_blank'; name.rel = 'noopener noreferrer'; }
+  const name = /^https?:\/\//i.test(linkId) ? extLink(linkId, '', 'pl-name') : mk('a', 'pl-name');
   const sub = mk('div', 'pl-sub');
   const state = mk('span', 'pl-state');
   const stateIcon = icon('clock');
@@ -1437,7 +1441,7 @@ function renderLibrary() {
   root.textContent = '';
   const q = $('lib-search').value.trim().toLowerCase();
   const items = q ? libItems.filter(i => (i.name || '').toLowerCase().includes(q) || (i.folder || '').toLowerCase().includes(q)) : libItems;
-  $('btn-reset-all').disabled = !libItems.some(i => i.key) || runState === 'running';
+  $('btn-reset-all').disabled = !libItems.some(i => i.key) || isBusy();
   if (!items.length) {
     root.appendChild(mk('p', 'empty', q ? 'No playlists match that search.' : 'Nothing downloaded yet.'));
     return;
@@ -1491,7 +1495,7 @@ function libraryRow(it) {
   if (it.key && it.total) {
     const bar = mk('div', 'bar');
     const fill = mk('div', 'fill');
-    fill.style.width = Math.round(it.done / it.total * 100) + '%';
+    setWidth(fill, Math.round(it.done / it.total * 100));
     bar.appendChild(fill);
     progress.appendChild(bar);
   }
@@ -1524,7 +1528,7 @@ async function retryAndRun(items) {
   try {
     const r = await api('/api/state/retry', { method: 'POST', body: { targets: items.map(i => ({ provider: i.provider, key: i.key })) } });
     toast(`Retrying ${plural(r.tracks, 'track')}.`);
-  } catch (e) { toast(e.status === 409 ? 'Wait for the current download to finish first.' : e.message, 'bad'); return; }
+  } catch (e) { toast(apiErrorText(e), 'bad'); return; }
   const byProvider = [...new Set(items.map(i => i.provider))];
   launchJob(items.map(i => i.url).join('\n'), byProvider);
 }
@@ -1541,7 +1545,7 @@ async function resetProgress(targets, name) {
   try {
     const r = await api('/api/state/reset', { method: 'POST', body: targets ? { targets } : {} });
     toast(`Reset ${plural(r.reset, 'playlist')}. Run it again to re-download.`);
-  } catch (e) { toast(e.status === 409 ? 'Wait for the current download to finish first.' : e.message, 'bad'); }
+  } catch (e) { toast(apiErrorText(e), 'bad'); }
   loadLibrary(true);
 }
 $('btn-reset-all').addEventListener('click', () => resetProgress(null));
@@ -1566,13 +1570,6 @@ $('btn-report').addEventListener('click', async () => {
   $('failed-report').hidden = !reportOpen;
   if (reportOpen) renderReport(await api('/api/report/failed'));
 });
-function searchLink(label, url) {
-  const a = mk('a', '', label);
-  a.href = url;
-  a.target = '_blank';
-  a.rel = 'noopener noreferrer';
-  return a;
-}
 function renderReport(report) {
   const root = $('failed-report');
   root.textContent = '';
@@ -1580,9 +1577,7 @@ function renderReport(report) {
   const total = report.reduce((s, r) => s + r.tracks.length, 0);
   head.appendChild(mk('h2', '', total ? `${plural(total, 'track')} couldn’t be downloaded` : 'Nothing failed'));
   const actions = mk('div', 'actions');
-  const txt = mk('a', 'btn btn-sm btn-ghost');
-  txt.href = '/api/report/failed.txt';
-  txt.target = '_blank';
+  const txt = extLink('/api/report/failed.txt', '', 'btn btn-sm btn-ghost');
   txt.append(icon('file'), document.createTextNode('Open as text'));
   actions.appendChild(txt);
   head.appendChild(actions);
@@ -1602,8 +1597,8 @@ function renderReport(report) {
       row.appendChild(mk('span', 'num', String(t.index)));
       row.appendChild(mk('span', '', [t.artists[0], t.title].filter(Boolean).join(' – ')));
       const q = encodeURIComponent(t.query);
-      row.appendChild(searchLink('YouTube', 'https://www.youtube.com/results?search_query=' + q));
-      row.appendChild(searchLink('SoundCloud', 'https://soundcloud.com/search?q=' + q));
+      row.appendChild(extLink('https://www.youtube.com/results?search_query=' + q, 'YouTube'));
+      row.appendChild(extLink('https://soundcloud.com/search?q=' + q, 'SoundCloud'));
       row.appendChild(mk('span', 'why', (t.status === 'unavailable' ? 'Unavailable: ' : '') + t.error));
       group.appendChild(row);
     }
@@ -1689,7 +1684,7 @@ $('btn-update-ytdlp').addEventListener('click', async () => {
       : 'Update failed: ' + r.error);
   } catch (e) {
     out.className = 'result bad';
-    setText(out, e.status === 409 ? 'Wait for the current download to finish first.' : e.message);
+    setText(out, apiErrorText(e));
   }
   $('btn-update-ytdlp').disabled = false;
   loadSystem();
