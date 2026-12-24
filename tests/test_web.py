@@ -1,3 +1,5 @@
+import asyncio
+import base64
 import gc
 import json
 import logging
@@ -388,9 +390,7 @@ def test_failed_report_and_retry(client):
 
 # ── Optional login ────────────────────────────────────────────────────
 
-def test_basic_auth_middleware():
-    import base64
-
+def test_basic_auth_middleware(monkeypatch):
     from fastapi import FastAPI
 
     inner = FastAPI()
@@ -402,6 +402,7 @@ def test_basic_auth_middleware():
     inner.add_middleware(web_app.BasicAuth, username="me", password="pw")
     c = TestClient(inner)
     assert c.get("/x").status_code == 401
+    monkeypatch.setattr(web_app, "WRONG_LOGIN_SECONDS", 0)
     bad = base64.b64encode(b"me:nope").decode()
     assert c.get("/x", headers={"Authorization": f"Basic {bad}"}).status_code == 401
     good = base64.b64encode(b"me:pw").decode()
@@ -669,7 +670,37 @@ def test_a_job_nobody_knows_ends_the_stream(client):
 
 # ── Behind a login ────────────────────────────────────────────────────
 
-def test_a_login_covers_every_address(client):
+def test_a_wrong_password_waits_and_a_right_one_doesnt(monkeypatch):
+    seen = []
+
+    async def sleep(seconds):
+        seen.append(seconds)
+
+    async def app(scope, receive, send):
+        seen.append("in")
+
+    async def send(message):
+        seen.append(message.get("status") or message.get("code"))
+
+    monkeypatch.setattr(web_app.asyncio, "sleep", sleep)
+    auth = web_app.BasicAuth(app, "me", "pw")
+
+    def ask(kind, login=None):
+        seen.clear()
+        headers = [(b"authorization", b"Basic " + base64.b64encode(login))] if login else []
+        asyncio.run(auth({"type": kind, "headers": headers}, None, send))
+        return [s for s in seen if s is not None]
+
+    assert ask("http", b"me:pw") == ["in"]
+    assert ask("http") == [401]                     # a browser's first try, before it asks for the login
+    assert ask("http", b"me:nope") == [web_app.WRONG_LOGIN_SECONDS, 401]
+    # A WebSocket went past the login. Nothing uses one yet; the first that did would have been open.
+    assert ask("websocket") == [1008] and ask("websocket", b"me:pw") == ["in"]
+    assert ask("lifespan") == ["in"]
+
+
+def test_a_login_covers_every_address(client, monkeypatch):
+    monkeypatch.setattr(web_app, "WRONG_LOGIN_SECONDS", 0)
     guarded = TestClient(web_app.BasicAuth(web_app.app, "me", "pw"), base_url="http://localhost:8080")
     _bus_with("secretjob", 1)
     pages = ["/", "/static/style.css", "/api/status", "/api/jobs/secretjob/events", "/docs", "/openapi.json",

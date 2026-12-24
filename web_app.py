@@ -96,6 +96,11 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
 app = FastAPI(title="Multi-MP3", version="2.1.0", lifespan=lifespan)
 
 
+# A wrong password waits this long for its answer: guessing takes for ever, and
+# somebody who mistyped theirs hardly notices.
+WRONG_LOGIN_SECONDS = 1.0
+
+
 class BasicAuth:
     """Optional login (WEB_USERNAME + WEB_PASSWORD).
 
@@ -124,12 +129,19 @@ class BasicAuth:
         return right_user and right_password
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
-        if scope["type"] != "http":
+        if scope["type"] == "lifespan":
             await self.app(scope, receive, send)
             return
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
-        if self._ok(headers.get("authorization", "")):
+        given = headers.get("authorization", "")
+        if self._ok(given):
             await self.app(scope, receive, send)
+            return
+        if given:                       # a browser's first request has none: that one is asked at once
+            await asyncio.sleep(WRONG_LOGIN_SECONDS)
+        if scope["type"] == "websocket":
+            # There are none yet. One added later would have been open to everybody.
+            await send({"type": "websocket.close", "code": 1008})
             return
         await send({"type": "http.response.start", "status": 401, "headers": [
             (b"www-authenticate", b'Basic realm="Multi-MP3", charset="UTF-8"'),
