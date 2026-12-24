@@ -366,7 +366,7 @@ class BaseDownloader(ABC):
     def search_and_download(self, title: str, artists: list[str],
                             playlist_dir: str, position: int | None = None,
                             padding: int = 2,
-                            duration: float | None = None,
+                            duration: float | None = None, explicit: bool = False,
                             on_log: Callable[[str], None] | None = None) -> tuple[Scored | None, str]:
         """Last-resort recovery for a single track.
 
@@ -380,7 +380,7 @@ class BaseDownloader(ABC):
         SearchError if YouTube couldn't be asked.
         """
         artist_str = ", ".join(a for a in artists if a)
-        want = Want(title.strip(), [a for a in artists if a], duration)
+        want = Want(title.strip(), [a for a in artists if a], duration, explicit=explicit)
         query = want.query
         if not query:
             return None, "no title to search for"

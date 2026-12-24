@@ -18,7 +18,8 @@ playlist says the song is, and the best one is used only if it's close enough:
                be trusted when the length agrees too.
   - artist   — a bonus when any of the artists shows up in the title or channel.
   - versions — "remix", "slowed", "live", "1 hour" and the like in the upload
-               but not in the song mean a different recording.
+               but not in the song mean a different recording. So do "clean" and
+               "radio edit" for a song Spotify marks as explicit.
 
 Pure functions only: the searching and downloading live in
 src/downloaders/youtube.py, and tests/test_match.py runs on real results.
@@ -68,6 +69,9 @@ _YEAR = re.compile(r"^(?:19|20)\d\d$")
 # "Re-Mastered" is "remastered". Only this word: a "Re-Edit" or "Re-Rub" is
 # another version of the song, and its "re" has to keep counting.
 _REMASTER = re.compile(r"\bre[\s-]+(?=master(?:ed)?\b)")
+# An upload with the swear words cut or muted (#99).
+_CENSORED = re.compile(r"\b(?:clean|censored|radio\s+(?:edit|version|mix)"
+                       r"|no\s+(?:swearing|cussing|cursing|profanity)|swear[\s-]*free)\b")
 _SWEARING = re.compile(r"[\w*]*(?:fuck|f\*ck|shit|cunt|bitch|nigg|pussy|dick|cock|whore|slut)[\w*]*", re.I)
 
 
@@ -157,6 +161,7 @@ class Want:
     # All we know is who uploaded it, on SoundCloud often the producer or a
     # label: someone else being named as the artist is no surprise then.
     by_uploader: bool = False
+    explicit: bool = False             # Spotify's flag: a cut without the swearing isn't it
 
     @property
     def query(self) -> str:
@@ -247,6 +252,12 @@ def score(want: Want, cand: Candidate) -> Scored:
     if versions:
         total -= min(0.6, 0.3 * len(versions))
         why.append("version: " + ", ".join(sorted(versions)))
+
+    if want.explicit:
+        censored = _CENSORED.search(fold(cand.title))
+        if censored and not set(tokens(censored.group())) <= song_words | artist_words:
+            total -= 0.3
+            why.append(f"censored: {censored.group()}")
 
     # Tie-breaks: official audio over a video with a skit, a popular upload over a reupload.
     low = fold(cand.title + " " + cand.channel)

@@ -41,7 +41,7 @@ sys.path[:] = [p for p in sys.path if os.path.abspath(p or os.getcwd()) != _HERE
 MARKER = "@@MULTIMP3_SONGS@@"
 ABORTED = 3     # the exit code when there was no answer to go on
 FIELDS = ("url", "song_id", "name", "artists", "duration", "album_name", "track_number",
-          "disc_number", "list_name", "list_url", "list_position", "list_length", "cover_url")
+          "disc_number", "list_name", "list_url", "list_position", "list_length", "cover_url", "explicit")
 
 
 def in_folder(template: str, folder: str) -> str:

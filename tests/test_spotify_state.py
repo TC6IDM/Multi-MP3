@@ -515,6 +515,18 @@ def test_a_recovered_song_replaces_nothing_until_it_is_complete(tmp_path, monkey
     assert list(old.parent.iterdir()) == [old]          # no leftovers
 
 
+def test_the_search_knows_a_song_is_explicit(tmp_path):
+    listing = [{**s, "explicit": i == 1} for i, s in enumerate(songs(2))]
+    tracks = SpotifyDownloader.tracks_from_songs(listing, "playlist")
+    st = StateStore(tmp_path).open("spotify", LINK)
+    st.sync_tracks(tracks)
+    assert [t["explicit"] for t in st.ordered()] == [False, True]
+    d, asked = SpotifyDownloader(tmp_path, LOG), []
+    d.matcher.find = lambda want: asked.append(want.explicit) or (None, None)   # type: ignore[method-assign]
+    d.search_and_download("Song", ["A"], "PL", explicit=True)
+    assert asked == [True]
+
+
 @pytest.mark.parametrize("answers, tried", [
     ("xxx", ["1", "2", "3"]),                           # YouTube is refusing: stop asking
     ("xx-xx-", ["1", "2", "3", "4", "5", "6"]),         # it answers in between: carry on

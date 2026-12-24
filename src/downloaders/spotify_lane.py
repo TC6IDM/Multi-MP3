@@ -246,7 +246,7 @@ class SpotifyLane:
                 found, why = self.downloader.search_and_download(
                     title=title, artists=t.get("artists") or [], playlist_dir=ln.folder,
                     position=t.get("file_index"), padding=padding,
-                    duration=ms / 1000 if ms else None, on_log=say,
+                    duration=ms / 1000 if ms else None, explicit=bool(t.get("explicit")), on_log=say,
                 )
                 unanswered = 0
             except SearchError as e:

@@ -5,6 +5,8 @@ that failed with "This video is DRM protected" (Ryan C. produced it; on
 YouTube it's Freddie Dredd's).
 """
 
+import pytest
+
 from src.match import ACCEPT, Candidate, Want, best, score
 
 DARKO = [
@@ -78,6 +80,27 @@ def test_an_uploader_who_isnt_the_artist_is_no_surprise_on_soundcloud():
     assert score(want, DARKO[0]).score >= ACCEPT                    # on the artist's own channel
     reupload = Candidate("x", "Freddie Dredd - Darko", "some channel", 110)
     assert score(want, reupload).score < ACCEPT                     # nobody vouches for this one
+
+
+@pytest.mark.parametrize("title, fine", [
+    ("Artist - Song", True), ("Artist - Song (Explicit)", True), ("Artist - Song (Uncensored)", True),
+    ("Artist - Song (Clean)", False), ("Artist - Song [Radio Edit]", False), ("Artist - Song (Radio Version)", False),
+    ("Artist - Song (No Swearing)", False), ("Artist - Song CLEAN", False), ("Artist - Song (Censored)", False),
+])
+def test_an_explicit_song_isnt_replaced_by_its_clean_cut(title, fine):
+    upload = Candidate("x", title, "Artist", 200, 1_000_000)
+    assert (score(Want("Song", ["Artist"], 200, explicit=True), upload).score >= ACCEPT) is fine
+    if "Censored" not in title and "Swearing" not in title:
+        assert score(Want("Song", ["Artist"], 200), upload).score >= ACCEPT        # no swearing to lose
+
+
+def test_clean_in_the_songs_own_name_is_just_its_name():
+    clean = Want("Clean", ["Someone"], 200, explicit=True)
+    assert score(clean, Candidate("x", "Someone - Clean", "Someone", 200)).score >= ACCEPT
+    bandit = Want("Rather Be", ["Clean Bandit"], 227, explicit=True)
+    assert score(bandit, Candidate("x", "Clean Bandit - Rather Be", "Clean Bandit", 228)).score >= ACCEPT
+    edit = Want("Song - Radio Edit", ["Artist"], 200, explicit=True)
+    assert score(edit, Candidate("x", "Artist - Song (Radio Edit)", "Artist", 200)).score >= ACCEPT
 
 
 def test_song_and_artist_the_other_way_round():

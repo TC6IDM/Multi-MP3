@@ -156,7 +156,7 @@ class SpotifyDownloader(BaseDownloader):
                 "url": s.get("url"), "title": s.get("name") or "",
                 "artists": [a for a in (s.get("artists") or []) if a],
                 "duration_ms": int(float(s.get("duration") or 0) * 1000),
-                "file_index": file_index,
+                "file_index": file_index, "explicit": bool(s.get("explicit")),
             })
         return out
 
