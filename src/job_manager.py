@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
 import threading
 import time
 import uuid
@@ -11,7 +13,13 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
+from src.loudness import replace_file
+
 FINISHED = ("completed", "partial", "failed", "cancelled")
+# Jobs kept in the history file; older finished runs age out so the file does
+# not grow forever (every job carries its full link list).
+HISTORY_LIMIT = 200
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -68,39 +76,102 @@ class JobManager:
         self._current_job_id: str | None = None
         self._cancel_event = threading.Event()
         self._history_path: Path | None = None
+        self._history_write_lock = threading.Lock()
 
     def set_history_path(self, path: Path) -> None:
+        """Point at the history file and load it.
+
+        The server calls this once at startup (lifespan). Requests must not:
+        GET/POST /api/jobs used to call it every time, re-reading and re-parsing
+        jobs.json on each request.
+        """
         self._history_path = path
         self._load_history()
 
     def _load_history(self) -> None:
-        if self._history_path and self._history_path.exists():
-            try:
-                data = json.loads(self._history_path.read_text(encoding="utf-8"))
-                known = {f.name for f in fields(Job)}
-                with self._lock:
-                    for jd in data:
-                        job = Job(**{k: v for k, v in jd.items() if k in known})
-                        # Never let a reload clobber a live job. A job saved as
-                        # queued/running by a server that has since stopped
-                        # will never run: show it as cancelled.
-                        if job.job_id in self._jobs and self._jobs[job.job_id].status not in FINISHED:
-                            continue
-                        if job.status not in FINISHED:
-                            job.status = "cancelled"
-                        self._jobs[job.job_id] = job
-            except Exception:
-                pass
+        if not self._history_path or not self._history_path.exists():
+            return
+        try:
+            data = json.loads(self._history_path.read_text(encoding="utf-8"))
+            if not isinstance(data, list):
+                raise ValueError("expected a JSON list of jobs")
+        except (OSError, ValueError) as exc:
+            # This used to be swallowed (except: pass), so a corrupt history
+            # vanished and the next save overwrote the only copy. Keep the bad
+            # file for inspection and say why the History tab is empty.
+            logger.warning(f"⚠️ Could not read job history {self._history_path}: {exc}")
+            self._keep_bad_history()
+            return
+        known = {f.name for f in fields(Job)}
+        with self._lock:
+            for jd in data:
+                if not isinstance(jd, dict) or not jd.get("job_id") or not jd.get("status"):
+                    logger.warning("⚠️ Skipping a job history entry with no id or status")
+                    continue
+                try:
+                    job = Job(**{k: v for k, v in jd.items() if k in known})
+                except (TypeError, ValueError) as exc:
+                    logger.warning(f"⚠️ Skipping malformed job history entry: {exc}")
+                    continue
+                # Never let a reload clobber a live job. A job saved as
+                # queued/running by a server that has since stopped
+                # will never run: show it as cancelled.
+                if job.job_id in self._jobs and self._jobs[job.job_id].status not in FINISHED:
+                    continue
+                if job.status not in FINISHED:
+                    job.status = "cancelled"
+                self._jobs[job.job_id] = job
+            self._prune_history_locked()
+
+    def _keep_bad_history(self) -> None:
+        if not self._history_path:
+            return
+        bad = self._history_path.with_name(self._history_path.name + ".bad")
+        try:
+            os.replace(self._history_path, bad)
+        except OSError as exc:
+            logger.warning(f"⚠️ Could not keep corrupt job history as {bad.name}: {exc}")
+
+    def _prune_history_locked(self) -> None:
+        """Keep the newest HISTORY_LIMIT jobs; unfinished ones are never dropped."""
+        if len(self._jobs) <= HISTORY_LIMIT:
+            return
+        keep = {j.job_id for j in self._jobs.values() if j.status not in FINISHED}
+        if self._current_job_id:
+            keep.add(self._current_job_id)
+        others = sorted(
+            (j for j in self._jobs.values() if j.job_id not in keep),
+            key=lambda j: j.created_at, reverse=True,
+        )
+        keep.update(j.job_id for j in others[: max(0, HISTORY_LIMIT - len(keep))])
+        for job_id in list(self._jobs):
+            if job_id not in keep:
+                del self._jobs[job_id]
 
     def _save_history(self) -> None:
-        if self._history_path:
+        if not self._history_path:
+            return
+        # Hold the write lock across snapshot + write: two threads saving at
+        # once used to write the same file outside the lock, and the older
+        # snapshot could land last. The temp file makes the swap atomic, so a
+        # crash mid-write leaves the previous jobs.json intact. Retried, because
+        # Windows refuses to replace a file something has open (an antivirus
+        # scan, an editor), and this save would be lost.
+        with self._history_write_lock:
+            with self._lock:
+                self._prune_history_locked()
+                data = [j.to_dict() for j in self._jobs.values()]
+            tmp = self._history_path.with_name(self._history_path.name + ".tmp")
             try:
                 self._history_path.parent.mkdir(parents=True, exist_ok=True)
-                with self._lock:
-                    data = [j.to_dict() for j in self._jobs.values()]
-                self._history_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-            except Exception:
-                pass
+                tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+                replace_file(tmp, self._history_path, attempts=3)
+            except Exception as exc:
+                logger.warning(f"⚠️ Could not save job history {self._history_path}: {exc}")
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
 
     @property
     def current_job_id(self) -> str | None:
