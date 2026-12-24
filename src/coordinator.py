@@ -17,13 +17,16 @@ from src.links import read_links
 from src.models import CODE_FAILED, CODE_GONE, CODE_OK, ENGINE_PROVIDERS, PROVIDER_LABELS, PROVIDERS, LinkResult
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import DEFAULT_SPEED, Lane, audio, effective, env_rate_override, lane, problems
-from src.state import StateStore
+from src.state import FAILED, StateStore
 from src.tidy import Finisher
 from src.tui import DownloadProgress
 
 ENGINE_DOWNLOADERS: dict[str, type[SoundCloudDownloader] | type[YouTubeDownloader]] = {
     "youtube": YouTubeDownloader, "soundcloud": SoundCloudDownloader,
 }
+
+# Failed songs named in the log at the end of a run.
+FAILED_LISTED = 20
 
 
 class Coordinator:
@@ -212,7 +215,7 @@ class Coordinator:
             v = versions()
             found = health.assess(self.output_dir, v.get("yt_dlp"), v.get("spotdl_yt_dlp"), providers)
         except Exception as e:
-            self.logger.debug(f"Health check failed: {e}")
+            self.logger.warning(f"⚠️ Couldn't check whether yt-dlp needs an update: {e}")
             return
         for item in found:
             self.logger.warning(f"🩺 {item['message']}")
@@ -234,3 +237,16 @@ class Coordinator:
         self.logger.info(
             f"📊 {t['done']}/{t['total']} tracks done · {t['failed']} failed · "
             f"{t['pending']} still to do · {t['unavailable']} unavailable")
+        # Only the count was here, so which songs those were meant looking through
+        # the Live tab or the records (#82). They don't go into the notification:
+        # that one never names a song (src/notify.py).
+        failed = [(st, track) for st in self.store.opened() for track in st.ordered()
+                  if track.get("status") == FAILED]
+        if not failed:
+            return
+        for st, track in failed[:FAILED_LISTED]:
+            reason = " ".join(str(track.get("error") or "no reason given").split())[:150]
+            self.logger.warning(f"❌ {st.data.get('name') or st.key} #{track.get('index') or '?'} "
+                                f"{track.get('title') or 'Untitled'}: {reason}")
+        if len(failed) > FAILED_LISTED:
+            self.logger.warning(f"❌ and {len(failed) - FAILED_LISTED} more failed songs")

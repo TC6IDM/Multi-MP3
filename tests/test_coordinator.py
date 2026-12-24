@@ -126,3 +126,21 @@ def test_a_run_ends_with_its_totals_and_any_advice(tmp_path, monkeypatch, caplog
 
     monkeypatch.setattr(maintenance, "versions", broken)        # advice is never worth a run
     assert process() == CODE_OK
+    assert "Couldn't check whether yt-dlp needs an update: no python" in caplog.text
+
+
+@pytest.mark.parametrize("failed, more", [(0, None), (20, None), (23, "and 3 more failed songs")])
+def test_a_run_ends_with_the_songs_that_failed(tmp_path, monkeypatch, caplog, failed, more):
+    coord, _, process = _run(tmp_path, monkeypatch, dict.fromkeys(PROVIDERS, CODE_OK))
+    st = coord.store.open("youtube", LINKS["youtube"])
+    st.update_meta(name="Mix")
+    st.sync_tracks([{"key": str(i), "id": str(i), "index": i, "title": f"Song {i}"} for i in range(1, 26)])
+    for i in range(1, failed + 1):
+        st.mark(str(i), FAILED, save=False, error="HTTP Error 500:\nserver")
+    process()
+    said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("❌")]
+    assert len(said) == min(failed, 20) + bool(more)
+    if failed:
+        assert said[0] == "❌ Mix #1 Song 1: HTTP Error 500: server"
+    if more:
+        assert said[-1].endswith(more)
