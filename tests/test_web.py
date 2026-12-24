@@ -1,10 +1,14 @@
+import gc
 import re
+import time
+import weakref
 
 import pytest
 from fastapi.testclient import TestClient
 
 import web_app
 from src import notify
+from src.event_bus import EventBus
 from src.job_manager import FINISHED, JobManager
 from src.models import CODE_PARTIAL
 from src.state import DONE, FAILED, StateStore
@@ -371,6 +375,19 @@ def test_a_run_starts_and_ends_with_its_job_events(client, monkeypatch):
     # After the page has its result and the next run has started
     assert pings == [("Multi-MP3: finished with tracks left", "1/2 tracks downloaded · 1 still to do\n"
                       "Update yt-dlp.\nThe button is on the web page's System tab.")]
+
+
+def test_a_finished_runs_event_log_is_let_go(client, monkeypatch):
+    monkeypatch.setattr(web_app, "BUS_GRACE_SECONDS", 0.2)
+    kept = []
+    monkeypatch.setattr(web_app, "EventBus", lambda: kept.append(weakref.ref(bus := EventBus())) or bus)
+    _run(client, monkeypatch, CODE_PARTIAL, {"done": 1})
+    first = kept[0]
+    until = time.monotonic() + 10
+    while first() is not None and time.monotonic() < until:
+        time.sleep(0.05)
+        gc.collect()
+    assert first() is None
 
 
 @pytest.mark.parametrize("broken", ["get_spotify_creds", "Coordinator", "_group_links", "totals"])

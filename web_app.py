@@ -272,6 +272,11 @@ def _end_job(job: Job, exit_code: int, totals: dict[str, int], advice: list[str]
     # Last: it used to come first, and a slow ntfy server kept the page and the
     # next run waiting for it (#136).
     ping(end, logger)
+    # Python keeps every logger it ever made, and through its handler each one
+    # kept its run's whole event log, tens of MB, until the server restarted (#149).
+    for handler in list(logger.handlers):
+        logger.removeHandler(handler)
+        handler.close()
 
 
 # ── Pages ────────────────────────────────────────────────────────────
