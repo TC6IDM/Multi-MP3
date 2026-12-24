@@ -302,9 +302,10 @@ export function answeredTexts(comments = [], answerers = ANSWERERS) {
   const done = new Set();
   let listed = null;
   for (const c of comments) {
+    if (!answerers.has(c.association)) continue;
     const body = String(c.body || '');
     if (body.includes(DECISIONS_MARK)) { listed = postedQuestions(body); continue; }
-    if (!listed || !answerers.has(c.association)) continue;
+    if (!listed) continue;
     for (const n of answeredNumbers(body, listed)) done.add(listed.get(n));
   }
   return done;
@@ -317,6 +318,22 @@ export function answeredTexts(comments = [], answerers = ANSWERERS) {
  */
 export function closedSettles(q) {
   return Boolean(q?.issue) && (q.issueGiven === true || new RegExp(`#${q.issue}(?!\\d)`).test(String(q.text || '')));
+}
+
+/**
+ * The questions with one for each issue or PR a stranger has open and the owner has not said yes to. Asked
+ * once (an answer, "leave it" included, holds) and settled when it is approved, merged or closed. The login
+ * is in backticks: this goes on the PR, and a bare @name there would notify them.
+ */
+export function outsideQuestions(questions, { list = [], prsRead = true } = {}, at = new Date().toISOString()) {
+  const waiting = list.filter(o => !o.approved), key = o => `${o.kind} ${o.n}`;
+  const open = new Set(waiting.map(key));
+  const kept = questions.map(q => (q.outside && !q.settled && !open.has(q.outside) && (prsRead || !q.outside.startsWith('PR'))
+    ? { ...q, settled: { at, why: 'approved, merged or closed' } } : q));
+  const asked = new Set(kept.filter(q => !q.settled).map(q => q.outside).filter(Boolean));
+  return [...kept, ...waiting.filter(o => !asked.has(key(o))).map(o => ({ at, issue: null, outside: key(o),
+    text: `${o.kind} #${o.n}, opened by \`${o.who}\` and not by you: what should happen with it?`,
+    options: ['Look at it in full and report back; nothing is merged without another yes', 'Leave it for now', 'Close it'], recommend: 'A' }))];
 }
 
 /** The PRs whose threads may hold answers: the one in hand, then older ones that carry an open question. */
@@ -361,8 +378,10 @@ export function decisionsComment(questions, attribution = '', answered = new Set
  * The comments after the last questions post: [{ author, at, body, url }]. Empty
  * when no post was made, or nobody has answered since. `seen` skips ones shown already.
  */
-export function answersSince(comments, seen = null) {
-  const list = comments || [];
+export function answersSince(comments, seen = null, answerers = ANSWERERS) {
+  // Printed as decisions to act on, so only from people with write access: on a public repo anybody
+  // can comment here, or copy the marker below.
+  const list = (comments || []).filter(c => answerers.has(c.association));
   let last = -1;
   list.forEach((c, i) => { if (String(c.body || '').includes(DECISIONS_MARK)) last = i; });
   if (last < 0) return [];

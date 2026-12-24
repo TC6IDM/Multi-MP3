@@ -5,6 +5,9 @@
 //     moves its board card to In Progress, and comments who started it.
 //     In a public repo it refuses an issue the owner did not open (exit 4) until --approved, which
 //     is only for after the owner's own yes to that issue.
+//   node .claude/skills/<prefix>-issues/work.mjs read 65 [--outside]
+//     The issue (or PR) and its comments. In a public repo, what people without write access wrote is
+//     withheld: only who and where. --outside shows it, fenced, for after the owner's yes to it.
 //   node .claude/skills/<prefix>-issues/work.mjs review 65 --note "What changed, where; PR #N"
 //     The work is finished and pushed, waiting for its PR to merge: comments the note,
 //     keeps the issue open and moves the card to In Review. The merge closes it (the PR
@@ -54,7 +57,7 @@ import { readBoard, saveBoard, forgetBoard } from './board-cache.mjs';
 import * as config from './config.mjs';
 
 import { REPO, REPO_NAME, OWNER, PROJECT } from './config.mjs';
-import { READY, AWAITING, readyMoves, isDecided, answeredLabels, parentReviewMoves, isReady, awaitsDecision, columnFor, outsideWhy } from './ready-rules.mjs';
+import { READY, AWAITING, readyMoves, isDecided, answeredLabels, parentReviewMoves, isReady, awaitsDecision, columnFor, outsideWhy, readThread } from './ready-rules.mjs';
 const pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const args = process.argv.slice(2);
 const [action, numberArg] = args;
@@ -155,6 +158,15 @@ if (action === 'ready' && !Number.isInteger(number)) {
   process.exit(0);
 }
 
+if (action === 'read' && Number.isInteger(number)) {
+  const thread = ghJson(['api', `repos/${REPO}/issues/${number}`]);
+  const comments = ghJson(['api', '--paginate', '--slurp', `repos/${REPO}/issues/${number}/comments?per_page=100`]).flat();
+  let isPrivate = false;
+  try { isPrivate = ghJson(['repo', 'view', REPO, '--json', 'isPrivate']).isPrivate; } catch { /* unknown counts as public */ }
+  console.log(readThread({ issue: thread, comments, owner: OWNER, isPrivate, outside: args.includes('--outside') }));
+  process.exit(0);
+}
+
 if (action === 'assign-down') {
   assignDown(Number.isInteger(number) ? number : undefined);
   process.exit(0);
@@ -238,7 +250,7 @@ function archiveFinishedFamilies() {
 // so every sprint handoff stopped here with the usage line).
 export const ISSUE_ACTIONS = ['start', 'review', 'done', 'handoff', 'ready', 'device-pass', 'device-fail'];
 if (!ISSUE_ACTIONS.includes(action) || !Number.isInteger(number)) {
-  console.error('usage: work.mjs start <issue> [--to <login>] | review <issue> --note "…" | done <issue> --note "…" | handoff <issue> --note "…" | device-pass <issue> --note "…" | device-fail <issue> --note "…" | tidy | ready | assign-down [issue]  [--dry]');
+  console.error('usage: work.mjs read <issue> [--outside] | start <issue> [--to <login>] | review <issue> --note "…" | done <issue> --note "…" | handoff <issue> --note "…" | device-pass <issue> --note "…" | device-fail <issue> --note "…" | tidy | ready | assign-down [issue]  [--dry]');
   process.exit(1);
 }
 

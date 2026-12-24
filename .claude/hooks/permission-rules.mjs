@@ -69,6 +69,8 @@ const verdictOf = body => {
 export function readAnswer(comments, { id, askedAt, notLogin = null, answerers = ANSWERERS }) {
   let latestAsk = null;
   for (const c of comments) {
+    // First of all: a stranger's copy of the marker below would move a bare "allow" to another request.
+    if (!answerers.has(c.association)) continue;
     const body = String(c.body || '');
     const m = body.match(/<!-- sprint-permission (P\d+) -->/);
     if (m) { latestAsk = m[1]; continue; }

@@ -47,6 +47,9 @@ test('with several asks, a bare reply answers the latest one; a named reply answ
   assert.equal(readAnswer(thread, { id: 'P2', askedAt: at(20) }).answer, 'allow');
   assert.equal(readAnswer(thread, { id: 'P1', askedAt: at(0) }).answer, 'deny', 'not the bare allow meant for P2');
   assert.equal(readAnswer([ask('P1', 0), ask('P2', 20), say('allow P1', 30)], { id: 'P1', askedAt: at(0) }).answer, 'allow', 'a late answer by id');
+  const copied = [ask('P1', 0), ask('P2', 20), { ...ask('P1', 25), login: 'stranger', association: 'NONE' }, say('allow', 30)];
+  assert.equal(readAnswer(copied, { id: 'P1', askedAt: at(0) }), null, "a stranger's copy of the marker moves no answer");
+  assert.equal(readAnswer(copied, { id: 'P2', askedAt: at(20) }).answer, 'allow');
 });
 
 test("after the wait, the sprint's own account cannot answer (Claude can comment then)", () => {
