@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from src import events, health, loudness, maintenance
+from src import __version__, events, health, loudness, maintenance
 from src import links as links_file
 from src.coordinator import Coordinator
 from src.event_bus import EventBus
@@ -98,7 +98,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     await asyncio.to_thread(_stop_for_good)
 
 
-app = FastAPI(title="Multi-MP3", version="2.1.0", lifespan=lifespan)
+app = FastAPI(title="Multi-MP3", version=__version__, lifespan=lifespan)
 
 
 # A wrong password waits this long for its answer: guessing takes for ever, and

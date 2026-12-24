@@ -46,7 +46,7 @@ Item-by-item:
 
 Responsive scores 3 rather than 4 only because touch *gestures* weren't exercised on a real device: layout was checked at 390 px in Chrome's emulation.
 
-The original audit follows, unchanged.
+**From here on it is the original audit, as it was before any of this was changed.** Kept for the record: nothing below is still to do.
 
 ---
 

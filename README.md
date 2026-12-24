@@ -78,22 +78,6 @@ The app finds `.venv-spotdl` by itself; set `SPOTDL_BIN` if spotdl lives elsewhe
 - **Browser:** allow notifications (System tab, or when you first press Download). You'll get one when a run finishes while the tab is in the background.
 - **Phone:** set `NOTIFY_URL` to an [ntfy](https://ntfy.sh) topic (`https://ntfy.sh/<your-topic>`, then subscribe to it in the ntfy app) or a Discord webhook URL. *System → Send a test* checks it works. Runs from the command line send one too.
 
-### Configuration
-
-| Variable | Default | Purpose |
-|----------|---------|---------|
-| `OUTPUT_DIR` | `downloads` | Where songs are written |
-| `LINKS_FILE` | `links.txt` | The links file the Links tab edits |
-| `NOTIFY_URL` | — | ntfy topic or Discord webhook for "run finished" pings. Anyone who guesses the name of a topic on ntfy.sh can read it, so pick an odd one |
-| `NOTIFY_TOKEN` | — | Access token, if your ntfy server asks for one |
-| `WEB_USERNAME` / `WEB_PASSWORD` | — | Require a login. Set both or neither: with only one, it doesn't start. The browser sends it unencrypted with every request, so use it on a network you trust, or behind a proxy that adds HTTPS |
-| `WEB_BIND` | `127.0.0.1` | Docker only: who can open the web UI. By default only this computer; `0.0.0.0` lets in your whole network, a phone included. Without Docker, uvicorn's `--host` does the same |
-| `ALLOWED_HOSTS` | — | Extra names the page may be opened under, separated by commas (`music.example.com`). `localhost`, IP addresses, plain computer names and `.local` names always work |
-| `SPOTDL_BIN` / `SPOTDL_PYTHON` | auto | Where spotdl and its environment's Python are |
-| `CLIENTID` / `CLIENTSECRET` | — | Optional Spotify developer app, passed to spotdl (its owner needs Premium) |
-
-Speed tuning is covered under [Speed and rate limiting](#speed-and-rate-limiting). Change the port with the `ports` mapping in `docker-compose.yml`.
-
 ### REST API
 
 | Method | Endpoint | Purpose |
@@ -201,6 +185,45 @@ When a song disappears from its Spotify, YouTube or SoundCloud playlist, its fil
 
 ---
 
+## Configuration
+
+Everything is optional. Settings go in a file called `.env`: copy `.env-example` to `.env`, change what you need and restart the app.
+
+<!-- settings: scripts/settings_table.py writes this table -->
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `OUTPUT_DIR` | downloads | Where the web UI writes songs |
+| `LINKS_FILE` | links.txt | The links file the Links tab edits |
+| `NOTIFY_URL` | — | ntfy topic or Discord webhook for "run finished" pings. Anyone who guesses the name of a topic on ntfy.sh can read it, so pick an odd one |
+| `NOTIFY_TOKEN` | — | Access token, if your ntfy server asks for one |
+| `WEB_USERNAME` / `WEB_PASSWORD` | — | Require a login. Set both or neither: with only one, it doesn't start. The browser sends it unencrypted with every request, so use it on a network you trust, or behind a proxy that adds HTTPS |
+| `WEB_BIND` | 127.0.0.1 | Docker only: who can open the web UI. By default only this computer; `0.0.0.0` lets in your whole network, a phone included. Without Docker, uvicorn's `--host` does the same |
+| `ALLOWED_HOSTS` | — | Extra names the page may be opened under, separated by commas (`music.example.com`). `localhost`, IP addresses, plain computer names and `.local` names always work |
+| `APP_UID` | 1000 | Docker on Linux only: your own user id (`id -u`). Build again after changing it |
+| `AUDIO_FORMAT` | m4a | `m4a` or `mp3`, see [Apple Music](#apple-music-copytrans) |
+| `AUDIO_QUALITY` | standard | `small`, `standard` or `best`, for MP3 only: see [Audio quality](#audio-quality) |
+| `LEVEL_VOLUME` | 1 | Even out the volume of every song. `0` turns it off |
+| `LEVEL_TARGET_LUFS` | -14 | How loud, in LUFS, from -30 to -5 |
+| `LEVEL_WORKERS` | half the processor's cores, 4 at most | Songs levelled at once, 1 to 16 |
+| `SOUNDCLOUD_WORKERS` / `YOUTUBE_WORKERS` | 3 | Songs downloading at once, 1 to 16 |
+| `SOUNDCLOUD_RATE` / `YOUTUBE_RATE` | 20 / 30 | Songs a minute to start with (instead of the learned rate) |
+| `SOUNDCLOUD_MIN_RATE` / `YOUTUBE_MIN_RATE` | 4 / 6 | The slowest it backs off to, songs a minute |
+| `SOUNDCLOUD_MAX_RATE` / `YOUTUBE_MAX_RATE` | 40 / 60 | The fastest it goes, songs a minute |
+| `SOUNDCLOUD_MAX_ATTEMPTS` / `YOUTUBE_MAX_ATTEMPTS` | 3 | Tries per song before it is recorded as failed |
+| `SPOTIFY_WORKERS` / `SPOTIFY_THREADS` | 2 / 6 | Spotify playlists at once, and spotdl's `--threads` |
+| `SOUNDCLOUD_AUTH_TOKEN` | — | Optional OAuth token. A signed-in session gets much higher limits |
+| `SOUNDCLOUD_CLIENT_ID` / `SOUNDCLOUD_CLIENT_ID_TIMEOUT` | — / 90 | Skip looking up SoundCloud's client id, or allow it more time (seconds, in all) |
+| `YOUTUBE_COOKIES` | — | A `cookies.txt`, see [Age-restricted videos](#age-restricted-youtube-videos) |
+| `YOUTUBE_SPONSORBLOCK` | 1 | Leave out [what isn't music](#the-parts-of-a-music-video-that-arent-music) in a music video. `0` turns it off |
+| `YOUTUBE_YTDLP_OPTS` / `SOUNDCLOUD_YTDLP_OPTS` | — | Your own yt-dlp options, see [Speed and rate limiting](#speed-and-rate-limiting) |
+| `CLIENTID` / `CLIENTSECRET` | — | Optional Spotify developer app, passed to spotdl (its owner needs Premium) |
+| `SPOTDL_BIN` / `SPOTDL_PYTHON` | found by itself | Where spotdl and its environment's Python are |
+<!-- /settings -->
+
+A value that makes no sense, like `SOUNDCLOUD_WORKERS=300`, is replaced by the default. The start of the run's log and *System* say so, and show what is in use. The port is the `ports` line in `docker-compose.yml`, or uvicorn's `--port`.
+
+---
+
 ## Speed and rate limiting
 
 Spotify, YouTube and SoundCloud always run **at the same time**. They're different services, so there's no reason for one to wait. Each then sets its own pace.
@@ -221,22 +244,9 @@ Spotify, YouTube and SoundCloud always run **at the same time**. They're differe
 | `balanced` (default) | 3 workers, starts at 20/min (max 40) | 3 workers, 30/min (max 60) | 2 playlists, 6 threads |
 | `fast` | 4 workers, 30/min (max 60) | 4 workers, 45/min (max 90) | 3 playlists, 8 threads |
 
-Fine-tune the balanced preset (`fast` is derived from it; `careful` ignores these):
-
-| Variable | Default | Purpose |
-|----------|---------|---------|
-| `SOUNDCLOUD_WORKERS` / `YOUTUBE_WORKERS` | 3 | Tracks in flight at once, 1 to 16 |
-| `SOUNDCLOUD_RATE` / `YOUTUBE_RATE` | 20 / 30 | Starting tracks per minute (overrides the learned rate) |
-| `SOUNDCLOUD_MAX_RATE` / `YOUTUBE_MAX_RATE` | 40 / 60 | Ceiling for the adaptive rate |
-| `SOUNDCLOUD_MAX_ATTEMPTS` / `YOUTUBE_MAX_ATTEMPTS` | 3 | Tries per track before it's recorded as failed |
-| `SPOTIFY_WORKERS` / `SPOTIFY_THREADS` | 2 / 6 | Playlists at once / spotdl `--threads` |
-| `SOUNDCLOUD_AUTH_TOKEN` | — | Optional OAuth token. A signed-in session gets much higher limits |
-| `SOUNDCLOUD_CLIENT_ID` / `SOUNDCLOUD_CLIENT_ID_TIMEOUT` | — / 90 | Skip, or allow more time (seconds, in all) for, the client-id lookup |
-| `YOUTUBE_YTDLP_OPTS` / `SOUNDCLOUD_YTDLP_OPTS` | — | Your own yt-dlp options, see below |
+The `_WORKERS`, `_THREADS` and `_RATE` [settings](#configuration) tune the balanced preset. `fast` is derived from it, and `careful` ignores them.
 
 **Your own yt-dlp options** are a way out for when a site changes and the fix is a yt-dlp setting. Write them as JSON, with the names yt-dlp uses [in Python](https://github.com/yt-dlp/yt-dlp/blob/master/yt_dlp/YoutubeDL.py) (`socket_timeout`, not `--socket-timeout`), and in single quotes: `YOUTUBE_YTDLP_OPTS='{"proxy": "http://localhost:8118"}'`. yt-dlp ignores a name it doesn't know, without a word. The options that decide where files go and how failures are noticed can't be changed. spotdl doesn't get these.
-
-A value that makes no sense, like `SOUNDCLOUD_WORKERS=300`, is replaced by the default. The start of the run's log and *System* say so, and show what is in use.
 
 ### The parts of a music video that aren't music
 
@@ -293,9 +303,13 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 
 ```
 ├── main.py / web_app.py          # CLI / FastAPI app
+├── links.example.txt             # what your links.txt starts as
+├── .env-example                  # every setting, to copy to .env
+├── docker-compose.yml            # the web UI in Docker; run.ps1 and run.sh are the command line in it
 ├── Dockerfile                    # Python 3.13 + uv images: web and cli
 ├── pyproject.toml / uv.lock      # app dependencies, pinned
 ├── requirements-spotdl.txt       # spotdl's environment, pinned
+├── scripts/                      # settings_table.py writes the table under Configuration
 ├── src/
 │   ├── coordinator.py            # one lane per provider, all at once
 │   ├── state.py                  # per-playlist progress records
@@ -322,11 +336,14 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │       ├── spotify_lane.py       # the Spotify flow, step by step
 │       ├── spotify.py            # spotdl + records against disk
 │       ├── spotdl_runner.py      # spotdl with the track-list handshake
-│       └── base.py               # subprocess runner, YouTube-search recovery
+│       ├── spotdl_output.py      # what the lines spotdl prints mean
+│       └── base.py               # starts, watches and stops spotdl
 ├── templates/ static/            # UI (fonts self-hosted in static/fonts)
 ├── tests/                        # pytest, offline
 └── docs/                         # getting started, troubleshooting, upgrading; the UI audit
 ```
+
+These are the parts to start with. [CLAUDE.md](CLAUDE.md) has every file and what it does.
 
 ---
 

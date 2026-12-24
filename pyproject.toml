@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "multi-mp3"
-version = "2.0.0"
+version = "2.1.0"             # and in src/__init__.py
 description = "Download Spotify, YouTube, and SoundCloud playlists as clean, tagged songs — CLI and web UI"
 readme = "README.md"
 license = {text = "MIT"}

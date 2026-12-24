@@ -179,6 +179,11 @@ def _read(name: str) -> tuple[Any, str]:
     return (int(value) if number.whole else value), ""
 
 
+def known() -> tuple[str, ...]:
+    """Every variable read_env knows."""
+    return (*_NUMBERS, *_CHOICES, *_SWITCHES, *_OPTIONS)
+
+
 def read_env(name: str) -> Any:
     """A setting's value: what .env says if that makes sense, else the default."""
     return _read(name)[0]

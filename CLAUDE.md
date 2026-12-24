@@ -377,6 +377,8 @@ until its replacement is complete. This bit us once:
 
 ## Configuration (env / `.env`)
 
+README's table is written by `scripts/settings_table.py`: a new variable goes there, in `.env-example` and here (#184).
+
 | Variable | Default | Purpose |
 |---|---|---|
 | `OUTPUT_DIR` / `LINKS_FILE` | `downloads` / `links.txt` | Web UI paths |
@@ -453,6 +455,9 @@ logged 2026-10-10, became #4 to #18).
 | `mmp-issues` | Log, pick up, finish and close GitHub issues; the Inbox; this repo's `config.mjs` |
 | `mmp-sprint` | Work the board unattended within the usage budget |
 | `mmp-untangle` | A read-only pass over one area, which logs each fix as an issue |
+| `mmp-research` | An overnight look for what to fix or add, filed as issues |
+| `mmp-visual-redesign` | Redesign a screen: mock-ups, the owner's pick, then build it (`design-archive/`) |
+| `mmp-new-skill` | Start a skill, or share one through claude-workflow |
 | `mmp-workflow-sync` | Release claude-workflow and sync every repo |
 
 ## Shared workflow library (claude-workflow)

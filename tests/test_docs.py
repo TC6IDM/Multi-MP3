@@ -5,6 +5,10 @@ from pathlib import Path
 
 import pytest
 
+from scripts import settings_table
+from src import __version__
+from src.settings import known
+
 ROOT = Path(__file__).resolve().parent.parent
 PAGES = [*(ROOT / f"{n}.md" for n in ("README", "CONTRIBUTING", "SECURITY")),
          *(ROOT / "docs" / f"{n}.md" for n in ("getting-started", "troubleshooting", "upgrading"))]
@@ -36,6 +40,26 @@ def test_claude_md_names_every_module():
     there = {p.relative_to(ROOT).as_posix() for p in [*(ROOT / "src").rglob("*.py"), *ROOT.glob("*.py")]
              if p.name != "__init__.py"}
     assert named == there
+
+
+def test_every_setting_is_written_down():
+    code = "\n".join(p.read_text(encoding="utf-8") for p in
+                     [ROOT / "main.py", ROOT / "web_app.py", *(ROOT / "src").rglob("*.py")])
+    read = set(re.findall(r'(?:getenv|environ\.get|read_env|environ\.pop)\(\s*"([A-Z_]+)"', code)) | set(known())
+    read |= set(re.findall(r"\$\{([A-Z_]+)", (ROOT / "docker-compose.yml").read_text(encoding="utf-8")))
+    listed = {name for names, _ in settings_table.ROWS for name in names.split()}
+    assert listed == read
+    example = (ROOT / ".env-example").read_text(encoding="utf-8")
+    assert set(re.findall(r"^(?:# )?([A-Z_]+)=", example, re.M)) == listed
+
+
+def test_the_settings_table_in_the_readme_is_the_one_the_code_gives():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert settings_table.written(readme) == readme, "run: python scripts/settings_table.py"
+
+
+def test_there_is_one_version():
+    assert f'\nversion = "{__version__}"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_the_readme_names_every_route():
