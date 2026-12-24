@@ -53,6 +53,8 @@
     <textarea id="links-input" spellcheck="false"></textarea>
     <div class="raw-actions">
       <button id="raw-save" class="btn btn-sm" type="button">Save text</button>
+      <span id="raw-state" class="raw-state" role="status"></span>
+      <button id="raw-undo" class="btn btn-sm" type="button" hidden>Put my text back</button>
       <span id="parse-preview" class="parse-preview"></span>
     </div>
   </details>
@@ -237,7 +239,6 @@ function extLink(href, text, cls) {
   a.rel = 'noopener noreferrer';
   return a;
 }
-// 409: the server refuses to touch records or yt-dlp while a run uses them.
 
 function confirmDialog({ title, body, ok = 'OK' }) {
   const dlg = $('confirm');
@@ -509,7 +510,16 @@ function saveEntries({ rerender } = {}) {
         for (const e of sent) if (d.entries[i] && e.url.includes(d.entries[i].url)) e.line = d.entries[i++].line;
         return;
       }
+      const typed = rawDirty ? $('links-input').value : null;
+      if (typed !== null) setRawDirty(false);
       applyLinksData(d);
+      if (typed !== null) {
+        // The list and the box are one file: saving the older text later (Download
+        // does it by itself) would undo this change without a word.
+        replacedText = typed;
+        renderRawState();
+        toast('The text box shows links.txt again, with this change. Your unsaved text is kept: “Put my text back” is under the box.');
+      }
       if (rerenderOnSave) { rerenderOnSave = false; renderLinks(); }
     } catch (e) {
       if (e.status !== 409) { toast('Couldn’t save links: ' + e.message, 'bad'); return; }
@@ -607,22 +617,37 @@ $('add-link').addEventListener('submit', async ev => {
 
 // Raw text editing — the same file, for bulk changes.
 let rawDirty = false;
+let replacedText = null;    // typed, and then replaced in the box because the list changed the file
 let parseTimer = null;
 let parseSeq = 0;
+function setRawDirty(dirty) { rawDirty = dirty; renderRawState(); }
+function renderRawState() {
+  setText($('raw-state'), rawDirty ? 'Unsaved changes' : replacedText !== null ? 'Shows the file again, with your change in the list.' : '');
+  $('raw-undo').hidden = rawDirty || replacedText === null;
+}
+$('raw-undo').addEventListener('click', () => {
+  $('links-input').value = replacedText;
+  replacedText = null;
+  setRawDirty(true);
+  $('links-input').focus();       // the button it was on is gone
+  refreshParsePreview();
+});
 $('links-input').addEventListener('input', () => {
-  rawDirty = true;
+  setRawDirty(true);
   clearTimeout(parseTimer);
   parseTimer = setTimeout(refreshParsePreview, 250);
 });
 $('raw-save').addEventListener('click', saveRaw);
 async function saveRaw() {
   try {
-    rawDirty = false;
+    rawDirty = false;                // typing while it saves makes it unsaved again
     applyLinksData(await api('/api/links', { method: 'PUT', body: { version: rawVersion, text: $('links-input').value } }));
+    replacedText = null;
+    renderRawState();
     renderLinks();
     toast('Saved links.txt');
   } catch (e) {
-    rawDirty = true;                 // the typed text stays, whatever the file says
+    setRawDirty(true);               // the typed text stays, whatever the file says
     if (e.status !== 409) { toast('Couldn’t save: ' + e.message, 'bad'); return; }
     applyLinksData(e.data);
     renderLinks();
@@ -709,7 +734,10 @@ try {
 } catch (_) { /* private mode */ }
 
 $('btn-start').addEventListener('click', async () => {
-  if (rawDirty) await saveRaw();
+  if (rawDirty) {
+    await saveRaw();
+    if (rawDirty) return;            // it said why; a run now would use other links than the ones typed
+  }
   if ('Notification' in window && Notification.permission === 'default') {
     Notification.requestPermission().catch(() => {});
   }

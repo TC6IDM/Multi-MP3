@@ -47,6 +47,13 @@ def test_the_playlist_totals_arent_recounted_for_every_song():
         assert body and not re.search(r"\bfor\b|\.(?:filter|forEach|reduce|map)\(", body.group(0)), name
 
 
+def test_a_run_never_starts_when_the_typed_links_couldnt_be_saved():
+    # It ran with the file's links instead of the ones on screen (#200).
+    page = PAGE.read_text(encoding="utf-8")
+    start = page[page.index("$('btn-start').addEventListener("):]
+    assert 0 < start.index("await saveRaw();") < start.index("if (rawDirty) return;") < start.index("launchJob(")
+
+
 def test_a_question_starts_without_the_last_answer():
     # Escape after an earlier OK used to reset every playlist (#147). Only a
     # browser can press it, so this just keeps the line from being lost.

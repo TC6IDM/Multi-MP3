@@ -264,6 +264,8 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .raw-editor summary { cursor: pointer; color: var(--text-2); font: 600 0.9rem var(--font-ui); padding: 6px 0; }
 .raw-editor textarea { width: 100%; min-height: 220px; resize: vertical; font: 0.85rem/1.6 var(--font-num); margin-top: 8px; }
 .raw-actions { display: flex; align-items: center; gap: 12px; margin-top: 8px; flex-wrap: wrap; }
+.raw-state { color: var(--text-2); font-size: 0.88rem; }
+.raw-state:empty { display: none; }
 .parse-preview { color: var(--text-3); font-size: 0.85rem; display: inline-flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .parse-preview strong { color: var(--text); }
 .pp-count { display: inline-flex; gap: 4px; align-items: center; }
