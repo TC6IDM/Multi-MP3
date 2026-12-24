@@ -61,4 +61,8 @@ def run_summary(status: str, counts: dict[str, int]) -> tuple[str, str]:
         parts.append(f"{failed} failed")
     if pending:
         parts.append(f"{pending} still to do")
+    # Part of the total: without a word about them, "all done" came with
+    # "130/137 tracks downloaded" and nothing to say what the 7 were.
+    if unavailable := counts.get("unavailable", 0):
+        parts.append(f"{unavailable} unavailable")
     return title, " · ".join(parts)

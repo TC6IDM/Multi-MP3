@@ -33,6 +33,7 @@ class Job:
     done: int = 0
     failed: int = 0
     pending: int = 0
+    unavailable: int = 0    # gone or blocked at the source: in the total, never fetched
     total: int = 0
 
     def to_dict(self) -> dict[str, Any]:
@@ -185,6 +186,7 @@ class JobManager:
                 job.done = int(counts.get("done", 0))
                 job.failed = int(counts.get("failed", 0))
                 job.pending = int(counts.get("pending", 0))
+                job.unavailable = int(counts.get("unavailable", 0))
                 job.total = int(counts.get("total", 0))
                 job.missing_tracks = job.failed + job.pending
                 job.finished_at = time.time()

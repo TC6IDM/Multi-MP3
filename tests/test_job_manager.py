@@ -1,4 +1,5 @@
 from src.job_manager import JobManager
+from src.notify import run_summary
 
 
 def test_second_job_is_queued_then_promoted():
@@ -56,3 +57,14 @@ def test_jobs_left_running_by_a_dead_server_load_as_cancelled(tmp_path):
     reloaded = JobManager()
     reloaded.set_history_path(tmp_path / "jobs.json")
     assert reloaded.get_jobs()[0]["status"] == "cancelled"
+
+
+def test_unavailable_tracks_are_kept_and_said():
+    counts = {"done": 130, "unavailable": 7, "total": 137}
+    mgr = JobManager()
+    job = mgr.create_job(["a"], ["soundcloud"])
+    mgr.complete_job(0, counts)
+    assert (job.status, job.unavailable, job.missing_tracks) == ("completed", 7, 0)
+    assert job.to_dict()["unavailable"] == 7          # what History is sent
+    assert run_summary("completed", counts) == ("Multi-MP3: all done", "130/137 tracks downloaded · 7 unavailable")
+    assert run_summary("partial", {"done": 1, "failed": 1, "total": 2})[1] == "1/2 tracks downloaded · 1 failed"
