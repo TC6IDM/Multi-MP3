@@ -41,6 +41,31 @@ def test_cancelling_the_running_job_keeps_it_current_until_it_stops():
     assert (job.done, job.pending) == (1, 2)
 
 
+def test_stop_pauses_the_queue():
+    # Stop is pressed to take the load off a provider: the next run used to begin at once.
+    mgr = JobManager()
+    first, second, third = (mgr.create_job([n], ["soundcloud"]) for n in "abc")
+    assert not mgr.queue_paused
+    mgr.cancel_job(first.job_id)
+    mgr.complete_job(first.job_id, CODE_CANCELLED)
+    assert mgr.start_next() is None and mgr.queue_paused
+    assert mgr.resume_queue(third.job_id) is third and not mgr.queue_paused      # the one asked for goes first
+    assert mgr.resume_queue() is None                                            # busy
+    mgr.complete_job(third.job_id, CODE_OK)
+    assert mgr.start_next() is second
+
+
+def test_a_new_run_lets_a_paused_queue_go_on():
+    mgr = JobManager()
+    first, second = (mgr.create_job([n], ["soundcloud"]) for n in "ab")
+    mgr.cancel_job(first.job_id)
+    mgr.complete_job(first.job_id, CODE_CANCELLED)
+    new = mgr.create_job(["c"], ["soundcloud"])
+    assert new.status == "running"
+    mgr.complete_job(new.job_id, CODE_OK)
+    assert mgr.start_next() is second
+
+
 def test_partial_status_and_history_reload(tmp_path):
     mgr = JobManager()
     mgr.set_history_path(tmp_path / "jobs.json")
@@ -90,6 +115,7 @@ def test_unavailable_tracks_are_kept_and_said():
 def test_every_exit_code_has_its_word():
     assert [job_status(c) for c in (CODE_OK, CODE_PARTIAL, CODE_FAILED, CODE_CANCELLED)] == list(FINISHED)
     assert job_status(CODE_PARTIAL, cancelled=True) == "cancelled"
+    assert job_status(CODE_OK, cancelled=True) == "completed"      # Stop came when there was nothing left to stop
     assert job_status(99) == "failed"
 
 

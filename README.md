@@ -69,9 +69,9 @@ The app finds `.venv-spotdl` by itself; set `SPOTDL_BIN` if spotdl lives elsewhe
 | **History** | Past runs: result, tracks done/failed/left, speed, and how long they took. |
 | **System** | Versions, a one-click **yt-dlp update**, notifications, and leftover cleanup. |
 
-**Starting a run while one is going queues it.** It starts automatically when the current one finishes, and you can drop it from *Up next* on the Live tab. Only one run downloads at a time on purpose: two at once would double the request rate the limiters manage.
+**Starting a run while one is going queues it.** It starts automatically when the current one finishes, and you can drop it from *Up next* on the Live tab. Starting the same run twice gives you the one that is already there. Only one run downloads at a time on purpose: two at once would double the request rate the limiters manage.
 
-**Stop run really stops.** Tracks that are mid-download are dropped, everything finished is saved, and the rest stays recorded as still to do. Closing the server (Ctrl+C, `docker compose stop`) does the same first, for up to 45 seconds; runs waiting in *Up next* are dropped.
+**Stop run really stops.** Tracks that are mid-download are dropped, everything finished is saved, and the rest stays recorded as still to do. Runs waiting in *Up next* wait until you press **Resume** there or start another run. Closing the server (Ctrl+C, `docker compose stop`) does the same first, for up to 45 seconds; runs waiting in *Up next* are dropped.
 
 ### Notifications
 
@@ -103,7 +103,8 @@ Speed tuning is covered under [Speed and rate limiting](#speed-and-rate-limiting
 | `POST` | `/api/links/parse` | Count the links in unsaved text |
 | `POST` | `/api/jobs` | Start (or queue) a run: `{links, providers, speed, quality}` |
 | `GET` | `/api/jobs`, `/api/jobs/{id}` | History / one run |
-| `DELETE` | `/api/jobs/{id}` | Stop the running job, or remove a queued one |
+| `DELETE` | `/api/jobs/{id}` | Stop the running job and pause the queue, or remove a queued one |
+| `POST` | `/api/queue/resume` | Go on with the queue after a stop |
 | `GET` | `/api/jobs/{id}/events` | SSE stream, replayable from the start; honours `Last-Event-ID` |
 | `GET` | `/api/library` | Playlists with progress, size and cover |
 | `GET` | `/api/state`, `/api/state/{provider}/{key}` | Progress records |

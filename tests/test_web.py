@@ -621,6 +621,30 @@ def test_stopping_a_run(client):
     assert client.get("/api/jobs/no-such-job").status_code == 404
 
 
+def test_stop_holds_back_the_queue_until_resume_or_start(client, monkeypatch):
+    launched = []
+    monkeypatch.setattr(web_app, "_launch", lambda job: launched.append(job.job_id))
+
+    def start(speed):
+        return client.post("/api/jobs", json={"links": LINK, "speed": speed}).json()
+
+    def stop(job_id):
+        client.delete(f"/api/jobs/{job_id}")
+        JobManager().complete_job(job_id, CODE_PARTIAL)
+
+    first, second, third = (start(speed)["job_id"] for speed in ("balanced", "careful", "fast"))
+    assert client.get("/api/status").json()["queue_paused"] is False
+    stop(first)
+    assert client.get("/api/status").json()["queue_paused"] is True
+    # Start on a run that is already waiting starts that one, ahead of the others.
+    again = start("fast")
+    assert (again["job_id"], again["existing"], again["status"]) == (third, True, "running")
+    stop(third)
+    assert client.post("/api/queue/resume").json() == {"started": second}
+    assert client.post("/api/queue/resume").json() == {"started": None}
+    assert launched == [first, third, second]
+
+
 # ── The stream's odd cases ────────────────────────────────────────────
 
 @pytest.mark.parametrize("last, left", [("junk", [0, 1, 2]), ("", [0, 1, 2]), ("3", []), ("999", [])])

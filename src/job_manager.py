@@ -33,8 +33,12 @@ logger = logging.getLogger(__name__)
 
 
 def job_status(exit_code: int, cancelled: bool = False) -> str:
-    """The word for how a run ended. Stop wins: what it cut short isn't a failure."""
-    if cancelled:
+    """The word for how a run ended.
+
+    What Stop cut short is "cancelled", not a failure. One that had fetched
+    everything by the time Stop came is still complete (#154).
+    """
+    if cancelled and exit_code != CODE_OK:
         return CANCELLED
     return {CODE_OK: COMPLETED, CODE_PARTIAL: PARTIAL, CODE_CANCELLED: CANCELLED}.get(exit_code, FAILED)
 
@@ -90,6 +94,9 @@ class JobManager:
         self._lock = threading.Lock()
         self._jobs: dict[str, Job] = {}
         self._queue: deque[str] = deque()
+        # Stop also holds back what is queued, until Start or Resume: the next run
+        # used to begin at once, on the provider Stop was pressed to spare (#154).
+        self._paused = False
         self._current_job_id: str | None = None
         self._cancel_event = threading.Event()
         self._history_path: Path | None = None
@@ -199,6 +206,11 @@ class JobManager:
     def cancel_event(self) -> threading.Event:
         return self._cancel_event
 
+    @property
+    def queue_paused(self) -> bool:
+        with self._lock:
+            return self._paused and bool(self._queue)
+
     def is_running(self) -> bool:
         with self._lock:
             return self._current_job_id is not None
@@ -229,8 +241,10 @@ class JobManager:
         """A new job: running straight away if nothing is, otherwise queued.
 
         `on_start` sets up what a running job needs before anyone can see it running.
+        Starting anything also lets a paused queue go on after it.
         """
         with self._lock:
+            self._paused = False
             job = Job(
                 job_id=uuid.uuid4().hex[:12],
                 status="queued",
@@ -262,10 +276,10 @@ class JobManager:
         job.started_at = time.time()
 
     def start_next(self, on_start: Callable[[Job], None] | None = None) -> Job | None:
-        """Promote the next queued job, if nothing is running."""
+        """Promote the next queued job, if nothing is running and Stop didn't pause the queue."""
         started = None
         with self._lock:
-            if self._current_job_id is not None:
+            if self._current_job_id is not None or self._paused:
                 return None
             while self._queue and started is None:
                 job = self._jobs.get(self._queue.popleft())
@@ -275,6 +289,15 @@ class JobManager:
         if started is not None:
             self._save_history()
         return started
+
+    def resume_queue(self, first: str | None = None, on_start: Callable[[Job], None] | None = None) -> Job | None:
+        """Let the queue go on, `first` at its head. Returns the job that started, if one could."""
+        with self._lock:
+            self._paused = False
+            if first is not None and first in self._queue:
+                self._queue.remove(first)
+                self._queue.appendleft(first)
+        return self.start_next(on_start)
 
     def queue_position(self, job_id: str) -> int:
         with self._lock:
@@ -308,7 +331,7 @@ class JobManager:
         return finished
 
     def cancel_job(self, job_id: str | None = None) -> bool:
-        """Stop the running job, or take a queued one off the queue.
+        """Stop the running job and pause the queue, or take a queued one off it.
 
         A running job stays current — status "cancelling" — until its thread
         has actually stopped and called complete_job(). Clearing it here, as
@@ -321,6 +344,7 @@ class JobManager:
             job = self._jobs[target]
             if target == self._current_job_id:
                 self._cancel_event.set()
+                self._paused = True
                 job.status = "cancelling"
             elif job.status == "queued":
                 try:

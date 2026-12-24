@@ -384,6 +384,7 @@ async def api_status():
         "current_status": job.status if job else None,
         "queue": [{"job_id": j.job_id, "links": len(j.links), "providers": j.providers,
                    "speed": j.speed, "created_at": j.created_at} for j in mgr.queued()],
+        "queue_paused": mgr.queue_paused,
         "spotdl": bool(spotdl_command()),
         "deno": bool(deno_path()),
         "providers": list(PROVIDERS),
@@ -496,9 +497,15 @@ async def api_create_job(data: dict[str, Any]):
     if existing is None and len(mgr.queued()) >= QUEUE_LIMIT:
         raise HTTPException(status_code=409, detail=f"{QUEUE_LIMIT} runs are already waiting. "
                                                     "Start this one when some of them are done.")
-    job = existing or mgr.create_job(links, providers, speed, quality, on_start=_open_bus)
-    if existing is None and job.status == "running":
-        _launch(job)
+    if existing is None:
+        job = mgr.create_job(links, providers, speed, quality, on_start=_open_bus)
+        started = job if job.status == "running" else None
+    else:
+        job = existing
+        # Start pressed on a run that waits behind a Stop: that one goes first.
+        started = mgr.resume_queue(job.job_id, on_start=_open_bus) if mgr.queue_paused else None
+    if started is not None:
+        _launch(started)
     return {
         "job_id": job.job_id,
         "existing": existing is not None,       # it was already running or queued: nothing new was made
@@ -516,6 +523,16 @@ async def api_list_jobs():
     return JobManager().get_jobs()
 
 
+@app.post("/api/queue/resume")
+async def api_resume_queue():
+    """Go on with the runs that Stop left waiting."""
+    _refuse_while_unlevelling()
+    started = JobManager().resume_queue(on_start=_open_bus)
+    if started is not None:
+        _launch(started)
+    return {"started": started.job_id if started else None}
+
+
 @app.get("/api/jobs/{job_id}")
 async def api_get_job(job_id: str):
     job = JobManager().get_job(job_id)
@@ -526,7 +543,7 @@ async def api_get_job(job_id: str):
 
 @app.delete("/api/jobs/{job_id}")
 async def api_cancel_job(job_id: str):
-    """Stop the running job, or take a queued one off the queue."""
+    """Stop the running job and pause the queue, or take a queued one off it."""
     if not JobManager().cancel_job(job_id):
         raise HTTPException(status_code=400, detail="That job isn't running or queued")
     return {"cancelling": True}

@@ -400,7 +400,7 @@ async function pollStatus() {
   try { s = await api('/api/status'); } catch (_) { return; }
   lastStatus = s;
   renderEnvWarnings(s);
-  renderQueue(s.queue || []);
+  renderQueue(s.queue || [], s.queue_paused);
   // Opened on System, that tab draws before the first poll has answered.
   if (!$('panel-system').hidden) renderNotifyButton();
   if (s.running) {
@@ -435,8 +435,8 @@ function renderEnvWarnings(s) {
 }
 
 let queueKey = '';
-function renderQueue(queue) {
-  const key = queue.map(q => q.job_id).join(',');
+function renderQueue(queue, paused) {
+  const key = queue.map(q => q.job_id).join(',') + (paused ? ' paused' : '');
   if (key === queueKey) return;
   queueKey = key;
   const root = $('queue');
@@ -444,6 +444,19 @@ function renderQueue(queue) {
   root.hidden = !queue.length;
   if (!queue.length) return;
   root.appendChild(mk('h2', '', 'Up next'));
+  if (paused) {
+    const row = mk('div', 'queue-paused');
+    row.appendChild(mk('span', '', 'Paused, because you stopped the run.'));
+    const go = mk('button', 'btn btn-sm', 'Resume');
+    go.type = 'button';
+    go.addEventListener('click', () => launchOnce(go, async () => {
+      try { await api('/api/queue/resume', { method: 'POST' }); } catch (e) { toast(e.message, 'bad'); return; }
+      $('live-heading').focus();      // the button goes away with the pause
+      await pollStatus();
+    }));
+    row.appendChild(go);
+    root.appendChild(row);
+  }
   queue.forEach((q, i) => {
     const row = mk('div', 'queue-item');
     row.appendChild(mk('span', 'num', String(i + 1)));
