@@ -162,7 +162,7 @@ downloads/
 ├── .partial/     # downloads in progress; old copies kept safe during a re-download
 ├── .errors/      # spotdl error lists
 ├── .web/         # web UI job history, and the last three versions of links.txt (links.txt.bak1 is the newest)
-└── spotdl.log    # CLI log
+└── multi-mp3.log # what command-line runs did (2 MB at most, and the three before it as .1 to .3)
 ```
 
 Every file is named `(position) Song.m4a`: the playlist position (an album's track number for Spotify albums), then the song's name. Spotify artist pages and single tracks have no position and are named `Song.m4a`. Folder names are the ones yt-dlp and spotdl have always produced.

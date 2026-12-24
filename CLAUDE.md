@@ -197,6 +197,7 @@ downloads/
 ├── <Playlist>/(0001) Song.mp3          every provider (Spotify albums: track number)
 ├── <Playlist>.m3u8                     its songs in order, relative paths (ours only if it has our mark)
 ├── _removed/<Playlist>/                songs that left the source playlist
+├── multi-mp3.log                       command-line runs, 2 MB and three older ones (was spotdl.log)
 ├── .state/<provider>/<slug>-<hash>.json  progress records (.bak: before the last save; .corrupt-<time>: a damaged one, kept)
 ├── .archive/      legacy SoundCloud archives — imported into .state once
 ├── .cache/        soundcloud-client-id.txt, ratelimit-<provider>[-careful].json, yt-dlp/

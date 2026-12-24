@@ -58,6 +58,33 @@ def test_child_tools_find_our_deno_first(tmp_path, monkeypatch):
     assert utils.subprocess_env()["PATH"] == "before"
 
 
+@pytest.fixture
+def root_logger():
+    """The root logger, put back as it was."""
+    root = logging.getLogger()
+    before, level = list(root.handlers), root.level
+    yield root
+    for handler in [h for h in root.handlers if h not in before]:
+        root.removeHandler(handler)
+        handler.close()
+    root.setLevel(level)
+
+
+def test_the_log_stops_growing(tmp_path, monkeypatch, root_logger):
+    monkeypatch.setattr(utils, "LOG_BYTES", 2_000)
+    (tmp_path / "spotdl.log").write_text("from an older version\n", encoding="utf-8")
+    # pytest has handlers on the root logger already, which made basicConfig do nothing
+    assert root_logger.handlers
+    log = utils.setup_logging(tmp_path)
+    assert "from an older version" in (tmp_path / "multi-mp3.log").read_text(encoding="utf-8")
+    for i in range(200):
+        log.info(f"✅ song {i}")
+    files = sorted(p.name for p in tmp_path.iterdir())
+    assert files == ["multi-mp3.log", "multi-mp3.log.1", "multi-mp3.log.2", "multi-mp3.log.3"]
+    assert all(p.stat().st_size <= 2_000 for p in tmp_path.iterdir())
+    assert "✅ song 199" in (tmp_path / "multi-mp3.log").read_text(encoding="utf-8")
+
+
 def test_child_tools_get_none_of_the_secrets(monkeypatch):
     # Every one .env-example lists that is a password, a token or an address only we may post to
     example = (utils.PROJECT_ROOT / ".env-example").read_text(encoding="utf-8")

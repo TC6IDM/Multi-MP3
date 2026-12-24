@@ -1,5 +1,6 @@
 import functools
 import logging
+import logging.handlers
 import os
 import re
 import shutil
@@ -9,6 +10,10 @@ from contextlib import suppress
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# The command line's log, under downloads/: this many bytes, and this many older ones
+LOG_NAME = "multi-mp3.log"
+LOG_BYTES = 2_000_000
+LOG_FILES = 3
 # What our own web requests say they are: SoundCloud's page and API, and the
 # cover art servers, answer a browser.
 BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -93,7 +98,11 @@ def spotdl_python() -> str | None:
 def setup_logging(output_dir: Path) -> logging.Logger:
     """Setup logging to console + file."""
     output_dir.mkdir(parents=True, exist_ok=True)
-    log_file = output_dir / "spotdl.log"
+    log_file = output_dir / LOG_NAME
+    old = output_dir / "spotdl.log"         # its name until #139, though every provider writes in it
+    if old.is_file() and not log_file.exists():
+        with suppress(OSError):
+            old.rename(log_file)
 
     # Piped or redirected on Windows, stdout falls back to cp1252, and every
     # emoji in the log ("✅", "⏳") became a logging error instead of a line.
@@ -101,14 +110,18 @@ def setup_logging(output_dir: Path) -> logging.Logger:
     if reconfigure is not None:
         reconfigure(encoding="utf-8", errors="replace")
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format='%(asctime)s | %(levelname)s | %(threadName)s | %(message)s',
-        handlers=[
-            logging.StreamHandler(sys.stdout),
-            logging.FileHandler(log_file, encoding="utf-8")
-        ]
-    )
+    handlers: list[logging.Handler] = [
+        logging.StreamHandler(sys.stdout),
+        # It only ever grew, in the folder that gets copied and backed up
+        logging.handlers.RotatingFileHandler(log_file, maxBytes=LOG_BYTES, backupCount=LOG_FILES, encoding="utf-8"),
+    ]
+    # Not basicConfig: that does nothing once anything else has set up logging,
+    # and then there was no file and no word about it.
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    for handler in handlers:
+        handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(threadName)s | %(message)s"))
+        root.addHandler(handler)
     logger = logging.getLogger(__name__)
     logger.info(f"🚀 Started - Logs: {log_file}")
     return logger
