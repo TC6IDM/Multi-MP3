@@ -56,10 +56,10 @@ _QUALITY = {
 QUALITIES = tuple(_QUALITY)
 DEFAULT_QUALITY = "standard"
 # "m4a" keeps the AAC that YouTube and SoundCloud serve, so nothing is encoded
-# a second time and files are about a third smaller. MP3 stays the default until
-# AAC can be levelled (#219).
+# a second time and files are about a third smaller. The default since it can be
+# levelled too (#219); it plays from CopyTrans in Apple Music (#16).
 FORMATS = ("mp3", "m4a")
-DEFAULT_FORMAT = "mp3"
+DEFAULT_FORMAT = "m4a"
 
 
 @dataclass(frozen=True)

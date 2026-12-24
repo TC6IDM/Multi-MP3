@@ -10,7 +10,8 @@ It's done the way mp3gain does it: every MP3 granule carries an 8-bit "global
 gain", and adding one to it makes the decoder scale that granule by 2^(1/4),
 i.e. 1.5 dB. Shifting every granule by the same amount turns the whole track up
 or down in 1.5 dB steps with no decoding or re-encoding — nothing is lost, and
-every player hears the result. The step count goes into a TXXX tag
+every player hears the result. AAC (.m4a) has the same gain in 1.5 dB steps,
+only harder to find: src/aac.py. The step count goes into a TXXX tag
 (MULTIMP3_GAIN), which marks the file as levelled and would let the change be
 undone exactly.
 """
@@ -26,6 +27,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from src import aac
 from src.songfile import read_tag
 
 GAIN_TAG = "MULTIMP3_GAIN"
@@ -78,11 +80,6 @@ def measure(path: Path, timeout: int = 900) -> Loudness | None:
     if not math.isfinite(loudness.lufs) or loudness.lufs < -60:
         return None
     return loudness
-
-
-def can_level(path: Path) -> bool:
-    """MP3 only: an .m4a is AAC, which needs its own way of doing this (#219)."""
-    return path.suffix.lower() == ".mp3"
 
 
 def plan_steps(loudness: Loudness, target_lufs: float = DEFAULT_TARGET_LUFS) -> int:
@@ -238,7 +235,10 @@ def shift_gain(buf: bytearray, steps: int) -> int:
     Returns the steps actually applied: fewer when an audible granule's gain
     would run out of its 0–255 range. Inaudible granules (no data, or a gain
     below _INAUDIBLE_BELOW) are clamped instead of holding the track back.
+    An .m4a goes to aac.py, which raises UnsupportedError if it can't be read.
     """
+    if buf[4:8] == b"ftyp":
+        return aac.shift_gain(buf, steps)
     blocks: list[int] = []
     crc_frames: list[tuple[int, _Header, int]] = []
     lo, hi = 255, 0

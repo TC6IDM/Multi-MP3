@@ -40,7 +40,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "-q", "--quality", choices=QUALITIES, default=None,
-        help="small: smaller files, some detail lost. standard (default, or "
+        help="For AUDIO_FORMAT=mp3 only: an .m4a keeps the source's own quality. "
+             "small: smaller files, some detail lost. standard (default, or "
              "AUDIO_QUALITY): what earlier versions made. best: the highest quality, "
              "larger files. Only new downloads change"
     )

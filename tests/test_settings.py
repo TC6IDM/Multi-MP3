@@ -66,7 +66,12 @@ def _after(args, flag):
     return args[args.index(flag) + 1]
 
 
-def test_the_default_is_what_earlier_versions_made():
+def test_the_default_keeps_the_sources_aac():
+    assert audio() == Audio("standard", "m4a")
+
+
+def test_mp3_is_what_earlier_versions_made(monkeypatch):
+    monkeypatch.setenv("AUDIO_FORMAT", "mp3")
     assert audio().ytdlp_args == ["-x", "--audio-format", "mp3", "--audio-quality", "1"]
     assert audio().spotdl_args == ["--format", "mp3", "--bitrate", "128k"]
 
@@ -81,12 +86,13 @@ def test_a_chosen_quality_beats_the_environment(monkeypatch):
 def test_a_typo_in_the_environment_falls_back_and_says_so(monkeypatch, caplog):
     monkeypatch.setenv("AUDIO_QUALITY", "huge")
     monkeypatch.setenv("AUDIO_FORMAT", "opus")      # Apple Music can't play it
-    assert audio(logger=LOG) == Audio("standard", "mp3")
+    assert audio(logger=LOG) == Audio("standard", "m4a")
     assert "AUDIO_QUALITY=huge" in caplog.text and "AUDIO_FORMAT=opus" in caplog.text
 
 
 @pytest.mark.parametrize("quality,ytdlp,spotdl", [("small", "5", "96k"), ("standard", "1", "128k"), ("best", "0", "0")])
 def test_every_download_path_uses_the_same_quality(tmp_path, monkeypatch, quality, ytdlp, spotdl):
+    monkeypatch.setenv("AUDIO_FORMAT", "mp3")      # an .m4a keeps the source's own quality
     chosen = audio(quality)
     for cls in (SoundCloudDownloader, YouTubeDownloader):
         args = cls(tmp_path, LOG, chosen).profile(lane("youtube"), None).ydl_args

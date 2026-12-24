@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from src import loudness
+from src import aac, loudness
 from src.songfile import is_song, read_tag, song_suffix, tags_differ, write_tags
 from src.state import DONE, PENDING, PlaylistState
 
@@ -274,12 +274,10 @@ def finish_file(path: Path, tags: dict[str, str], *, level: bool,
 
     The new version is built next to the file and swapped in only when it is
     complete — and, if the volume changed, only once ffmpeg confirms it
-    decodes exactly as much louder or quieter as intended. A file loudness.py
-    can't level yet (.m4a, #219) is tagged and left without a gain, so it is
-    still seen as not levelled once that works.
+    decodes exactly as much louder or quieter as intended.
     """
     gain = loudness.read_gain(path)
-    need_level = level and gain is None and loudness.can_level(path)
+    need_level = level and gain is None
     if not need_level and not tags_differ(path, tags):
         return Finished(gain, False)
 
@@ -294,10 +292,16 @@ def finish_file(path: Path, tags: dict[str, str], *, level: bool,
             if not tags_differ(path, tags):
                 return Finished(None, False, problem)
     buf = bytearray(path.read_bytes())
-    applied = loudness.shift_gain(buf, loudness.plan_steps(measured, target)) if measured else 0
-    all_tags = dict(tags)
+    applied, all_tags = 0, dict(tags)
     if need_level:
-        all_tags[f"TXXX:{loudness.GAIN_TAG}"] = loudness.gain_text(applied, measured)
+        try:
+            applied = loudness.shift_gain(buf, loudness.plan_steps(measured, target)) if measured else 0
+            mark = loudness.gain_text(applied, measured)
+        except aac.UnsupportedError as e:
+            # A kind of AAC nobody serves today. Marked, or it would be
+            # measured again on every run to no effect.
+            mark = f"+0 (left as is: {e})"
+        all_tags[f"TXXX:{loudness.GAIN_TAG}"] = mark
     tmp = path.with_name(f".{path.name}.finishing")
     try:
         tmp.write_bytes(buf)
@@ -711,7 +715,7 @@ class Finisher:
     def needs(self, st: PlaylistState, t: dict[str, Any]) -> bool:
         if t.get("status") != DONE or not t.get("file"):
             return False
-        if self.level and t.get("gain") is None and loudness.can_level(Path(t["file"])):
+        if self.level and t.get("gain") is None:
             return True
         return t.get("tagged") != plan_for_file(st, t).sig
 

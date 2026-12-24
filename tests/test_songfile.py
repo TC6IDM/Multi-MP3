@@ -68,13 +68,13 @@ def test_m4a_tags_go_into_the_atoms_apple_music_reads(tmp_path):
 
 
 @needs_ffmpeg
-def test_finishing_an_m4a_tags_it_once_and_leaves_its_level_open(tmp_path):
+def test_finishing_an_m4a_without_levelling_changes_only_its_tags(tmp_path):
     f = _tone(tmp_path / "x.m4a")
     audio, mtime = _audio_md5(f), f.stat().st_mtime_ns
-    first = finish_file(f, TAGS, level=True)
-    # No gain on record: levelling AAC (#219) must still find it to do.
+    first = finish_file(f, TAGS, level=False)
+    # No gain on record, so turning levelling on later still finds it to do.
     assert first.changed and first.gain is None and loudness.read_gain(f) is None
-    assert not finish_file(f, TAGS, level=True).changed
+    assert not finish_file(f, TAGS, level=False).changed
     assert _audio_md5(f) == audio and f.stat().st_mtime_ns == mtime
     assert not list(tmp_path.glob(".*"))
 

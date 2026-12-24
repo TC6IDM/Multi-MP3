@@ -1,6 +1,6 @@
 - [Ask before commit/push](ask-before-commit-push.md) — never run git commit or push unprompted; summarise and wait for approval.
 - [Sprint handoff, 2026-12-22](sprint-handoff-2026-12-22.md) — read before a sprint's first issue: `awaiting-maintainer-decision` issues are already decided, #222-#226 are done, #165 needs a links.txt warning
-- [AAC .m4a works on the iPhone](aac-m4a-works-on-iphone.md) — 2026-12-19 phone test passed; build is #218-#220 under #29
+- [AAC .m4a works on the iPhone](aac-m4a-works-on-iphone.md) — 2026-12-19 phone test passed; .m4a is the default since the 2026-12-24 sprint, the app's own files still to try on the phone
 - [Mark the recommended option](questions-mark-recommended.md) — every question to the owner puts "(Recommended)" first
 - [iPhone vs usbipd](iphone-usbipd-conflict.md) — CopyTrans can't see the phone while usbipd force-binds it for WSL
 - [Outside issues and PRs need a yes](outside-issues-and-prs-need-a-yes.md) — public repos: tell the owner about a stranger's issue or PR, start only on a direct yes, merge only on another

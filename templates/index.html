@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Multi-MP3</title>
-<meta name="description" content="Keep Spotify, YouTube and SoundCloud playlists downloaded as clean MP3s.">
+<meta name="description" content="Keep Spotify, YouTube and SoundCloud playlists downloaded as clean, tagged songs.">
 <meta name="robots" content="noindex">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236fdae6' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3'/%3E%3C/svg%3E">
 <link rel="preload" href="/static/fonts/bricolage-grotesque-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
@@ -1530,12 +1530,12 @@ async function retryAndRun(items) {
   launchJob(items.map(i => i.url).join('\n'), byProvider);
 }
 
-// Reset keeps the MP3s: each one is replaced only once its re-download has
+// Reset keeps the files: each one is replaced only once its re-download has
 // completely finished, so a rate-limited run never leaves fewer files.
 async function resetProgress(targets, name) {
   const ok = await confirmDialog({
     title: targets ? `Reset “${name}”?` : 'Reset every playlist?',
-    body: 'The next run re-downloads every track and overwrites the existing MP3s. Files stay where they are until each replacement has fully downloaded.',
+    body: 'The next run re-downloads every track and replaces the existing files. They stay where they are until each replacement has fully downloaded.',
     ok: 'Reset',
   });
   if (!ok) return;

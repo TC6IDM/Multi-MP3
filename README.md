@@ -1,6 +1,6 @@
 # Multi-MP3 — Playlist Downloader (Spotify / YouTube / SoundCloud)
 
-Keep **Spotify** (playlists, albums, tracks, artists), **YouTube** (playlists, channels) and **SoundCloud** (playlists) downloaded as clean, tagged MP3s in a local `downloads/` folder.
+Keep **Spotify** (playlists, albums, tracks, artists), **YouTube** (playlists, channels) and **SoundCloud** (playlists) downloaded as clean, tagged songs in a local `downloads/` folder.
 
 - All three services download at the same time.
 - A rate limiter knows when to back off.
@@ -80,7 +80,7 @@ The app finds `.venv-spotdl` by itself; set `SPOTDL_BIN` if spotdl lives elsewhe
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `OUTPUT_DIR` | `downloads` | Where MP3s are written |
+| `OUTPUT_DIR` | `downloads` | Where songs are written |
 | `LINKS_FILE` | `links.txt` | The links file the Links tab edits |
 | `NOTIFY_URL` | — | ntfy topic or Discord webhook for "run finished" pings |
 | `WEB_USERNAME` / `WEB_PASSWORD` | — | Require a login. The server listens on your whole network |
@@ -144,9 +144,9 @@ Ctrl-C stops cleanly: finished tracks are saved and the rest stay to do.
 
 ```
 downloads/
-├── My Spotify Playlist/(0001) Song.mp3
-├── My YouTube Playlist/(0001) Song.mp3
-├── My SoundCloud Set/(0001) Song.mp3
+├── My Spotify Playlist/(0001) Song.m4a
+├── My YouTube Playlist/(0001) Song.m4a
+├── My SoundCloud Set/(0001) Song.m4a
 ├── _removed/     # songs that left their source playlist (moved here, not deleted)
 ├── .state/       # progress records: one JSON file per playlist
 ├── .metadata/    # playlist info
@@ -158,7 +158,7 @@ downloads/
 └── spotdl.log    # CLI log
 ```
 
-Every file is named `(position) Song.mp3`: the playlist position (an album's track number for Spotify albums), then the song's name. Spotify artist pages and single tracks have no position and keep spotdl's `Song - Artist.mp3`. Folder names are the ones yt-dlp and spotdl have always produced.
+Every file is named `(position) Song.m4a`: the playlist position (an album's track number for Spotify albums), then the song's name. Spotify artist pages and single tracks have no position and are named `Song.m4a`. Folder names are the ones yt-dlp and spotdl have always produced.
 
 ---
 
@@ -169,13 +169,13 @@ The files are made to be copied onto an iPhone and played in Apple Music:
 - **Title:** just the song's name. No uploader in front, and no `(Official Video)`, `[FREE DL]` or `.wav` left over from the upload. An `Artist - Song` upload title is split, and the artist goes in the artist tag.
 - **Sort title:** `(0001) Song`. Apple Music sorts by this, so a playlist sorted by title plays in playlist order, while the title you see stays clean.
 - **Album:** for SoundCloud and YouTube, the playlist is the album (with one album artist, so it doesn't split up), and the position is the track number. Spotify songs keep their real album and artwork.
-- **Volume:** every track is evened out to −14 LUFS, so a loud club master doesn't follow a quiet upload at twice the volume. It's done the way mp3gain does it, by adjusting the MP3's own gain values in 1.5 dB steps: **lossless**, nothing is re-encoded, and it works in every player (Apple Music ignores ReplayGain tags, and Sound Check isn't run on files copied over with CopyTrans). The change is recorded in a `MULTIMP3_GAIN` tag and checked with ffmpeg before the file is replaced. Set `LEVEL_VOLUME=0` to turn it off, `LEVEL_TARGET_LUFS` to change the target.
+- **Volume:** every track is evened out to −14 LUFS, so a loud club master doesn't follow a quiet upload at twice the volume. It's done the way mp3gain and aacgain do it, by adjusting the file's own gain values in 1.5 dB steps: **lossless**, nothing is re-encoded, and it works in every player (Apple Music ignores ReplayGain tags, and Sound Check isn't run on files copied over with CopyTrans). The change is recorded in a `MULTIMP3_GAIN` tag and checked with ffmpeg before the file is replaced. Set `LEVEL_VOLUME=0` to turn it off, `LEVEL_TARGET_LUFS` to change the target.
 
-New downloads arrive finished. Files already on disk are renamed the next time their playlist runs, and are tagged and levelled in the background. That's a one-off for the library, at well under a second a song. **Stop** leaves the rest for the next run.
+New downloads arrive finished. Files already on disk are renamed the next time their playlist runs, and are tagged and levelled in the background. That's a one-off for the library, at a second or two a song. **Stop** leaves the rest for the next run.
 
 Songs already on your iPhone keep their old tags. To get the clean titles and the order there, remove the playlist on the phone and add the folder again.
 
-**Format:** MP3 by default. `AUDIO_FORMAT=m4a` in `.env` keeps the AAC that YouTube and SoundCloud already serve instead of converting it: no quality is lost and files are about a third smaller. Spotify songs come from YouTube too, so they are kept the same way. It isn't finished: `.m4a` files are tagged but **not volume-levelled** yet. Changing the format only affects new downloads. Songs you have are never converted or fetched again, and one playlist can hold both. Resetting a playlist re-downloads it in the current format.
+**Format:** AAC (`.m4a`), kept exactly as YouTube and SoundCloud serve it. Earlier versions converted everything to MP3, which loses quality and made files half as big again. Spotify songs come from YouTube, so they are kept the same way. Set `AUDIO_FORMAT=mp3` in `.env` to go back to MP3. Changing the format only affects new downloads: songs you have are never converted or fetched again, and one playlist can hold both. Resetting a playlist re-downloads it in the current format.
 
 ### Songs removed from a playlist
 
@@ -220,7 +220,7 @@ Each playlist gets a folder named after it. When two have the same name, on the 
 
 ### Audio quality
 
-One setting for every download, whichever service it comes from: `--quality` on the command line, `quality` in `POST /api/jobs`, or `AUDIO_QUALITY` in `.env`.
+This only matters with `AUDIO_FORMAT=mp3`: `.m4a` files keep the source's own rate, about 128–160 kbps, whichever quality is set. One setting for every download, whichever service it comes from: `--quality` on the command line, `quality` in `POST /api/jobs`, or `AUDIO_QUALITY` in `.env`.
 
 | Quality | SoundCloud / YouTube | Spotify |
 |---------|----------------------|---------|
@@ -228,7 +228,7 @@ One setting for every download, whichever service it comes from: `--quality` on 
 | `standard` (default) | about 225–250 kbps | 128 kbps |
 | `best` | about 245–285 kbps | about 245 kbps |
 
-Where it says "about", the rate varies with the song. `.m4a` files (see Format above) keep the source's own rate, about 128–160 kbps, whichever quality is set. The setting only applies to new downloads: songs you already have stay as they are until you reset them. A SoundCloud track that is already an MP3 at the source is kept as it is at every setting. The setting replaces a `bitrate` in spotdl's own `config.json`.
+Where it says "about", the rate varies with the song. The setting only applies to new downloads: songs you already have stay as they are until you reset them. A SoundCloud track that is already an MP3 at the source is kept as it is at every setting. The setting replaces a `bitrate` in spotdl's own `config.json`.
 
 ---
 
@@ -237,10 +237,10 @@ Where it says "about", the rate varies with the song. `.m4a` files (see Format a
 Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` listing each track as **done**, **failed**, **still to do**, or **unavailable** (removed, private or region-locked). Each track is written to the record the moment it finishes, so a run that dies partway leaves an exact list of what's left.
 
 - **Resume** by running the same link again, or with **Resume** in the Library. Finished tracks cost nothing.
-- **Delete an MP3** and the next run fetches it again.
+- **Delete a song's file** and the next run fetches it again.
 - **The same song in two playlists** is downloaded once and copied into the second, re-tagged for that playlist.
 - **Retry failed** gives failed and unavailable tracks another go. Runs otherwise skip unavailable ones so they don't cost a request every time.
-- **Reset** (per playlist, or **Reset all**) makes the next run **re-download every track and overwrite the existing MP3s**. Old files stay in place until each replacement has *completely* downloaded, so a reset run that's stopped or rate-limited never leaves you with fewer files.
+- **Reset** (per playlist, or **Reset all**) makes the next run **re-download every track and replace the existing files**. Old files stay in place until each replacement has *completely* downloaded, so a reset run that's stopped or rate-limited never leaves you with fewer files.
 - **Upgrading:** the first time a playlist is seen, files already on disk (and the old `.archive/` files) count as done, so nothing you have is fetched again.
 
 ---
@@ -264,8 +264,8 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── state.py                  # per-playlist progress records
 │   ├── ratelimit.py              # shared adaptive rate limiter
 │   ├── dedupe.py                 # download each track once, copy into other playlists
-│   ├── tidy.py                   # "(0001) Song.mp3", clean tags, _removed/, background finishing
-│   ├── loudness.py               # lossless MP3 volume levelling (global gain)
+│   ├── tidy.py                   # "(0001) Song.m4a", clean tags, _removed/, background finishing
+│   ├── loudness.py               # lossless volume levelling (global gain); aac.py does .m4a
 │   ├── health.py                 # failure trends → "update yt-dlp" advice
 │   ├── links.py                  # links.txt ↔ the Links tab, keeping its shape
 │   ├── settings.py               # speed presets + environment overrides
