@@ -39,6 +39,14 @@ def test_a_song_really_called_track_1_is_not_a_placeholder():
               [{"title": "Track 1", "placeholder": True}], [{"title": ""}]) == [False, False, True, True]
 
 
+def test_the_playlist_totals_arent_recounted_for_every_song():
+    # 5,000 songs times 25,000 events: the header's own loop over the list (#160).
+    page = PAGE.read_text(encoding="utf-8")
+    for name in ("renderTrackHeader", "setTrackStatus", "changeTrack", "tallyTrack"):
+        body = re.search(rf"^function {name}\(.*?^\}}", page, re.S | re.M)
+        assert body and not re.search(r"\bfor\b|\.(?:filter|forEach|reduce|map)\(", body.group(0)), name
+
+
 def test_a_question_starts_without_the_last_answer():
     # Escape after an earlier OK used to reset every playlist (#147). Only a
     # browser can press it, so this just keeps the line from being lost.

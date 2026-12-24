@@ -847,18 +847,33 @@ function lookupTrack(info, query) {
   }
   return idx;
 }
+// Running totals for a playlist, so an event costs the same for 20 songs as for
+// 5,000. The header used to recount the whole list each time (#160). Whatever
+// changes a counted field goes through changeTrack.
+function tallyTrack(n, t, by) {
+  n[t.status] = (n[t.status] || 0) + by;
+  if (t.archived) n.archived += by;
+  if (t.copied) n.copied += by;
+  if (t.recovered && t.status === 'downloaded') n.recovered += by;
+}
+function changeTrack(info, track, fields) {
+  tallyTrack(info._counts, track, -1);
+  Object.assign(track, fields);
+  tallyTrack(info._counts, track, 1);
+  info.tracks_done = info._counts.downloaded;
+}
 function initTrackIndex(info) {
   info._titleIndex = new Map();
   info._idIndex = new Map();
   info._dirty = new Set();
-  info._doneCount = 0;
+  info._counts = { downloaded: 0, archived: 0, copied: 0, recovered: 0 };
   info._pendingCursor = 0;
   info.tracks.forEach((t, i) => {
     addTrackKeys(info, t, i);
     if (t.id) info._idIndex.set(t.id, i);
-    if (t.status === 'downloaded') info._doneCount++;
+    tallyTrack(info._counts, t, 1);
   });
-  info.tracks_done = info._doneCount;
+  info.tracks_done = info._counts.downloaded;
 }
 // Grow the placeholder list to n rows (a playlist can learn its length in
 // pieces — progress events arriving before any track list).
@@ -869,7 +884,7 @@ function ensureTracks(info, n) {
   if (n > before) {
     for (let i = before; i < n; i++) info.tracks.push({ num: i + 1, title: `Track ${i + 1}`, placeholder: true, artists: [], status: 'pending' });
     if (!info._titleIndex) initTrackIndex(info);
-    else for (let i = before; i < n; i++) addTrackKeys(info, info.tracks[i], i);
+    else for (let i = before; i < n; i++) { addTrackKeys(info, info.tracks[i], i); tallyTrack(info._counts, info.tracks[i], 1); }
     info._trackSigSalt = (info._trackSigSalt || 0) + 1;
   }
   if ((info.tracks_total || 0) < info.tracks.length) info.tracks_total = info.tracks.length;
@@ -883,10 +898,7 @@ function nextPending(info) {
 }
 function setTrackStatus(info, track, status) {
   if (!track || track.status === status) return;
-  if (track.status === 'downloaded' && status !== 'downloaded') info._doneCount--;
-  if (status === 'downloaded' && track.status !== 'downloaded') info._doneCount++;
-  track.status = status;
-  info.tracks_done = info._doneCount;
+  changeTrack(info, track, { status });
   if (info._dirty) info._dirty.add(track.num);
 }
 function setTrackTitle(info, track, title) {
@@ -967,7 +979,7 @@ function handleLiveEvent(d) {
     if (d.event === 'log') { pushPlaylistLog(d.provider, d.link, d.line); return; }
     applyTrackEvent(info, d);
     if (info.tracks && info.tracks.length && !info.tracks_total) info.tracks_total = info.tracks.length;
-    if (info._tallyDone !== undefined) info.tracks_done = Math.max(info._doneCount || 0, info._tallyDone);
+    if (info._tallyDone !== undefined) info.tracks_done = Math.max(info._counts ? info._counts.downloaded : 0, info._tallyDone);
     updateTrackStatusDOM(d.provider, d.link, info);
     scheduleRender();
     return;
@@ -1023,10 +1035,10 @@ function applyTrackEvent(info, d) {
     }
     if (target) {
       if (isPlaceholder(target)) setTrackTitle(info, target, title);
-      if (d.recovered) target.recovered = true;
       if (d.match) target.match = d.match;
-      if (d.copied) target.copied = true;
-      if (d.archived) target.archived = true;
+      changeTrack(info, target, {
+        recovered: target.recovered || !!d.recovered, copied: target.copied || !!d.copied, archived: target.archived || !!d.archived,
+      });
       setTrackStatus(info, target, 'downloaded');
       info.current_title = target.title;
     }
@@ -1187,21 +1199,13 @@ function getTrackList(provider, linkId, info, id) {
 }
 
 function renderTrackHeader(entry, info) {
-  let done = 0, bad = 0, na = 0, had = 0, copied = 0, youtube = 0;
-  for (const t of info.tracks) {
-    if (t.status === 'downloaded') done++;
-    else if (t.status === 'failed') bad++;
-    else if (t.status === 'unavailable') na++;
-    if (t.archived) had++;
-    if (t.copied) copied++;
-    if (t.recovered && t.status === 'downloaded') youtube++;
-  }
-  const parts = [`${done} of ${info.tracks.length} downloaded`];
-  if (had) parts.push(`${had} from earlier runs`);
-  if (copied) parts.push(`${copied} copied from other playlists`);
-  if (youtube) parts.push(`${youtube} found on YouTube`);
-  if (bad) parts.push(`${bad} failed`);
-  if (na) parts.push(`${na} unavailable`);
+  const n = info._counts;
+  const parts = [`${n.downloaded} of ${info.tracks.length} downloaded`];
+  if (n.archived) parts.push(`${n.archived} from earlier runs`);
+  if (n.copied) parts.push(`${n.copied} copied from other playlists`);
+  if (n.recovered) parts.push(`${n.recovered} found on YouTube`);
+  if (n.failed) parts.push(`${n.failed} failed`);
+  if (n.unavailable) parts.push(`${n.unavailable} unavailable`);
   setText(entry.header, parts.join(' · '));
 }
 
@@ -1364,9 +1368,7 @@ function syncAccordion() {
       setAttr(card.root, 'data-state', info.status);
       setText(card.name, info.name || linkId);
 
-      // "Left" is only counted for a finished card; per render it'd be O(tracks).
-      const stopped = info.status === 'partial' || info.status === 'cancelled';
-      const left = stopped && hasTracks ? tracks.filter(t => t.status !== 'downloaded' && t.status !== 'unavailable').length : 0;
+      const left = hasTracks ? tracks.length - info._counts.downloaded - (info._counts.unavailable || 0) : 0;
       const shown = STATES[info.status] || STATES.pending;
       setIcon(card.stateIcon, shown.icon);
       setText(card.stateText, info.status === 'partial' ? `${left || 'Some'} left — run again to finish`
