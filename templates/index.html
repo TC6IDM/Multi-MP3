@@ -714,6 +714,7 @@ function listJoin(items) {
 }
 // "Download 4 playlists from SoundCloud": what a click will start, kept in
 // step with the switches and the From chips.
+let launching = false;
 function renderStartButton() {
   const providers = selectedProviders();
   const picked = linkEntries.filter(e => e.enabled && providers.includes(e.provider));
@@ -721,7 +722,7 @@ function renderStartButton() {
   setText($('btn-start-label'), picked.length
     ? `${isBusy() ? 'Queue' : 'Download'} ${plural(picked.length, 'playlist')}` : 'No playlists selected');
   setText($('btn-start-from'), picked.length ? `from ${listJoin(from)}` : '');
-  $('btn-start').disabled = picked.length === 0;
+  $('btn-start').disabled = launching || picked.length === 0;
 }
 function selectedSpeed() {
   const r = document.querySelector('input[name="speed"]:checked');
@@ -736,7 +737,19 @@ try {
   if (r) r.checked = true;
 } catch (_) { /* private mode */ }
 
-$('btn-start').addEventListener('click', async () => {
+// The pressed button is off until the server has answered, and a second press of
+// any of them does nothing: a double click used to start the same run twice.
+async function launchOnce(btn, work) {
+  if (launching) return;
+  launching = true;
+  btn.disabled = true;
+  try { await work(); } finally {
+    launching = false;
+    btn.disabled = false;
+    renderStartButton();
+  }
+}
+$('btn-start').addEventListener('click', () => launchOnce($('btn-start'), async () => {
   if (rawDirty) {
     await saveRaw();
     if (rawDirty) return;            // it said why; a run now would use other links than the ones typed
@@ -744,8 +757,8 @@ $('btn-start').addEventListener('click', async () => {
   if ('Notification' in window && Notification.permission === 'default') {
     Notification.requestPermission().catch(() => {});
   }
-  launchJob('', selectedProviders());
-});
+  await launchJob('', selectedProviders());
+}));
 
 // Shared by Links' start button and the Library's Resume / Retry buttons.
 async function launchJob(links, providers) {
@@ -754,7 +767,7 @@ async function launchJob(links, providers) {
     r = await api('/api/jobs', { method: 'POST', body: { links, providers, speed: selectedSpeed() } });
   } catch (e) { toast(e.message, 'bad'); return; }
   if (r.status === 'queued') {
-    toast(`Queued — starts after the current run (#${r.position} in line).`);
+    toast(`${r.existing ? 'Already queued' : 'Queued'} — starts after the current run (#${r.position} in line).`);
     pollStatus();
     return;
   }
@@ -762,7 +775,8 @@ async function launchJob(links, providers) {
   // The button that was pressed is on a tab that is now hidden. Without this the
   // keyboard starts over at the top of the page, and a screen reader says nothing.
   $('live-heading').focus();
-  announce(`Run started: ${plural(r.total_links, 'playlist')}`);
+  if (r.existing) toast('This run is already going.');
+  else announce(`Run started: ${plural(r.total_links, 'playlist')}`);
 }
 
 // ── Live: state ─────────────────────────────────────────────────────────
@@ -1171,7 +1185,11 @@ $('btn-cancel').addEventListener('click', async () => {
   setRunStatus('stopping');         // #run-status reads itself out
   $('live-heading').focus();        // the Stop button is off now
   try { await api('/api/jobs/' + lastStatus.current_job_id, { method: 'DELETE' }); }
-  catch (e) { toast(e.message, 'bad'); }
+  catch (e) {
+    toast(e.message, 'bad');
+    setRunStatus('running');        // it didn't stop: let Stop be pressed again
+    pollStatus();                   // unless it had just ended by itself
+  }
 });
 
 // ── Live: DOM ───────────────────────────────────────────────────────────
@@ -1582,13 +1600,13 @@ function libraryRow(it) {
     const go = mk('button', 'btn btn-sm', it.gone_at ? 'Check again' : it.left ? 'Resume' : 'Check for new');
     go.type = 'button';
     go.title = it.gone_at ? `See if the playlist is back at ${PROVIDER_BRANDS[it.provider]?.label || it.provider}` : it.left ? `Download the ${it.left} track(s) still to do` : 'Re-check the playlist and fetch anything added since';
-    go.addEventListener('click', () => launchJob(it.url, [it.provider]));
+    go.addEventListener('click', () => launchOnce(go, () => launchJob(it.url, [it.provider])));
     actions.appendChild(go);
     if (!it.gone_at && (it.failed || it.unavailable)) {
       const retry = mk('button', 'btn btn-sm btn-ghost', 'Retry failed');
       retry.type = 'button';
       retry.title = 'Try the failed and unavailable tracks again';
-      retry.addEventListener('click', () => retryAndRun([it]));
+      retry.addEventListener('click', () => launchOnce(retry, () => retryAndRun([it])));
       actions.appendChild(retry);
     }
     if (!it.gone_at) {      // a reset would only forget songs that nothing can download again
@@ -1608,7 +1626,7 @@ async function retryAndRun(items) {
     toast(`Retrying ${plural(r.tracks, 'track')}.`);
   } catch (e) { toast(e.message, 'bad'); return; }
   const byProvider = [...new Set(items.map(i => i.provider))];
-  launchJob(items.map(i => i.url).join('\n'), byProvider);
+  await launchJob(items.map(i => i.url).join('\n'), byProvider);
 }
 
 // Reset keeps the files: each one is replaced only once its re-download has
@@ -1673,7 +1691,7 @@ function renderReport(report) {
     const retry = mk('button', 'btn btn-sm btn-ghost', 'Retry these');
     retry.type = 'button';
     retry.style.marginLeft = 'auto';
-    retry.addEventListener('click', () => retryAndRun([g]));
+    retry.addEventListener('click', () => launchOnce(retry, () => retryAndRun([g])));
     h.appendChild(retry);
     group.appendChild(h);
     for (const t of g.tracks) {

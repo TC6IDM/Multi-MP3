@@ -24,6 +24,8 @@ FINISHED = COMPLETED, PARTIAL, FAILED, CANCELLED = ("completed", "partial", "fai
 # no event: nobody was left to send one.
 INTERRUPTED = "interrupted"
 OVER = (*FINISHED, INTERRUPTED)
+# Runs that may wait behind the running one; past that it is a mistake or a script.
+QUEUE_LIMIT = 10
 # Jobs kept in the history file; older finished runs age out so the file does
 # not grow forever (every job carries its full link list).
 HISTORY_LIMIT = 200
@@ -204,6 +206,22 @@ class JobManager:
     def queued(self) -> list[Job]:
         with self._lock:
             return [self._jobs[j] for j in self._queue if j in self._jobs]
+
+    def same_job(self, links: list[str], providers: list[str], speed: str, quality: str) -> Job | None:
+        """The running or queued job that would do exactly this, if there is one.
+
+        A double click, or Start on the phone and the computer, made two: the
+        second went over every playlist again when the first was done (#153).
+        One that is being stopped doesn't count, or Start after Stop did nothing.
+        """
+        with self._lock:
+            for job_id in (self._current_job_id, *self._queue):
+                job = self._jobs.get(job_id) if job_id else None
+                if (job is not None and job.status in ("running", "queued")
+                        and set(job.links) == set(links) and set(job.providers) == set(providers)
+                        and (job.speed, job.quality) == (speed, quality)):
+                    return job
+        return None
 
     def create_job(self, links: list[str], providers: list[str],
                    speed: str = "balanced", quality: str = "",

@@ -26,7 +26,7 @@ from src import events, health, loudness, maintenance
 from src import links as links_file
 from src.coordinator import Coordinator
 from src.event_bus import EventBus
-from src.job_manager import Job, JobManager, job_status
+from src.job_manager import QUEUE_LIMIT, Job, JobManager, job_status
 from src.layout import ICONS_DIR, REMOVED_DIR, WEB_DIR, web_file
 from src.match import Want
 from src.models import CODE_FAILED, PROVIDERS
@@ -491,11 +491,17 @@ async def api_create_job(data: dict[str, Any]):
             detail=f"No links for the selected provider(s): {', '.join(providers) or 'none'}",
         )
 
-    job = mgr.create_job(links, providers, speed, quality, on_start=_open_bus)
-    if job.status == "running":
+    # Nothing here awaits, so two requests can't both find that there is none.
+    existing = mgr.same_job(links, providers, speed, quality)
+    if existing is None and len(mgr.queued()) >= QUEUE_LIMIT:
+        raise HTTPException(status_code=409, detail=f"{QUEUE_LIMIT} runs are already waiting. "
+                                                    "Start this one when some of them are done.")
+    job = existing or mgr.create_job(links, providers, speed, quality, on_start=_open_bus)
+    if existing is None and job.status == "running":
         _launch(job)
     return {
         "job_id": job.job_id,
+        "existing": existing is not None,       # it was already running or queued: nothing new was made
         "status": job.status,
         "position": mgr.queue_position(job.job_id),
         "speed": speed,

@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 import web_app
 from src import notify
 from src.event_bus import EventBus
-from src.job_manager import OVER, JobManager
+from src.job_manager import OVER, QUEUE_LIMIT, JobManager
 from src.models import CODE_PARTIAL
 from src.state import DONE, FAILED, StateStore
 
@@ -106,7 +106,8 @@ def test_closing_the_server_stops_the_run_and_waits_for_it(client, monkeypatch):
     monkeypatch.setattr(web_app, "run_download_job", run)
     monkeypatch.setattr(web_app, "_launch", LAUNCH)
     with client:
-        first, waiting = (client.post("/api/jobs", json={"links": LINK}).json()["job_id"] for _ in range(2))
+        first, waiting = (client.post("/api/jobs", json={"links": LINK, "speed": speed}).json()["job_id"]
+                          for speed in ("balanced", "careful"))
     assert ran == [(first, True)]
     assert [JobManager().get_job(j).status for j in (first, waiting)] == ["cancelled", "cancelled"]
     assert not JobManager().is_running()
@@ -171,11 +172,43 @@ def test_a_job_carries_its_quality(client, monkeypatch):
 def test_second_job_is_queued_instead_of_refused(client):
     body = {"links": "https://soundcloud.com/a/sets/b", "providers": ["soundcloud"]}
     first = client.post("/api/jobs", json=body).json()
-    second = client.post("/api/jobs", json=body).json()
+    second = client.post("/api/jobs", json={**body, "speed": "careful"}).json()
     assert (first["status"], second["status"], second["position"]) == ("running", "queued", 1)
     assert [q["job_id"] for q in client.get("/api/status").json()["queue"]] == [second["job_id"]]
     assert client.delete(f"/api/jobs/{second['job_id']}").status_code == 200
     assert client.get("/api/status").json()["queue"] == []
+
+
+def test_the_same_run_is_never_started_twice(client):
+    # A double click, or Start on the phone and on the computer.
+    one, two = "https://soundcloud.com/a/sets/b", "https://soundcloud.com/a/sets/c"
+
+    def start(*links, **more):
+        return client.post("/api/jobs", json={"links": "\n".join(links), "providers": ["soundcloud"], **more}).json()
+
+    first = start(one, two)
+    again = start(two, one)                 # the order in the file doesn't make it another run
+    assert (first["existing"], again["existing"], again["status"]) == (False, True, "running")
+    assert again["job_id"] == first["job_id"]
+    waiting = start(one)
+    assert (waiting["existing"], waiting["status"]) == (False, "queued")
+    assert (start(one)["job_id"], start(one)["position"]) == (waiting["job_id"], 1)
+    assert start(one, quality="small")["job_id"] != waiting["job_id"]
+    assert len(client.get("/api/status").json()["queue"]) == 2
+
+    # Start after Stop is a new run, though the old one is still stopping.
+    client.delete(f"/api/jobs/{first['job_id']}")
+    assert start(one, two)["existing"] is False
+
+
+def test_the_queue_has_an_end(client):
+    def start(n):
+        return client.post("/api/jobs", json={"links": f"https://soundcloud.com/a/sets/{n}"})
+
+    assert [start(n).status_code for n in range(QUEUE_LIMIT + 1)] == [200] * (QUEUE_LIMIT + 1)
+    refused = start("one-more")
+    assert refused.status_code == 409 and "already waiting" in refused.json()["detail"]
+    assert start(3).json()["existing"] is True          # one that is in it is still found
 
 
 def test_job_history_loads_once_at_startup(tmp_path, monkeypatch):
@@ -421,7 +454,7 @@ def test_a_started_job_has_its_event_log_and_a_queued_one_waits(client):
     # A page that polled "running" before the log existed was told the run was over.
     body = {"links": "https://soundcloud.com/a/sets/b", "providers": ["soundcloud"]}
     first = client.post("/api/jobs", json=body).json()["job_id"]
-    second = client.post("/api/jobs", json=body).json()["job_id"]
+    second = client.post("/api/jobs", json={**body, "speed": "careful"}).json()["job_id"]
     assert first in web_app._buses() and second not in web_app._buses()
     assert '"reason": "no stream"' in client.get(f"/api/jobs/{second}/events").text
 
@@ -468,7 +501,7 @@ def _run(client, monkeypatch, code, totals, advice=()):
 
     monkeypatch.setattr(web_app, "Coordinator", Coordinator)
     job_id = client.post("/api/jobs", json={"links": LINK}).json()["job_id"]
-    queued = client.post("/api/jobs", json={"links": LINK}).json()["job_id"]
+    queued = client.post("/api/jobs", json={"links": LINK, "speed": "careful"}).json()["job_id"]
     pings = []
 
     def ping(title, message, logger):       # never the real one: NOTIFY_URL may be set here
@@ -525,7 +558,7 @@ def test_a_run_that_cant_start_ends_and_lets_the_next_one_go(client, monkeypatch
     monkeypatch.setattr(web_app, "Coordinator", Coordinator)
     monkeypatch.setattr(notify, "notify", lambda *args: False)      # NOTIFY_URL may be set here
     job_id = client.post("/api/jobs", json={"links": LINK}).json()["job_id"]
-    queued = client.post("/api/jobs", json={"links": LINK}).json()["job_id"]
+    queued = client.post("/api/jobs", json={"links": LINK, "speed": "careful"}).json()["job_id"]
 
     if broken != "totals":
         monkeypatch.setattr(web_app, broken, full_disk)
@@ -572,7 +605,8 @@ def test_a_run_with_nothing_to_do_is_refused(client, body, why):
 
 
 def test_stopping_a_run(client):
-    running, queued = (client.post("/api/jobs", json={"links": LINK}).json()["job_id"] for _ in range(2))
+    running, queued = (client.post("/api/jobs", json={"links": LINK, "speed": speed}).json()["job_id"]
+                       for speed in ("balanced", "careful"))
     assert client.delete(f"/api/jobs/{running}").json() == {"cancelling": True}
     # Still the current one until its thread has stopped, or a second could start beside it
     assert client.get("/api/status").json()["current_status"] == "cancelling"
