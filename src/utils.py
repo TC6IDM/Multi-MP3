@@ -42,9 +42,8 @@ def subprocess_env() -> dict[str, str]:
 def spotdl_command() -> str | None:
     """Path to the spotdl executable, which lives in its own virtualenv.
 
-    Every spotdl release pins fastapi<0.104, uvicorn<0.24 and rich<14, so it
-    can't share the app's environment without freezing the web stack. Order:
-    SPOTDL_BIN, then the project's .venv-spotdl, then PATH.
+    Every spotdl release pins uvicorn<0.24 and rich<14, so it can't share the
+    app's environment without freezing the web stack. Order: SPOTDL_BIN, then the project's .venv-spotdl, then PATH.
     """
     env_bin = os.getenv("SPOTDL_BIN", "").strip()
     if env_bin:

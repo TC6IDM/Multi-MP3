@@ -9,8 +9,8 @@ description = "Download Spotify, YouTube, and SoundCloud playlists to MP3 — CL
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.11"
-# spotdl is deliberately NOT listed: every spotdl release pins fastapi<0.104,
-# uvicorn<0.24 and rich<14, which would freeze the web stack years behind. It
+# spotdl is deliberately NOT listed: every spotdl release pins uvicorn<0.24 and
+# rich<14, which would freeze the web stack years behind. It
 # is only ever run as a subprocess, so it lives in its own virtualenv
 # (.venv-spotdl, or /opt/spotdl in Docker), pinned by requirements-spotdl.txt.
 # Everything here is pinned exactly by uv.lock.
@@ -18,7 +18,7 @@ dependencies = [
     # [default] brings yt-dlp-ejs (YouTube's JS challenge solver); [curl-cffi]
     # brings the TLS impersonation SoundCloud's homepage wants, at a version
     # yt-dlp has actually tested against.
-    "yt-dlp[default,curl-cffi]>=2026.8.19",
+    "yt-dlp[default,curl-cffi]>=2026.12.12",
     # The JS runtime yt-dlp-ejs drives. The official wheel puts a deno binary
     # inside the venv, so native runs no longer need a separate install.
     "deno>=2.9,<3",

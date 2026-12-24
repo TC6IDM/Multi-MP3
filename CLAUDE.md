@@ -50,7 +50,7 @@ Requires `ffmpeg` on PATH. Deno (yt-dlp's JS runtime for YouTube) is the
 it on PATH for child tools.
 
 **spotdl lives in its own virtualenv** (`.venv-spotdl/`, `/opt/spotdl` in
-Docker): every spotdl release pins `fastapi<0.104`, `uvicorn<0.24`, `rich<14`.
+Docker): every spotdl release pins `uvicorn<0.24` and `rich<14` (and an old `fastapi`, until 4.6.0).
 The app never imports spotdl; it runs `src/downloaders/spotdl_runner.py` with
 spotdl's Python (`utils.spotdl_python()`), falling back to the plain `spotdl`
 executable (`SPOTDL_BIN`) without the handshake.

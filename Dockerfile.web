@@ -5,11 +5,11 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 # uv installs exactly what uv.lock pins, in seconds rather than minutes.
-COPY --from=ghcr.io/astral-sh/uv:0.13.0 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
 ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never
 
-# spotdl gets its own virtualenv: every release pins fastapi<0.104,
-# uvicorn<0.24 and rich<14, which would hold the whole web stack back. The app
+# spotdl gets its own virtualenv: every release pins uvicorn<0.24 and
+# rich<14, which would hold the whole web stack back. The app
 # runs it as a subprocess, located through SPOTDL_BIN.
 COPY requirements-spotdl.txt /tmp/requirements-spotdl.txt
 RUN uv venv /opt/spotdl && \
