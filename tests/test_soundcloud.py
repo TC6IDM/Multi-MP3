@@ -79,6 +79,34 @@ def test_a_refusal_during_the_titles_slows_the_downloads_down(tmp_path, monkeypa
     assert len(asked) == 1
 
 
+def test_an_expired_id_is_renewed_once_during_the_titles(tmp_path, monkeypatch, caplog):
+    d, engine, asked = SoundCloudDownloader(tmp_path, logging.getLogger("t")), Engine(), []
+    ids = ["old"]
+
+    def answer(url, timeout):
+        asked.append(url.rsplit("=", 1)[1])
+        if asked[-1] != "new":
+            raise OSError("HTTP Error 401: ")
+        return json.dumps([{"id": i, "title": "T", "duration": 1000} for i in range(120)])
+
+    monkeypatch.setattr(d, "_client_id", lambda refresh=False: ids[-1])
+    monkeypatch.setattr(d, "_refresh_client_id", lambda engine: ids.append("new") or True)
+    monkeypatch.setattr(d, "_http_get", answer)
+    monkeypatch.setattr(soundcloud.time, "sleep", lambda s: None)
+    tracks = [{"id": str(i), "title": ""} for i in range(120)]
+    d._backfill_titles(engine, tracks)
+    assert asked == ["old", "new", "new", "new"] and all(t["title"] for t in tracks)
+    assert not caplog.records
+
+    # When the new one is refused as well, that's it: one line, and no more requests
+    ids[:], asked[:] = ["old"], []
+    monkeypatch.setattr(d, "_refresh_client_id", lambda engine: ids.append("newer") or True)
+    d._backfill_titles(engine, [{"id": str(i), "title": ""} for i in range(120)])
+    assert asked == ["old", "newer"] and len(ids) == 2
+    [line] = [r.getMessage() for r in caplog.records]
+    assert "120 song(s) (HTTP Error 401)" in line and not engine.refused
+
+
 HOME = "".join(f'<script src="https://a-v2.sndcdn.com/assets/{n}.js"></script>' for n in (1, 2, 3))
 
 

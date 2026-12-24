@@ -124,7 +124,9 @@ class SoundCloudDownloader:
         client_id = self._client_id()
         if not client_id:
             return
-        for start in range(0, len(missing), 50):
+        refreshed = False
+        start = 0
+        while start < len(missing):
             if engine.cancel.is_set():
                 return
             chunk = missing[start:start + 50]
@@ -133,16 +135,23 @@ class SoundCloudDownloader:
             try:
                 data = json.loads(self._http_get(url, 30))
             except Exception as e:
+                if not refreshed and re.search(r"\b40[13]\b", str(e)) and self._refresh_client_id(engine):
+                    # The id from yesterday's run has expired. The rest of the playlist went
+                    # without titles, and without the lengths the YouTube search needs (#108).
+                    refreshed, old = True, client_id
+                    client_id = self._client_id()
+                    if client_id != old:
+                        continue
                 # Best effort: titles also arrive as each track downloads. A
                 # 429 here is still news the limiter needs, though.
                 if "429" in str(e):
                     engine.p.limiter.on_rate_limited(reason=str(e))
-                self.logger.debug(f"SoundCloud title lookup stopped: {e}")
+                self._no_titles(len(missing) - start, str(e))
                 return
             if not isinstance(data, list):
                 # An error object, not an answer about these tracks. Taken as
                 # one, it marked all 50 "no length" for good.
-                self.logger.debug(f"SoundCloud title lookup got something else: {str(data)[:200]}")
+                self._no_titles(len(missing) - start, f"it answered {str(data)[:200]}")
                 return
             by_id = {str(d.get("id")): d for d in data if isinstance(d, dict)}
             for t in chunk:
@@ -155,7 +164,12 @@ class SoundCloudDownloader:
                 user = (d.get("user") or {}).get("username")
                 if user:
                     t["artists"] = [user]
+            start += 50
             time.sleep(1)   # a short burst at most — this isn't on the limiter's clock
+
+    def _no_titles(self, count: int, why: str) -> None:
+        self.logger.warning(f"⚠️ SoundCloud: couldn't look up the titles and lengths of {count} song(s) "
+                            f"({why.rstrip(' .:')}). The next run asks again")
 
     # ── client_id ────────────────────────────────────────────────────
 
