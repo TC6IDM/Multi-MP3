@@ -275,6 +275,7 @@ class _Track:
     attempts: int = 0
     rate_hits: int = 0      # times this track was answered with a rate limit
     miss: str = ""          # why the YouTube fallback didn't find it
+    gone: Failure | None = None     # its source can't deliver it: only YouTube is left to ask
 
 
 # YouTube's stand-ins for videos it no longer shows: nothing to search for.
@@ -732,12 +733,14 @@ class YtDlpEngine:
         if self._copy_duplicate(item):
             return
         known = (pl.state.track(item.key) if pl.state else None) or {}
-        if known.get("drm") and self.matcher is not None:
-            # Encrypted at the source last time: asking SoundCloud again costs
-            # a request from its budget and gets the same answer.
+        if item.gone is None and known.get("drm") and self.matcher is not None:
+            item.gone = Failure("drm", "DRM protected (seen on an earlier run)")
+        if item.gone is not None:
+            # Asking the source again costs a request from its budget and gets
+            # the same answer.
             self._start_playlist(pl)
             self._emit(pl, "track", {"current": item.index, "total": pl.total})
-            self._handle_failure(item, Failure("drm", "DRM protected (seen on an earlier run)"), time.time(), queue)
+            self._handle_failure(item, item.gone, self.p.limiter.stamp(), queue)
             return
         if not self.p.limiter.acquire(self._stop):
             queue.put(item, front=True)
@@ -898,11 +901,18 @@ class YtDlpEngine:
                 return
             self._log(pl, f"⚠️ #{item.index} is refused every time — carrying on with the others")
         if f.kind in ("unavailable", "drm"):
-            if self._from_youtube(item, f):
+            item.gone = f
+            found = self._from_youtube(item, f)
+            if found:
                 return
-            if self.cancel.is_set():
+            if self._stopping():
                 queue.put(item, front=True)   # stays to do, like any track Stop interrupts
                 return
+            if found is None:
+                item.attempts += 1
+                if item.attempts < self.p.max_attempts:
+                    queue.put(item)
+                    return
             assert pl.state is not None
             miss = f", and {item.miss}" if item.miss else ""
             if f.kind == "drm":
@@ -910,6 +920,13 @@ class YtDlpEngine:
                 # YouTube again — but never asks SoundCloud again (_process).
                 message = f"Encrypted on {self.p.label} (DRM){miss}"
                 pl.state.mark(item.key, FAILED, error=message, drm=True)
+                self._emit(pl, "track_failed", {"index": item.index, "error": message[:200]})
+            elif found is None:
+                # Unavailable is for good. A YouTube that refused for an hour
+                # hid songs that way which it does have (#65); failed ones get
+                # another go on the next run.
+                message = f"{f.message[:150]}{miss}"
+                pl.state.mark(item.key, FAILED, error=message)
                 self._emit(pl, "track_failed", {"index": item.index, "error": message[:200]})
             else:
                 message = f"{f.message[:150]}{miss}"
@@ -926,14 +943,15 @@ class YtDlpEngine:
             return
         self._record_failure(item, f.message)
 
-    def _from_youtube(self, item: _Track, f: Failure) -> bool:
+    def _from_youtube(self, item: _Track, f: Failure) -> bool | None:
         """Find the song on YouTube when its source can't deliver it.
 
         SoundCloud streams many label releases encrypted only (13 of GYM
         BANGERS' 182 tracks: "This video is DRM protected"), and uploads get
         deleted or region-blocked. Those used to be left out. One search, scored
         by src/match.py; nothing is downloaded unless a result is clearly the
-        same song. True if the track is now done; if not, item.miss says why.
+        same song. True if the track is now done, False if YouTube doesn't have
+        it, None if YouTube couldn't tell us; item.miss then says why.
         """
         pl = item.pl
         if self.matcher is None or pl.state is None or not pl.folder or self._stopping():
@@ -970,7 +988,9 @@ class YtDlpEngine:
             if failure.kind != "cancelled":
                 item.miss = f"the YouTube match failed ({failure.message[:150]})"
                 self._log(pl, f"❌ #{item.index}: {item.miss}")
-            return False
+            # The match being gone or encrypted itself is an answer. A refusal,
+            # a dropped connection or a locked file isn't.
+            return False if failure.kind in ("unavailable", "drm") else None
         self._log(pl, f"✅ #{item.index} downloaded from YouTube instead")
         self._emit(pl, "track_complete", {"index": item.index, "title": path.stem,
                                           "recovered": True, "match": match})

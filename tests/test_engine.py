@@ -612,6 +612,59 @@ def test_unavailable_without_a_match_stays_unavailable_with_the_reason(tmp_path)
     assert t["status"] == UNAVAILABLE and "no close match on YouTube" in t["error"]
 
 
+class UnsureMatcher(FakeMatcher):
+    """YouTube answers with `errors` first, one per search."""
+
+    def __init__(self, *errors: Exception) -> None:
+        super().__init__()
+        self.errors = list(errors)
+
+    def find(self, want, exclude=None):
+        found = super().find(want, exclude)
+        if self.errors:
+            raise self.errors.pop(0)
+        return found
+
+
+@pytest.mark.parametrize("source, drm", [(http_error(404), None), (drm_error("2"), True)])
+def test_a_youtube_that_refuses_never_hides_a_song_for_good(tmp_path, source, drm):
+    fake = FakeYdl(tmp_path, {"2": [source] * 5})
+    engine, store = make_engine(tmp_path, fake)
+    engine.matcher = UnsureMatcher(*[http_error(429)] * 9)
+    engine.run([LINK])
+    t = store.open("soundcloud", LINK).track("2")
+    assert t["status"] == "failed" and "429" in t["error"] and t.get("drm") == drm
+    assert fake.calls.count("2") == 1       # its source has answered already
+
+    engine, store = make_engine(tmp_path, FakeYdl(tmp_path, {"2": [source] * 5}))
+    engine.matcher = UnsureMatcher(http_error(429))     # busy once, then fine
+    [result] = engine.run([LINK])
+    assert result.code == CODE_OK
+    assert store.open("soundcloud", LINK).track("2")["match"]
+
+
+def test_a_match_that_is_gone_itself_is_an_answer(tmp_path):
+    engine, store = make_engine(tmp_path, FakeYdl(tmp_path, {"2": [http_error(404)]}))
+    engine.matcher = matcher = UnsureMatcher(DownloadError("ERROR: [youtube] yt1: Video unavailable"))
+    engine.run([LINK])
+    assert store.open("soundcloud", LINK).track("2")["status"] == UNAVAILABLE
+    assert matcher.searched == ["T2"]
+
+
+def test_a_lane_that_gave_up_leaves_songs_to_do(tmp_path):
+    engine, store = make_engine(tmp_path, FakeYdl(tmp_path, {"1": [http_error(404)]}), workers=1)
+    engine.matcher = matcher = FakeMatcher()
+    gone = engine._ydl().process_ie_result
+
+    def halted(*args, **kwargs):
+        engine._halt.set()
+        return gone(*args, **kwargs)
+
+    engine._ydl().process_ie_result = halted
+    engine.run([LINK])
+    assert store.open("soundcloud", LINK).track("1")["status"] == PENDING and matcher.searched == []
+
+
 def test_a_normal_redownload_forgets_the_youtube_match(tmp_path):
     fake = FakeYdl(tmp_path, {"5": [http_error(404)]})
     engine, store = make_engine(tmp_path, fake)

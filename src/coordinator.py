@@ -2,6 +2,7 @@ import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+from typing import Any
 
 from src import aac, health
 from src.dedupe import DoneIndex
@@ -11,7 +12,7 @@ from src.downloaders.spotify_lane import SpotifyLane
 from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher
 from src.downloaders.ytdlp_engine import YtDlpEngine
 from src.layout import cache_file
-from src.models import CODE_FAILED, ENGINE_PROVIDERS, PROVIDERS, LinkResult
+from src.models import CODE_FAILED, ENGINE_PROVIDERS, PROVIDER_LABELS, PROVIDERS, LinkResult
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import DEFAULT_SPEED, Lane, audio, env_rate_override, lane
 from src.state import StateStore
@@ -56,6 +57,11 @@ class Coordinator:
         self.done_index = DoneIndex(self.store)
         # Tags and volume, in the background while the lanes download.
         self.finisher = Finisher(logger, self.cancel)
+        # One per provider, made when first needed: a song SoundCloud or Spotify
+        # can't deliver is fetched from YouTube, on top of YouTube's own lane.
+        self._limiters: dict[str, AdaptiveRateLimiter] = {}
+        self._limiters_lock = threading.Lock()
+        self._active: set[str] = set()          # providers with a lane in this run
         # Suggestions for after the run (e.g. "update yt-dlp"), for the UI.
         self.advice: list[str] = []
 
@@ -65,11 +71,29 @@ class Coordinator:
         cfg = lane("spotify", self.speed, self.max_workers)
         downloader = SpotifyDownloader(
             self.output_dir, self.logger, self.spotify_client_id, self.spotify_client_secret,
-            threads=cfg.threads, cancel=self.cancel, audio=self.audio)
+            threads=cfg.threads, cancel=self.cancel, audio=self.audio, matcher=self._matcher())
         return SpotifyLane(downloader, cfg, self.output_dir, self.logger, self.store, self.progress, self.cancel,
                            done_index=self.done_index, finisher=self.finisher)
 
-    def _limiter(self, provider: str, cfg: Lane) -> AdaptiveRateLimiter:
+    def _limiter(self, provider: str) -> AdaptiveRateLimiter:
+        """The provider's one limiter, shared by everything that asks it for songs."""
+        with self._limiters_lock:
+            if provider not in self._limiters:
+                self._limiters[provider] = self._new_limiter(provider, lane(provider, self.speed, self.max_workers))
+            return self._limiters[provider]
+
+    def _matcher(self) -> YouTubeMatcher:
+        return YouTubeMatcher(self.output_dir, self.cancel, self.audio, self._limiter("youtube"))
+
+    def _limiter_news(self, provider: str, kind: str, data: dict[str, Any]) -> None:
+        if provider in self._active:
+            self.progress.provider_status(provider, kind, data)
+        elif kind == "cooldown":
+            # Only the YouTube searches use it: the page has no YouTube part to show this in
+            self.logger.warning(f"⏳ {PROVIDER_LABELS[provider]} is rate-limiting — "
+                                f"searches there wait {data['seconds']}s")
+
+    def _new_limiter(self, provider: str, cfg: Lane) -> AdaptiveRateLimiter:
         # Careful remembers its own rate. It never goes near the real limit, so
         # what it saves (9 a minute, say) says nothing about it, and the next
         # balanced run would start there instead of at its usual 20.
@@ -79,12 +103,12 @@ class Coordinator:
             state_file=cache_file(self.output_dir, learned),
             # An explicitly configured rate beats the one learned last run.
             use_learned=env_rate_override(provider) is None,
-            on_event=lambda kind, data: self.progress.provider_status(provider, kind, data),
+            on_event=lambda kind, data: self._limiter_news(provider, kind, data),
         )
 
     def _engine_lane(self, provider: str, links: int) -> YtDlpEngine:
         cfg = lane(provider, self.speed, self.max_workers)
-        limiter = self._limiter(provider, cfg)
+        limiter = self._limiter(provider)
         downloader = ENGINE_DOWNLOADERS[provider](self.output_dir, self.logger, self.audio)
         profile = downloader.profile(cfg, limiter)
         self.logger.info(f"🎯 {provider}: {links} playlist(s) · {cfg.workers} workers · "
@@ -93,7 +117,7 @@ class Coordinator:
                                                     "workers": cfg.workers})
         return YtDlpEngine(profile, self.output_dir, self.logger, self.store, self.progress, self.cancel,
                            done_index=self.done_index, finisher=self.finisher,
-                           matcher=YouTubeMatcher(self.output_dir, self.cancel, self.audio))
+                           matcher=self._matcher())
 
     # ── Cross-provider orchestration ─────────────────────────────────
 
@@ -125,6 +149,7 @@ class Coordinator:
             self.logger.info("ℹ️ No links found for any provider")
             return 0
 
+        self._active = {p for p, _ in active}
         self.logger.info(f"⚙️ Speed: {self.speed} · Quality: {self.audio.quality} · "
                          f"{len(self.done_index)} tracks already on disk")
         exit_code = 0

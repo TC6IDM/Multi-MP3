@@ -159,7 +159,7 @@ def test_every_provider_is_in_every_list(tmp_path):
 def test_a_careful_run_keeps_its_slow_rate_to_itself(tmp_path):
     def limiter(speed):
         coord = Coordinator(tmp_path, LOG, speed=speed, progress=DownloadProgress(enabled=False))
-        return coord._limiter("soundcloud", lane("soundcloud", speed))
+        return coord._limiter("soundcloud")
 
     careful = limiter("careful")
     for _ in range(10):

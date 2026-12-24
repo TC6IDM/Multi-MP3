@@ -10,6 +10,7 @@ from typing import Any
 
 from src import tidy
 from src.downloaders.base import BaseDownloader
+from src.downloaders.youtube import YouTubeMatcher
 from src.layout import set_aside
 from src.settings import Audio, lane
 from src.songfile import is_song
@@ -63,8 +64,9 @@ class SpotifyDownloader(BaseDownloader):
 
     def __init__(self, output_dir: Path, logger: logging.Logger,
                  client_id: str = "", client_secret: str = "", *, threads: int | None = None,
-                 cancel: threading.Event | None = None, audio: Audio | None = None):
-        super().__init__(output_dir, logger, cancel, audio)
+                 cancel: threading.Event | None = None, audio: Audio | None = None,
+                 matcher: YouTubeMatcher | None = None):
+        super().__init__(output_dir, logger, cancel, audio, matcher)
         self.client_id = client_id
         self.client_secret = client_secret
         self.threads = threads or lane("spotify").threads

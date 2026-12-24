@@ -321,6 +321,9 @@ until its replacement is complete. This bit us once:
   carries title, channel, length and views. YouTube Music's search URL returns
   titles only (no artist, no length) — useless for matching. A query with a
   swear word in it returns *nothing*, so the second query leaves those out.
+- The searches and their downloads go through the YouTube lane's own limiter (`Coordinator._matcher`,
+  `YouTubeMatcher.turn`). Only "nothing close found" makes a song unavailable for good; a YouTube that
+  refuses or a dropped connection leaves it failed, so the next run looks again (#65).
 - Recovery used to take `ytsearch1:` on trust. Never go back to a blind first
   result: it's often a music video with a skit, or a slowed + reverb edit.
 

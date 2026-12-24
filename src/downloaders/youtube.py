@@ -1,12 +1,14 @@
 import logging
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import yt_dlp
 from yt_dlp.utils import DownloadCancelled
 
-from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine
+from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine, classify
 from src.layout import ytdlp_cache
 from src.match import Candidate, Scored, Want, best
 from src.ratelimit import AdaptiveRateLimiter
@@ -73,13 +75,21 @@ class YouTubeMatcher:
     uploads that are gone or blocked at the source, and Spotify tracks whose
     YouTube video spotdl picked wouldn't download. One search request returns
     up to RESULTS candidates; src/match.py decides which, if any, is the song.
+
+    Every search and download takes its turn with YouTube's own lane, through
+    the same limiter. Three SoundCloud workers searching at will on top of that
+    lane made YouTube refuse both (#65).
     """
 
     RESULTS = 10
+    # After this many cooldowns in a row, stop asking: a SoundCloud worker
+    # waiting for YouTube isn't downloading anything.
+    GIVE_UP_AFTER = 3
 
     def __init__(self, output_dir: Path, cancel: threading.Event | None = None,
-                 audio: Audio | None = None) -> None:
+                 audio: Audio | None = None, limiter: AdaptiveRateLimiter | None = None) -> None:
         self.cancel = cancel or threading.Event()
+        self.limiter = limiter
         args = youtube_args(audio or Audio()) + ["--no-playlist"]
         self._params: dict[str, Any] = dict(yt_dlp.parse_options(args).ydl_opts)
         self._params.update({
@@ -93,6 +103,26 @@ class YouTubeMatcher:
         if self.cancel.is_set():
             raise DownloadCancelled("Cancelled")
 
+    @contextmanager
+    def turn(self) -> Iterator[None]:
+        """Around one request: waits for its turn, and tells the limiter how it went."""
+        if self.limiter is None:
+            yield
+            return
+        if self.limiter.consecutive_hits >= self.GIVE_UP_AFTER:
+            raise RuntimeError("YouTube keeps refusing — the next run tries again")
+        if not self.limiter.acquire(self.cancel):
+            raise DownloadCancelled("Cancelled")
+        issued = self.limiter.stamp()
+        try:
+            yield
+        except Exception as e:
+            f = classify(e)
+            if f.kind == "rate_limited":
+                self.limiter.on_rate_limited(f.retry_after, issued_at=issued, reason=f.message)
+            raise
+        self.limiter.on_success()
+
     def find(self, want: Want, exclude: set[str] | None = None) -> tuple[Scored | None, Scored | None]:
         """(the match to download or None, the closest candidate). One search
         request, or two when the first finds nothing close (Want.queries).
@@ -105,7 +135,7 @@ class YouTubeMatcher:
         candidates: dict[str, Candidate] = {}
         found, closest = None, None
         for query in want.queries:
-            with yt_dlp.YoutubeDL(params) as ydl:
+            with self.turn(), yt_dlp.YoutubeDL(params) as ydl:
                 info = ydl.extract_info(f"ytsearch{self.RESULTS}:{query}", download=False) or {}
             for e in info.get("entries") or []:
                 c = Candidate.from_entry(e) if e else None
@@ -122,7 +152,7 @@ class YouTubeMatcher:
         folder.mkdir(parents=True, exist_ok=True)
         params = {**self._params, "paths": {"home": str(folder)},
                   "outtmpl": {"default": f"{stem}.%(ext)s"}}
-        with yt_dlp.YoutubeDL(params) as ydl:
+        with self.turn(), yt_dlp.YoutubeDL(params) as ydl:
             info = ydl.extract_info(url, download=True)
         path = YtDlpEngine._final_path(info)
         return path if path is not None and path.is_file() else None

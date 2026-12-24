@@ -53,7 +53,8 @@ class BaseDownloader(ABC):
     """Shared plumbing for downloaders that drive an external tool (spotdl)."""
 
     def __init__(self, output_dir: Path, logger: Logger,
-                 cancel: threading.Event | None = None, audio: Audio | None = None):
+                 cancel: threading.Event | None = None, audio: Audio | None = None,
+                 matcher: YouTubeMatcher | None = None):
         self.output_dir = output_dir
         self.logger = logger
         self.errors_dir = output_dir / ERRORS_DIR
@@ -61,6 +62,7 @@ class BaseDownloader(ABC):
         # The run's own event, so Cancel reaches running tools.
         self.cancel = cancel or threading.Event()
         self.audio = audio or Audio()
+        self.matcher = matcher or YouTubeMatcher(output_dir, self.cancel, self.audio)
 
     @abstractmethod
     def download(self, link: str,
@@ -330,7 +332,7 @@ class BaseDownloader(ABC):
 
         say(f"🔁 Retrying via YouTube search: {query}")
         try:
-            found, closest = YouTubeMatcher(self.output_dir, self.cancel).find(want)
+            found, closest = self.matcher.find(want)
         except Exception as e:
             say(f"❌ YouTube search failed for {query}: {str(e)[:150]}", warn=True)
             return None, f"the YouTube search failed ({str(e)[:150]})"
@@ -357,35 +359,34 @@ class BaseDownloader(ABC):
         ]
 
         try:
-            proc = subprocess.run(
-                cmd, cwd=str(self.output_dir), timeout=timeout, env=subprocess_env(),
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, encoding="utf-8", errors="replace",
-            )
+            with self.matcher.turn():
+                proc = subprocess.run(
+                    cmd, cwd=str(self.output_dir), timeout=timeout, env=subprocess_env(),
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    text=True, encoding="utf-8", errors="replace",
+                )
+                # yt-dlp can exit 0 without a file, so confirm there is one
+                if not (temp.exists() and temp.stat().st_size > 0):
+                    tail = (proc.stdout or "").strip().splitlines()[-1:] or ["no file"]
+                    raise RuntimeError(tail[0][:120])
         except subprocess.TimeoutExpired:
             say(f"⏰ Retry timed out: {query}", warn=True)
             self._remove_temp(out_dir, temp_stem)
             return None, "the YouTube match timed out"
         except Exception as e:
-            say(f"Retry failed to start: {e}", warn=True)
-            return None, f"the YouTube download didn't start ({e})"
-
-        # yt-dlp can exit 0 without a file, so confirm there is one
-        if temp.exists() and temp.stat().st_size > 0:
-            try:
-                temp.replace(target)
-            except OSError as e:
-                say(f"❌ Couldn't move the recovered file into place: {e}", warn=True)
-                self._remove_temp(out_dir, temp_stem)
-                return None, f"couldn't move it into place ({e})"
             self._remove_temp(out_dir, temp_stem)
-            say(f"✅ Recovered: {stem}")
-            return found, ""
+            say(f"❌ The YouTube match for {query} didn't download: {e}", warn=True)
+            return None, f"the YouTube match didn't download ({e})"
 
-        self._remove_temp(out_dir, temp_stem)
-        tail = (proc.stdout or "").strip().splitlines()[-1:] or [""]
-        say(f"❌ The YouTube match for {query} didn't download: {tail[0][:120]}", warn=True)
-        return None, f"the YouTube match didn't download ({tail[0][:120]})"
+        try:
+            temp.replace(target)
+        except OSError as e:
+            say(f"❌ Couldn't move the recovered file into place: {e}", warn=True)
+            return None, f"couldn't move it into place ({e})"
+        finally:
+            self._remove_temp(out_dir, temp_stem)
+        say(f"✅ Recovered: {stem}")
+        return found, ""
 
     @staticmethod
     def _remove_temp(folder: Path, temp_stem: str) -> None:
