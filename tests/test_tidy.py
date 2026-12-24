@@ -372,8 +372,10 @@ def _to_finish(tmp_path, n=3):
 
 def test_stop_leaves_the_rest_for_the_next_run(tmp_path, monkeypatch, caplog):
     st, stop, real = _to_finish(tmp_path), threading.Event(), tidy.finish_file
+    queued = threading.Event()
 
     def stopped_during_the_first(*args, **kwargs):
+        assert queued.wait(20)      # on a fast machine Stop came before the others were in the queue
         stop.set()
         return real(*args, **kwargs)
 
@@ -381,6 +383,7 @@ def test_stop_leaves_the_rest_for_the_next_run(tmp_path, monkeypatch, caplog):
     caplog.set_level(logging.INFO)
     fin = Finisher(logging.getLogger("t"), stop, level=False, workers=1)
     fin.submit_playlist(st)
+    queued.set()
     fin.close()
     assert fin.done == 1 and "2 left for next run" in caplog.text
     fin.submit(st, "2")                                         # too late: nothing is queued any more
