@@ -125,6 +125,10 @@ class RecordError(Exception):
     """A progress record that can't be used as it is, and mustn't be written over."""
 
 
+class RecordSaveError(RecordError):
+    """A record that couldn't be written: what happens from here on is forgotten."""
+
+
 def _backup_of(path: Path) -> Path:
     return path.with_name(path.name + ".bak")
 
@@ -443,7 +447,10 @@ class PlaylistState:
     def save(self) -> None:
         with self._lock:
             self._keep_backup()
-            write_safely(self.path, json.dumps(self.data, indent=1, ensure_ascii=False).encode("utf-8"))
+            try:
+                write_safely(self.path, json.dumps(self.data, indent=1, ensure_ascii=False).encode("utf-8"))
+            except OSError as e:
+                raise RecordSaveError(f"couldn't save the progress of {self.data.get('name') or self.key}: {e}") from e
             self.is_new = False
 
     def _keep_backup(self) -> None:

@@ -17,6 +17,7 @@ from yt_dlp.networking.common import Response
 from yt_dlp.networking.exceptions import HTTPError
 from yt_dlp.utils import DownloadCancelled, DownloadError, ExtractorError
 
+from src import state
 from src.downloaders import ytdlp_engine
 from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine, classify
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, CODE_PARTIAL
@@ -154,6 +155,34 @@ def test_a_playlist_that_crashes_at_the_end_is_still_reported(tmp_path, monkeypa
     monkeypatch.setattr(engine, "_write_metadata", broken)
     [result] = engine.run([LINK])
     assert result.code == CODE_FAILED and ended == [("soundcloud", LINK, "Test Set", CODE_FAILED)]
+
+
+@pytest.mark.parametrize("when", ["at the start", "after two songs"])
+def test_a_full_disk_stops_the_lane_and_says_why(tmp_path, monkeypatch, caplog, when):
+    fake = FakeYdl(tmp_path, {})
+    engine, store = make_engine(tmp_path, fake, n=6, workers=2)
+    engine.logger = logging.getLogger("test-engine-full")
+    full = threading.Event()
+    write = state.write_safely
+
+    def write_safely(path, data):
+        if full.is_set() or when == "at the start":
+            raise OSError(28, "No space left on device")
+        write(path, data)
+        if b'"done"' in data and data.count(b'"done"') >= 2:
+            full.set()
+
+    monkeypatch.setattr(state, "write_safely", write_safely)
+    [result] = engine.run([LINK])
+    assert result.code == CODE_FAILED               # its end couldn't be saved either
+    assert caplog.text.count("SoundCloud stops here") == 1 and "No space left" in caplog.text
+    assert len(fake.calls) == len(set(fake.calls)) < 6      # and no song twice
+    if when == "after two songs":
+        monkeypatch.setattr(state, "write_safely", write)
+        again = FakeYdl(tmp_path, {})
+        engine, store = make_engine(tmp_path, again, n=6)
+        [result] = engine.run([LINK])
+        assert result.code == CODE_OK and store.open("soundcloud", LINK).summary()["done"] == 6
 
 
 def test_songs_after_an_unreadable_entry_keep_their_numbers(tmp_path):

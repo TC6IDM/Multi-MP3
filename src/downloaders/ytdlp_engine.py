@@ -56,7 +56,16 @@ from src.models import (
 )
 from src.ratelimit import AdaptiveRateLimiter
 from src.songfile import replace_file
-from src.state import DONE, FAILED, PENDING, UNAVAILABLE, PlaylistState, StateStore, read_legacy_archive
+from src.state import (
+    DONE,
+    FAILED,
+    PENDING,
+    UNAVAILABLE,
+    PlaylistState,
+    RecordSaveError,
+    StateStore,
+    read_legacy_archive,
+)
 from src.tidy import Finisher, finish_file, match_files, plan_for, replace_superseded, song_for, tidy_playlist
 from src.tui import DownloadProgress
 
@@ -493,6 +502,8 @@ class YtDlpEngine:
                     self.logger.error(f"💥 {self.p.label}: couldn't prepare {pl.link}: {e}")
                     pl.error = str(e)
                     items = None
+                    if isinstance(e, RecordSaveError):
+                        self._cant_record(e)
                 finally:
                     self._tls.playlist = None
                 if items is None:
@@ -712,14 +723,30 @@ class YtDlpEngine:
                 if item is None:
                     break
                 try:
-                    self._process(item, queue)
-                except Exception as e:
-                    self.logger.error(f"💥 {self.p.label} worker crashed on {item.pl.name} #{item.index}: {e}")
-                    self._record_failure(item, f"Internal error: {e}")
+                    try:
+                        self._process(item, queue)
+                    except RecordSaveError:
+                        raise
+                    except Exception as e:
+                        self.logger.error(f"💥 {self.p.label} worker crashed on {item.pl.name} #{item.index}: {e}")
+                        self._record_failure(item, f"Internal error: {e}")
+                except RecordSaveError as e:
+                    self._cant_record(e)
                 finally:
                     queue.done()
         finally:
             self._close_ydl()
+
+    def _cant_record(self, e: RecordSaveError) -> None:
+        """Stop the lane: whatever it downloads now would be downloaded again.
+
+        A full disk used to end the workers one by one without a line in the
+        log, or have a song that was already in place fetched again (#69).
+        """
+        if not self._halt.is_set():
+            self._halt.set()
+            self.logger.error(f"🛑 {self.p.label} stops here: it {e}. Is the disk full, or does another program "
+                              f"have the file open? Everything not downloaded yet is still to do: run again after.")
 
     def _start_playlist(self, pl: _Playlist) -> None:
         with pl.lock:
