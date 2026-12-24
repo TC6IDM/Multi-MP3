@@ -239,7 +239,13 @@ class Want:
 def _title_score(want: list[str], side: str, explained: set[str]) -> tuple[float, list[str]]:
     """How well one side of an upload's title names the song: recall of the
     song's words, discounted for words the song doesn't have."""
-    have = [w for w in tokens(side) if w not in _STOP]
+    have = tokens(side)
+    if want and _STOP.issuperset(want):
+        # A song called "X" or "The" (#101). That word is in half of all titles, as in
+        # "Nicky Jam x J. Balvin", so here it has to be the whole name.
+        name = [w for w in tokens(_AFTER_NAME.sub(" ", side)) if w not in _NOISE]
+        return float(name == want), []
+    have = [w for w in have if w not in _STOP]
     if not want or not have:
         return 0.0, []
     hit = _hits(want, have)

@@ -179,3 +179,12 @@ def test_hindi_and_thai_words_keep_their_vowels():
     # Accents, emoji and apostrophes are as they were
     assert tokens("Beyoncé’s ❤️ Señor_X 'n' Ёлка 1️⃣") == ["beyonces", "senor", "x", "n", "елка", "1"]
     assert tokens("أحبك") == tokens("احبك")
+
+
+def test_a_song_called_x_can_be_found():
+    want = Want("X", ["Nicky Jam", "J Balvin"], 174)
+    for title in ("Nicky Jam x J. Balvin - X (EQUIS) | Video Oficial", "X - Nicky Jam & J Balvin", "X"):
+        assert score(want, Candidate("u", title, "NickyJamTV", 174)).score >= ACCEPT, title
+    for title in ("Nicky Jam x J. Balvin - Otra Vez", "Nicky Jam x J Balvin", "Nicky Jam x J Balvin Otra Vez"):
+        assert score(want, Candidate("u", title, "NickyJamTV", 174)).score < ACCEPT, title
+    assert score(Want("A", ["Someone"], 100), Candidate("u", "Someone - A", "Someone", 100)).score >= ACCEPT
