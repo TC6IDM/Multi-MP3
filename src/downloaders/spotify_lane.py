@@ -41,6 +41,7 @@ from src.folders import claim_folder, foreign_files
 from src.lanes import log_end, log_start, ui_tracks
 from src.links import once_each
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, PROVIDER_LABELS, LinkResult
+from src.playlist_file import write_playlist
 from src.settings import Lane
 from src.state import DONE, FAILED, SETTLED, PlaylistState, StateStore
 from src.tidy import Finisher, TidyReport, tidy_playlist
@@ -311,6 +312,7 @@ class SpotifyLane:
         self.done_index.add_all(st)
         self._count_health(st, ln.todo)
         self.finisher.submit_playlist(st)
+        write_playlist(st, self.logger)
         code = log_end(self.logger, LABEL, ln.name, st, self.cancel.is_set())
         # The record is exact now; let the track list show exactly that.
         self.progress.link_metadata(PROVIDER, ln.url, ui_tracks(st, failed="failed"))

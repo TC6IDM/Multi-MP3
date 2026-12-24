@@ -106,6 +106,7 @@ main.py / web_app.py
 | `src/ratelimit.py` | Adaptive token bucket shared by all workers of a provider; AIMD + global cooldown. |
 | `src/dedupe.py` | Done-track index across all records; copy + retag into another playlist. |
 | `src/tidy.py` | Clean titles, `(0001) Song.mp3` names, tags (`plan_for`), folder tidying + `_removed/`, background `Finisher`. |
+| `src/playlist_file.py` | The `.m3u8` beside each playlist's folder, after tidy (#45). |
 | `src/layout.py` / `src/covers.py` | The names under `downloads/` (every other module asks it), and fetching a playlist's cover. |
 | `src/folders.py` | Which folder a playlist gets when another has its name (`claim_folder`). |
 | `src/songfile.py` | Which files count as songs (`.mp3`, `.m4a`), and reading/writing their tags in either container. |
@@ -193,6 +194,7 @@ Committed direction, verified with the Impeccable and Hallmark audits
 ```
 downloads/
 ├── <Playlist>/(0001) Song.mp3          every provider (Spotify albums: track number)
+├── <Playlist>.m3u8                     its songs in order, relative paths (ours only if it has our mark)
 ├── _removed/<Playlist>/                songs that left the source playlist
 ├── .state/<provider>/<slug>-<hash>.json  progress records (.bak: before the last save; .corrupt-<time>: a damaged one, kept)
 ├── .archive/      legacy SoundCloud archives — imported into .state once

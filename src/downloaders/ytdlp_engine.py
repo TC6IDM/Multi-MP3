@@ -55,6 +55,7 @@ from src.models import (
     PROVIDER_LABELS,
     LinkResult,
 )
+from src.playlist_file import write_playlist
 from src.ratelimit import AdaptiveRateLimiter
 from src.songfile import replace_file
 from src.state import (
@@ -1207,6 +1208,7 @@ class YtDlpEngine:
             else:
                 pl.code = log_end(self.logger, label, pl.name, pl.state, self.cancel.is_set())
             self._write_metadata(pl)
+            write_playlist(pl.state, self.logger)
             if self.finisher is not None:
                 self.finisher.submit_playlist(pl.state)
 

@@ -151,6 +151,7 @@ downloads/
 ├── My Spotify Playlist/(0001) Song.m4a
 ├── My YouTube Playlist/(0001) Song.m4a
 ├── My SoundCloud Set/(0001) Song.m4a
+├── My SoundCloud Set.m3u8   # each playlist as a playlist file: its songs, in order
 ├── _removed/     # songs that left their source playlist (moved here, not deleted)
 ├── .state/       # progress records: one JSON file per playlist
 ├── .metadata/    # playlist info
@@ -163,6 +164,8 @@ downloads/
 ```
 
 Every file is named `(position) Song.m4a`: the playlist position (an album's track number for Spotify albums), then the song's name. Spotify artist pages and single tracks have no position and are named `Song.m4a`. Folder names are the ones yt-dlp and spotdl have always produced.
+
+**Playlist files:** next to each folder is a `.m3u8` that lists its songs in playlist order, written again after each run. Open it in a player to play the playlist, or import it (in iTunes: *File → Library → Import Playlist*) to get a playlist instead of loose songs. It has to stay next to the folder. A `.m3u8` that you made yourself is never replaced.
 
 ---
 
@@ -279,6 +282,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── state.py                  # per-playlist progress records
 │   ├── ratelimit.py              # shared adaptive rate limiter
 │   ├── dedupe.py                 # download each track once, copy into other playlists
+│   ├── playlist_file.py          # the .m3u8 beside each playlist's folder
 │   ├── tidy.py                   # "(0001) Song.m4a", clean tags, _removed/, background finishing
 │   ├── loudness.py               # lossless volume levelling (global gain); aac.py does .m4a, unlevel.py undoes it
 │   ├── health.py                 # failure trends → "update yt-dlp" advice

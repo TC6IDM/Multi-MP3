@@ -52,5 +52,10 @@ def metadata_for(output_dir: Path, name: str) -> Path:
     return output_dir / METADATA_DIR / f"{name}.json"
 
 
+def playlist_file(output_dir: Path, folder: str) -> Path:
+    """A playlist's .m3u8, beside its folder."""
+    return output_dir / f"{folder}.m3u8"
+
+
 def web_file(output_dir: Path, name: str) -> Path:
     return output_dir / WEB_DIR / name
