@@ -137,7 +137,7 @@ python main.py [input] [output] [options]
 | `input` / `output` | `links.txt` / `downloads` | Links file / output directory (`-i` / `-o` also work) |
 | `-s`, `--speed` | `balanced` | `careful`, `balanced` or `fast` |
 | `-q`, `--quality` | `standard` | `small`, `standard` or `best` (see [Audio quality](#audio-quality)) |
-| `-p`, `--parallel` | — | Kept for old scripts; same as `--speed balanced` |
+| `-p`, `--parallel` | — | Does nothing; kept so that old scripts still start |
 | `--max-workers N` | per speed | Tracks (SoundCloud/YouTube) or playlists (Spotify) each provider works on at once |
 | `--providers ...` | `all` | Any of `spotify`, `youtube`, `soundcloud`, `all` |
 | `--tui` | off | Rich progress bars in the terminal |

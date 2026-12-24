@@ -15,8 +15,8 @@ from src.downloaders.spotify import SpotifyDownloader
 from src.maintenance import folder_stats
 from src.settings import Audio
 from src.songfile import read_tag, tags_differ, write_tags
-from src.state import DONE, StateStore, index_files
-from src.tidy import Finisher, finish_file, match_files, plan_for, replace_superseded, tidy_playlist
+from src.state import DONE, StateStore
+from src.tidy import Finisher, finish_file, match_files, numbered_files, plan_for, replace_superseded, tidy_playlist
 
 FFMPEG = shutil.which("ffmpeg")
 needs_ffmpeg = pytest.mark.skipif(FFMPEG is None and not os.environ.get("REQUIRE_FFMPEG"),
@@ -110,7 +110,6 @@ def test_a_folder_can_hold_both_formats(tmp_path):
         (folder / n).write_bytes(n.encode())
         os.utime(folder / n, (1, 1))
     assert {p.name for p in match_files(folder, st.ordered()).values()} == set(names)
-    assert sorted(index_files(folder)) == [1, 2, 3]
     assert folder_stats(folder)[0] == 3
     for i, n in enumerate(names, 1):
         st.mark(str(i), DONE, file=folder / n)
@@ -191,4 +190,4 @@ def test_m4a_asks_for_the_sources_own_aac(tmp_path):
 def test_a_title_that_starts_with_a_number_has_no_position(tmp_path):
     for name in ("24K Magic.mp3", "(0002) 24K Magic.m4a", "0003 Bruno Mars - 24K Magic.mp3"):
         (tmp_path / name).write_bytes(b"x")
-    assert sorted(index_files(tmp_path)) == [2, 3]
+    assert sorted(p.name[:6] for p in numbered_files(tmp_path)) == ["(0002)", "0003 B"]

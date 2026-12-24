@@ -29,7 +29,6 @@ from urllib.parse import parse_qs, urlparse
 
 from src.layout import ARCHIVE_DIR, STATE_DIR
 from src.models import PROVIDERS
-from src.songfile import NUMBER_PREFIX, is_song
 from src.utils import write_safely
 
 PENDING = "pending"
@@ -94,35 +93,6 @@ def read_legacy_archive(path: Path) -> set[str]:
         if len(parts) >= 2:
             ids.add(parts[-1])
     return ids
-
-
-def index_files(folder: Path) -> dict[int, Path]:
-    """Map each leading track number in a playlist folder to its song file.
-
-    Every provider names files "<position> …", so the number is how existing
-    downloads are matched to playlist entries when there is no record yet. Two
-    files with one number (spotdl's fresh "005 …" next to a leftover) resolve
-    to the newer one.
-    """
-    found: dict[int, tuple[float, Path]] = {}
-    try:
-        entries = list(folder.iterdir())
-    except OSError:
-        return {}
-    for p in entries:
-        if not is_song(p) or p.name.startswith("."):
-            continue
-        m = NUMBER_PREFIX.match(p.name)
-        if not m:
-            continue
-        try:
-            mtime = p.stat().st_mtime
-        except OSError:
-            continue
-        n = int(m.group(1))
-        if n not in found or mtime > found[n][0]:
-            found[n] = (mtime, p)
-    return {n: p for n, (_, p) in found.items()}
 
 
 class RecordError(Exception):
@@ -295,14 +265,6 @@ class PlaylistState:
         """Tracks that left the source playlist, with where their file went."""
         with self._lock:
             return {k: dict(t) for k, t in (self.data.get("removed") or {}).items()}
-
-    def is_done(self, key: str) -> bool:
-        """Done, and (when we know which file it is) that file still exists."""
-        t = self.track(key)
-        if not t or t.get("status") != DONE:
-            return False
-        path = self.file_path(t)
-        return path is None or path.exists()
 
     def summary(self) -> dict[str, Any]:
         with self._lock:

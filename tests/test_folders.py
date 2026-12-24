@@ -133,7 +133,7 @@ def test_a_failed_copy_leaves_the_other_playlists_file(tmp_path, monkeypatch):
     assert not list((tmp_path / "Music (2)").iterdir())
     monkeypatch.undo()
     st = run(tmp_path, YT + "B")                      # and the next run finishes the job
-    assert st.file_path(st.track("b1")).parent.name == "Music (2)" and st.is_done("b1")
+    assert st.file_path(st.track("b1")).parent.name == "Music (2)" and st.file_path(st.track("b1")).is_file()
 
 
 def test_a_reset_track_lets_go_of_the_other_playlists_file(tmp_path):

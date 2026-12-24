@@ -52,7 +52,7 @@ def parse_args() -> argparse.Namespace:
     # Parsed so an old script doesn't fail, and never read.
     parser.add_argument(
         "-p", "--parallel", action="store_true",
-        help="Kept for old scripts — same as --speed balanced"
+        help="Does nothing; kept so that old scripts still start"
     )
     parser.add_argument(
         "--max-workers", type=int, default=None,

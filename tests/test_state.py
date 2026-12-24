@@ -15,7 +15,6 @@ from src.state import (
     PlaylistState,
     RecordError,
     StateStore,
-    index_files,
     playlist_key,
     read_legacy_archive,
 )
@@ -145,7 +144,7 @@ def test_heal_sends_deleted_files_back_to_pending(tmp_path):
     deleted.unlink()
 
     assert st.heal() == 1
-    assert st.is_done("1") and not st.is_done("2")
+    assert [st.track(k)["status"] for k in "12"] == [DONE, PENDING]
 
 
 def test_concurrent_marks_all_land(tmp_path):
@@ -267,14 +266,6 @@ def test_read_legacy_archive(tmp_path):
     archive.write_text("soundcloud 111\nsoundcloud 222\n\n", encoding="utf-8")
     assert read_legacy_archive(archive) == {"111", "222"}
     assert read_legacy_archive(tmp_path / "missing.txt") == set()
-
-
-def test_index_files_maps_leading_numbers_to_songs(tmp_path):
-    for name in ("0001 A - x.mp3", "002 B - y.mp3", "notes.txt", "C - no number.mp3", "0003 x.m4a", "0004 x.webm"):
-        (tmp_path / name).write_bytes(b"x")
-    found = index_files(tmp_path)
-    assert sorted(found) == [1, 2, 3]
-    assert found[2].name == "002 B - y.mp3"
 
 
 def _twice(*ids):
