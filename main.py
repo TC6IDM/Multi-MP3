@@ -7,6 +7,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from src.coordinator import Coordinator
+from src.models import PROVIDERS
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS
 from src.utils import get_spotify_creds, setup_logging
 
@@ -32,7 +33,7 @@ def parse_args() -> argparse.Namespace:
         help="Override output directory (alternative to positional arg)"
     )
     parser.add_argument(
-        "-s", "--speed", choices=SPEEDS, default=None,
+        "-s", "--speed", choices=SPEEDS, default=DEFAULT_SPEED,
         help="careful: one track at a time per provider, slow and safe. "
              "balanced (default): several workers per provider under an adaptive "
              "rate limit that backs off the moment SoundCloud/YouTube push back. "
@@ -45,6 +46,7 @@ def parse_args() -> argparse.Namespace:
              "AUDIO_QUALITY): what earlier versions made. best: the highest quality, "
              "larger files. Only new downloads change"
     )
+    # Parsed so an old script doesn't fail, and never read (see Job.parallel).
     parser.add_argument(
         "-p", "--parallel", action="store_true",
         help="Kept for old scripts — same as --speed balanced"
@@ -56,7 +58,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--providers",
-        nargs="+", choices=["spotify", "youtube", "soundcloud", "all"],
+        nargs="+", choices=[*PROVIDERS, "all"],
         default=["all"],
         help="Which providers to run (default: all)"
     )
@@ -72,8 +74,6 @@ def parse_args() -> argparse.Namespace:
         parsed.input = parsed.input_file_override
     if parsed.output_dir_override:
         parsed.output = parsed.output_dir_override
-    if parsed.speed is None:
-        parsed.speed = DEFAULT_SPEED
 
     return parsed
 
@@ -89,7 +89,7 @@ def main() -> None:
         logger.error(f"❌ Input file not found: {args.input}")
         sys.exit(1)
 
-    providers = ["soundcloud", "youtube", "spotify"] if "all" in args.providers else args.providers
+    providers = list(PROVIDERS) if "all" in args.providers else args.providers
 
     # Optional: spotdl reads Spotify without them. Passed through when set.
     client_id, client_secret = get_spotify_creds(logger)

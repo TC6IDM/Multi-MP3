@@ -26,7 +26,8 @@ from src import links as links_file
 from src.coordinator import Coordinator
 from src.event_bus import EventBus
 from src.job_manager import Job, JobManager, job_status
-from src.models import CODE_FAILED
+from src.match import Want
+from src.models import CODE_FAILED, PROVIDERS
 from src.notify import notify, run_summary
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio
 from src.songfile import MEDIA_TYPES, is_song
@@ -40,7 +41,6 @@ load_dotenv()
 
 DEFAULT_OUTPUT = Path(os.getenv("OUTPUT_DIR", "downloads")).resolve()
 DEFAULT_LINKS = Path(os.getenv("LINKS_FILE", "links.txt"))
-PROVIDERS = ("spotify", "youtube", "soundcloud")
 # How long a finished job's event log stays around for a late (re)connect.
 BUS_GRACE_SECONDS = 15 * 60
 
@@ -156,7 +156,7 @@ def parse_link_counts(text: str) -> dict[str, int]:
     Shared by the saved-links response and the dashboard's live preview so the
     preview can never disagree with what starting a job would actually pick up.
     """
-    counts = {"spotify": 0, "youtube": 0, "soundcloud": 0}
+    counts = dict.fromkeys(PROVIDERS, 0)
     for url in parse_link_text(text):
         provider = provider_for(url)
         if provider in counts:
@@ -198,11 +198,15 @@ def _cover_for(folder: str, name: str) -> str | None:
 
 # ── Running jobs ─────────────────────────────────────────────────────
 
+def _open_bus(job: Job) -> None:
+    """A fresh event log, there before the job says "running": a page that
+    polled in between found no stream and took the run for finished."""
+    _buses()[job.job_id] = EventBus()
+
+
 def _launch(job: Job) -> None:
-    """Start a job's thread with a fresh event log."""
-    bus = EventBus()
-    _buses()[job.job_id] = bus
-    threading.Thread(target=run_download_job, args=(job, DEFAULT_OUTPUT, bus),
+    """Start a job's thread, on the event log _open_bus made for it."""
+    threading.Thread(target=run_download_job, args=(job, DEFAULT_OUTPUT, _buses()[job.job_id]),
                      daemon=True, name=f"job-{job.job_id}").start()
 
 
@@ -254,7 +258,7 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
     timer.daemon = True
     timer.start()
 
-    nxt = mgr.start_next()
+    nxt = mgr.start_next(on_start=_open_bus)
     if nxt is not None:
         _launch(nxt)
 
@@ -299,12 +303,14 @@ async def api_status():
         "deno": bool(deno_path()),
         "providers": list(PROVIDERS),
         "speeds": list(SPEEDS),
-        "default_speed": DEFAULT_SPEED,
         "qualities": list(QUALITIES),
         "default_quality": audio().quality,
-        "output_dir": str(DEFAULT_OUTPUT),
         "notify_configured": bool(os.getenv("NOTIFY_URL", "").strip()),
     }
+
+
+def _read_links() -> str:
+    return DEFAULT_LINKS.read_text(encoding="utf-8") if DEFAULT_LINKS.is_file() else ""
 
 
 def _link_entries(text: str) -> list[dict[str, Any]]:
@@ -322,7 +328,7 @@ def _link_entries(text: str) -> list[dict[str, Any]]:
 
 @app.get("/api/links")
 def api_get_links():
-    text = DEFAULT_LINKS.read_text(encoding="utf-8") if DEFAULT_LINKS.is_file() else ""
+    text = _read_links()
     return {"text": text, "parsed": parse_link_counts(text), "entries": _link_entries(text)}
 
 
@@ -340,7 +346,7 @@ async def api_parse_links(data: dict[str, str]):
 def api_put_links(data: dict[str, Any]):
     """Save links.txt — raw text, or the Dashboard's list of entries."""
     if "entries" in data:
-        current = DEFAULT_LINKS.read_text(encoding="utf-8") if DEFAULT_LINKS.is_file() else ""
+        current = _read_links()
         entries = data.get("entries")
         if not isinstance(entries, list):
             raise HTTPException(status_code=400, detail="entries must be a list")
@@ -358,9 +364,7 @@ def api_put_links(data: dict[str, Any]):
 async def api_create_job(data: dict[str, Any]):
     mgr = JobManager()
     links_text = data.get("links", "")
-    links = parse_link_text(links_text) if links_text else parse_link_text(
-        DEFAULT_LINKS.read_text(encoding="utf-8") if DEFAULT_LINKS.is_file() else ""
-    )
+    links = parse_link_text(links_text or _read_links())
     if not links:
         raise HTTPException(status_code=400, detail="No valid links provided")
 
@@ -386,7 +390,7 @@ async def api_create_job(data: dict[str, Any]):
         )
 
     mgr.set_history_path(DEFAULT_OUTPUT / ".web" / "jobs.json")
-    job = mgr.create_job(links, providers, speed, quality)
+    job = mgr.create_job(links, providers, speed, quality, on_start=_open_bus)
     if job.status == "running":
         _launch(job)
     return {
@@ -423,6 +427,12 @@ async def api_cancel_job(job_id: str):
     return {"cancelling": True}
 
 
+def _done_event(job_id: str, **extra: str) -> str:
+    """The last message of every stream. "unknown": this server has no such job."""
+    job = JobManager().get_job(job_id)
+    return f"data: {json.dumps({'type': 'done', 'status': job.status if job else 'unknown', **extra})}\n\n"
+
+
 @app.get("/api/jobs/{job_id}/events")
 async def api_job_events(job_id: str, request: Request) -> StreamingResponse:
     """SSE stream of a job's events, replayable from any point.
@@ -433,13 +443,9 @@ async def api_job_events(job_id: str, request: Request) -> StreamingResponse:
     Last-Event-ID, so a dropped connection resumes without duplicates.
     """
     bus = _buses().get(job_id)
-    mgr = JobManager()
     if bus is None:
-        job = mgr.get_job(job_id)
-        status = job.status if job else "unknown"
-
         async def gone() -> AsyncGenerator[str, None]:
-            yield f"data: {json.dumps({'type': 'done', 'status': status, 'reason': 'no stream'})}\n\n"
+            yield _done_event(job_id, reason="no stream")
         return StreamingResponse(gone(), media_type="text/event-stream")
 
     try:
@@ -462,9 +468,7 @@ async def api_job_events(job_id: str, request: Request) -> StreamingResponse:
                 await asyncio.sleep(0)       # a long replay mustn't hog the loop
                 continue
             if bus.closed and cursor >= bus.last_seq:
-                job = mgr.get_job(job_id)
-                status = job.status if job else "completed"
-                yield f"data: {json.dumps({'type': 'done', 'status': status})}\n\n"
+                yield _done_event(job_id)
                 break
             if await request.is_disconnected():
                 break
@@ -553,6 +557,18 @@ def api_state_retry(data: dict[str, Any] | None = None):
     return {"tracks": count, "playlists": len(states)}
 
 
+def _report_track(t: dict[str, Any]) -> dict[str, Any]:
+    artists = t.get("artists") or []
+    # The words the app itself searches YouTube with.
+    query = Want(title=t.get("title") or "", artists=artists).query
+    return {
+        "index": t.get("index"), "title": t.get("title") or f"Track {t.get('index')}",
+        "artists": artists, "status": t.get("status"), "error": t.get("error") or "", "query": query,
+        "youtube_url": f"https://www.youtube.com/results?search_query={quote_plus(query)}",
+        "soundcloud_url": f"https://soundcloud.com/search?q={quote_plus(query)}",
+    }
+
+
 def _failed_report() -> list[dict[str, Any]]:
     report = []
     for st in StateStore(DEFAULT_OUTPUT).all():
@@ -562,12 +578,7 @@ def _failed_report() -> list[dict[str, Any]]:
         s = st.summary()
         report.append({
             "provider": s["provider"], "key": s["key"], "name": s["name"], "url": s["url"],
-            "tracks": [{
-                "index": t.get("index"), "title": t.get("title") or f"Track {t.get('index')}",
-                "artists": t.get("artists") or [], "status": t.get("status"),
-                "error": t.get("error") or "",
-                "query": " ".join([*(t.get("artists") or [])[:1], t.get("title") or ""]).strip(),
-            } for t in bad],
+            "tracks": [_report_track(t) for t in bad],
         })
     report.sort(key=lambda r: r["name"].lower())
     return report
@@ -587,10 +598,9 @@ def api_failed_report_text():
         lines.append(f"{r['name']}  ({r['provider']}, {len(r['tracks'])} track(s))")
         lines.append(f"  {r['url']}")
         for t in r["tracks"]:
-            q = quote_plus(t["query"])
             lines.append(f"  #{t['index']}  {t['query']}  [{t['status']}: {t['error'][:120]}]")
-            lines.append(f"      YouTube     https://www.youtube.com/results?search_query={q}")
-            lines.append(f"      SoundCloud  https://soundcloud.com/search?q={q}")
+            lines.append(f"      YouTube     {t['youtube_url']}")
+            lines.append(f"      SoundCloud  {t['soundcloud_url']}")
         lines.append("")
     if len(lines) == 2:
         lines.append("Nothing failed. 🎉")
@@ -702,7 +712,7 @@ def api_list_files(path: str = ""):
             "size_mb": round(entry.stat().st_size / (1024 * 1024), 1) if entry.is_file() else 0,
             "path": entry.relative_to(DEFAULT_OUTPUT).as_posix(),
             # Every song, .m4a too; the name is from when they were all MP3s.
-            "mp3_count": sum(map(is_song, entry.iterdir())) if entry.is_dir() else 0,
+            "mp3_count": maintenance.folder_stats(entry)[0] if entry.is_dir() else 0,
         })
     return items
 

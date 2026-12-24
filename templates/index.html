@@ -1609,9 +1609,8 @@ function renderReport(report) {
       const row = mk('div', 'report-track');
       row.appendChild(mk('span', 'num', String(t.index)));
       row.appendChild(mk('span', '', [(t.artists || [])[0], t.title].filter(Boolean).join(' – ')));
-      const q = encodeURIComponent(t.query);
-      row.appendChild(extLink('https://www.youtube.com/results?search_query=' + q, 'YouTube'));
-      row.appendChild(extLink('https://soundcloud.com/search?q=' + q, 'SoundCloud'));
+      row.appendChild(extLink(t.youtube_url, 'YouTube'));
+      row.appendChild(extLink(t.soundcloud_url, 'SoundCloud'));
       row.appendChild(mk('span', 'why', (t.status === 'unavailable' ? 'Unavailable: ' : '') + t.error));
       group.appendChild(row);
     }

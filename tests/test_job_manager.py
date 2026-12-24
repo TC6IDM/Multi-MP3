@@ -31,7 +31,7 @@ def test_cancelling_the_running_job_keeps_it_current_until_it_stops():
     assert job.status == "cancelling" and mgr.is_running()
     mgr.complete_job(mgr.current_job_id, 3, {"done": 1, "pending": 2, "total": 3})
     assert job.status == "cancelled" and not mgr.is_running()
-    assert (job.done, job.pending, job.missing_tracks) == (1, 2, 2)
+    assert (job.done, job.pending) == (1, 2)
 
 
 def test_partial_status_and_history_reload(tmp_path):
@@ -65,7 +65,7 @@ def test_unavailable_tracks_are_kept_and_said():
     mgr = JobManager()
     job = mgr.create_job(["a"], ["soundcloud"])
     mgr.complete_job(mgr.current_job_id, 0, counts)
-    assert (job.status, job.unavailable, job.missing_tracks) == ("completed", 7, 0)
+    assert (job.status, job.unavailable) == ("completed", 7)
     assert job.to_dict()["unavailable"] == 7          # what History is sent
     assert run_summary("completed", counts) == ("Multi-MP3: all done", "130/137 tracks downloaded · 7 unavailable")
     assert run_summary("partial", {"done": 1, "failed": 1, "total": 2})[1] == "1/2 tracks downloaded · 1 failed"
@@ -84,3 +84,15 @@ def test_only_the_current_job_can_be_completed():
     assert mgr.complete_job(second.job_id, CODE_OK) is None
     assert (first.status, second.status) == ("running", "queued")
     assert mgr.complete_job(first.job_id, CODE_OK) is first
+
+
+def test_a_job_is_set_up_before_it_says_running():
+    # The event log was made after the status changed, and a page that polled
+    # in between was told the stream was gone.
+    seen = []
+    mgr = JobManager()
+    first = mgr.create_job(["a"], ["soundcloud"], on_start=lambda j: seen.append((j.job_id, j.status)))
+    second = mgr.create_job(["b"], ["soundcloud"], on_start=lambda j: seen.append((j.job_id, j.status)))
+    mgr.complete_job(first.job_id, CODE_OK)
+    mgr.start_next(on_start=lambda j: seen.append((j.job_id, j.status)))
+    assert seen == [(first.job_id, "queued"), (second.job_id, "queued")]

@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 
 import web_app
 from src.job_manager import JobManager
-from src.state import DONE, StateStore
+from src.state import DONE, FAILED, StateStore
 
 
 @pytest.fixture
@@ -275,3 +275,21 @@ def test_notify_formats_discord_and_ntfy(monkeypatch):
     assert notify_mod.notify("Multi-MP3: done", "3/3", url="https://ntfy.sh/topic")
     assert sent[-1].data == b"3/3" and sent[-1].get_header("Title") == "Multi-MP3: done"
     assert notify_mod.notify("T", "b", url="") is False
+
+
+def test_a_started_job_has_its_event_log_and_a_queued_one_waits(client):
+    # A page that polled "running" before the log existed was told the run was over.
+    body = {"links": "https://soundcloud.com/a/sets/b", "providers": ["soundcloud"]}
+    first = client.post("/api/jobs", json=body).json()["job_id"]
+    second = client.post("/api/jobs", json=body).json()["job_id"]
+    assert first in web_app._buses() and second not in web_app._buses()
+    assert '"reason": "no stream"' in client.get(f"/api/jobs/{second}/events").text
+
+
+def test_the_failed_report_sends_the_search_links(client):
+    st = StateStore(web_app.DEFAULT_OUTPUT).open("youtube", "https://www.youtube.com/playlist?list=PL1")
+    st.sync_tracks([{"key": "1", "index": 1, "title": "Rock & Roll", "artists": ["Me", "You"]}])
+    st.mark("1", FAILED, error="HTTP 403")
+    [track] = client.get("/api/report/failed").json()[0]["tracks"]
+    assert track["youtube_url"] == "https://www.youtube.com/results?search_query=Me+Rock+%26+Roll"
+    assert track["soundcloud_url"] in client.get("/api/report/failed.txt").text

@@ -7,6 +7,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
@@ -31,14 +32,13 @@ class Job:
     status: str     # "queued", "running", "cancelling", then one of FINISHED
     links: list[str] = field(default_factory=list)
     providers: list[str] = field(default_factory=list)
-    parallel: bool = False
+    parallel: bool = False      # unread; goes with main.py's -p and the API's "parallel" (#163)
     speed: str = "balanced"
     quality: str = ""       # "" = not chosen: AUDIO_QUALITY, else standard
     created_at: float = 0.0
     started_at: float | None = None
     finished_at: float | None = None
     exit_code: int | None = None
-    missing_tracks: int = 0
     # Track counts across the run's playlists, from their progress records.
     done: int = 0
     failed: int = 0
@@ -132,8 +132,12 @@ class JobManager:
             return [self._jobs[j] for j in self._queue if j in self._jobs]
 
     def create_job(self, links: list[str], providers: list[str],
-                   speed: str = "balanced", quality: str = "") -> Job:
-        """A new job: running straight away if nothing is, otherwise queued."""
+                   speed: str = "balanced", quality: str = "",
+                   on_start: Callable[[Job], None] | None = None) -> Job:
+        """A new job: running straight away if nothing is, otherwise queued.
+
+        `on_start` sets up what a running job needs before anyone can see it running.
+        """
         with self._lock:
             job = Job(
                 job_id=uuid.uuid4().hex[:12],
@@ -147,18 +151,22 @@ class JobManager:
             )
             self._jobs[job.job_id] = job
             if self._current_job_id is None:
-                self._start(job)
+                self._start(job, on_start)
             else:
                 self._queue.append(job.job_id)
         return job
 
-    def _start(self, job: Job) -> None:
+    def _start(self, job: Job, on_start: Callable[[Job], None] | None) -> None:
+        # Every job shares this one event: still set from the last job's Stop,
+        # it would stop this one before its first track.
         self._cancel_event.clear()
+        if on_start is not None:
+            on_start(job)
         self._current_job_id = job.job_id
         job.status = "running"
         job.started_at = time.time()
 
-    def start_next(self) -> Job | None:
+    def start_next(self, on_start: Callable[[Job], None] | None = None) -> Job | None:
         """Promote the next queued job, if nothing is running."""
         with self._lock:
             if self._current_job_id is not None:
@@ -166,7 +174,7 @@ class JobManager:
             while self._queue:
                 job = self._jobs.get(self._queue.popleft())
                 if job is not None and job.status == "queued":
-                    self._start(job)
+                    self._start(job, on_start)
                     return job
         return None
 
@@ -195,7 +203,6 @@ class JobManager:
                 job.pending = int(counts.get("pending", 0))
                 job.unavailable = int(counts.get("unavailable", 0))
                 job.total = int(counts.get("total", 0))
-                job.missing_tracks = job.failed + job.pending
                 job.finished_at = time.time()
                 self._current_job_id = None
                 finished = job
