@@ -17,14 +17,27 @@ import json
 import logging
 import os
 import urllib.request
+from typing import TYPE_CHECKING, NamedTuple
 
 from src.job_manager import CANCELLED, COMPLETED, PARTIAL
+
+if TYPE_CHECKING:
+    from src.coordinator import Coordinator
+
+
+def _address() -> str:
+    return os.getenv("NOTIFY_URL", "").strip()
+
+
+def configured() -> bool:
+    """Is there anywhere to send a ping?"""
+    return bool(_address())
 
 
 def notify(title: str, message: str, logger: logging.Logger | None = None,
            url: str | None = None) -> bool:
     """Send one notification. Never raises — a failed ping mustn't fail a run."""
-    target = (url if url is not None else os.getenv("NOTIFY_URL", "")).strip()
+    target = url.strip() if url is not None else _address()
     if not target:
         return False
     try:
@@ -68,3 +81,22 @@ def run_summary(status: str, counts: dict[str, int]) -> tuple[str, str]:
     if unavailable := counts.get("unavailable", 0):
         parts.append(f"{unavailable} unavailable")
     return title, " · ".join(parts)
+
+
+class RunEnd(NamedTuple):
+    """What there is to say about a finished run."""
+    status: str             # one of job_manager.FINISHED
+    title: str
+    summary: str
+    advice: list[str]       # "Update yt-dlp"-type suggestions
+
+
+def run_end(coord: Coordinator, status: str) -> RunEnd:
+    return RunEnd(status, *run_summary(status, coord.totals()), coord.advice)
+
+
+def ping(end: RunEnd, logger: logging.Logger | None = None) -> bool:
+    """Send a finished run to NOTIFY_URL. It can take 10 s or more, so do it last."""
+    # The page has its own link to the button; a phone has to be told where it is.
+    where = ["The button is on the web page's System tab."] if end.advice else []
+    return notify(end.title, "\n".join([end.summary, *end.advice, *where]), logger)

@@ -28,7 +28,7 @@ from src.event_bus import EventBus
 from src.job_manager import Job, JobManager, job_status
 from src.match import Want
 from src.models import CODE_FAILED, PROVIDERS
-from src.notify import notify, run_summary
+from src.notify import configured, notify, ping, run_end
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio
 from src.songfile import MEDIA_TYPES, is_song
 from src.state import FAILED, PENDING, UNAVAILABLE, StateStore
@@ -242,16 +242,10 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
     finally:
         input_file.unlink(missing_ok=True)
 
-    counts = coord.totals()
-    finished = mgr.complete_job(job_id, exit_code, counts)
-    status = finished.status if finished else job_status(exit_code)
-    title, message = run_summary(status, counts)
-    # "Update yt-dlp"-type suggestions ride along to the phone and the Live tab,
-    # which has its own link to the button.
-    where = ["The button is on the web page's System tab."] if coord.advice else []
-    notify(title, "\n".join([message, *coord.advice, *where]), logger)
-    bus.push(events.JOB_ENDED[status], job_id=job_id, exit_code=exit_code, status=status,
-             summary=message, title=title, advice=coord.advice)
+    finished = mgr.complete_job(job_id, exit_code, coord.totals())
+    end = run_end(coord, finished.status if finished else job_status(exit_code))
+    bus.push(events.JOB_ENDED[end.status], job_id=job_id, exit_code=exit_code, status=end.status,
+             summary=end.summary, title=end.title, advice=end.advice)
     bus.close()
     timer = threading.Timer(BUS_GRACE_SECONDS, lambda: _buses().pop(job_id, None))
     timer.daemon = True
@@ -260,6 +254,9 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
     nxt = mgr.start_next(on_start=_open_bus)
     if nxt is not None:
         _launch(nxt)
+    # Last: it used to come first, and a slow ntfy server kept the page and the
+    # next run waiting for it (#136).
+    ping(end, logger)
 
 
 # ── Pages ────────────────────────────────────────────────────────────
@@ -304,7 +301,7 @@ async def api_status():
         "speeds": list(SPEEDS),
         "qualities": list(QUALITIES),
         "default_quality": audio().quality,
-        "notify_configured": bool(os.getenv("NOTIFY_URL", "").strip()),
+        "notify_configured": configured(),
     }
 
 
@@ -686,7 +683,7 @@ def api_cleanup():
 
 @app.post("/api/system/test-notification")
 def api_test_notification():
-    if not os.getenv("NOTIFY_URL", "").strip():
+    if not configured():
         raise HTTPException(status_code=400, detail="Set NOTIFY_URL first")
     ok = notify("Multi-MP3", "Test notification — it works.", logging.getLogger("multi-mp3"))
     return {"sent": ok}

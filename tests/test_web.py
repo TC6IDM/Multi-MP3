@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import web_app
+from src import notify
 from src.job_manager import FINISHED, JobManager
 from src.models import CODE_PARTIAL
 from src.state import DONE, FAILED, StateStore
@@ -330,16 +331,26 @@ def _run(client, monkeypatch, code, totals, advice=()):
             return totals
 
     monkeypatch.setattr(web_app, "Coordinator", Coordinator)
-    monkeypatch.setattr(web_app, "notify", lambda *args: False)     # NOTIFY_URL may be a real one here
     job_id = client.post("/api/jobs", json={"links": LINK}).json()["job_id"]
+    queued = client.post("/api/jobs", json={"links": LINK}).json()["job_id"]
+    pings = []
+
+    def ping(title, message, logger):       # never the real one: NOTIFY_URL may be set here
+        assert web_app._buses()[job_id].closed and JobManager().current_job_id == queued
+        pings.append((title, message))
+
+    monkeypatch.setattr(notify, "notify", ping)
     web_app.run_download_job(JobManager().get_job(job_id), web_app.DEFAULT_OUTPUT, web_app._buses()[job_id])
-    return _sse_data(client.get(f"/api/jobs/{job_id}/events").text)
+    return _sse_data(client.get(f"/api/jobs/{job_id}/events").text), pings
 
 
 def test_a_run_starts_and_ends_with_its_job_events(client, monkeypatch):
-    first, *_, last, done = _run(client, monkeypatch, CODE_PARTIAL,
-                                  {"done": 1, "total": 2, "pending": 1}, ["Update yt-dlp."])
+    (first, *_, last, done), pings = _run(client, monkeypatch, CODE_PARTIAL,
+                                          {"done": 1, "total": 2, "pending": 1}, ["Update yt-dlp."])
     assert first["type"] == "job.started" and first["links"]["youtube"] == [LINK]
     assert (last["type"], last["status"], last["advice"]) == ("job.partial", "partial", ["Update yt-dlp."])
     assert last["summary"] == "1/2 tracks downloaded · 1 still to do"
     assert (done["type"], done["status"]) == ("done", "partial")
+    # After the page has its result and the next run has started
+    assert pings == [("Multi-MP3: finished with tracks left", "1/2 tracks downloaded · 1 still to do\n"
+                      "Update yt-dlp.\nThe button is on the web page's System tab.")]

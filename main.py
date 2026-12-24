@@ -100,6 +100,8 @@ def main() -> None:
         use_tui=args.tui,
     )
     exit_code = coord.process_all(args.input, providers)
+    # No ping to NOTIFY_URL from here: only the web page's runs send one, until
+    # the owner says otherwise (#248). notify.run_end and notify.ping would do it.
     sys.exit(exit_code)
 
 
