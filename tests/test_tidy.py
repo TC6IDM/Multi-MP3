@@ -166,6 +166,21 @@ def test_tidy_leaves_new_and_shared_folders_alone(tmp_path):
     assert fresh.exists()                                       # written during this run
 
 
+def test_in_a_shared_folder_a_file_in_the_way_stays(tmp_path):
+    st = _record(tmp_path, n=1)
+    folder = tmp_path / "Set"
+    theirs = _mp3(folder / "(0001) Song 1.mp3", b"the other playlist's")
+    st.mark("1", DONE, file=_mp3(folder / "0001 Someone - Song 1.mp3", b"ours"))
+    for _ in range(3):                                          # and its name settles
+        tidy_playlist(st, since=time.time(), shared_folder=True)
+        assert theirs.read_bytes() == b"the other playlist's"
+        assert st.track("1")["file"] == "Set/(0001) Song 1 (2).mp3"
+        assert len(list(folder.iterdir())) == 2 and not (tmp_path / "_removed").exists()
+    theirs.unlink()                                             # the name is free again
+    tidy_playlist(st, since=time.time(), shared_folder=True)
+    assert [p.name for p in folder.iterdir()] == ["(0001) Song 1.mp3"]
+
+
 def test_tidy_never_sweeps_a_file_that_looks_like_a_current_track(tmp_path):
     st = _record(tmp_path)
     keep = _mp3(tmp_path / "Set" / "0002 Label - Artist - Song 2.mp3")   # pending track's old copy

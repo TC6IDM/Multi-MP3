@@ -379,6 +379,12 @@ def free_name(path: Path) -> Path:
     raise OSError(f"no free name for {path.name}")
 
 
+def _beside(path: Path, wanted: Path) -> bool:
+    """Does this file have the name free_name gives when `wanted` is taken?"""
+    return (path.parent == wanted.parent and path.suffix == wanted.suffix
+            and re.fullmatch(re.escape(wanted.stem) + r" \(\d+\)", path.stem) is not None)
+
+
 def _move(src: Path, dst: Path) -> Path:
     """Rename without ever replacing an existing file."""
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -500,6 +506,9 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
         another playlist shares, and never touches a file written since
         `since` (this run's own downloads).
 
+    In a shared folder no file this record doesn't own is ever moved: where one
+    has the name a song of ours should get, ours gets a free name beside it.
+
     `foreign` are files other playlists own (src/folders.py): left alone, and
     copied rather than moved where this record points at one too. `came_from`
     is the folder this playlist shared until now; its files there move out.
@@ -616,15 +625,22 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
             direct.append((key, src, dst))
     for key, src, dst in direct + parked:
         if dst.exists() and dst.resolve() != src.resolve():
-            if st.owner_of(dst) is not None or dst in foreign:
+            if st.owner_of(dst) is not None:
                 continue           # another track's file: leave both alone
-            try:                   # a stray copy: out of the way, not deleted
-                stray = _move(dst, removed_dir / dst.name)
-                moved(dst, stray)
-                report.swept += 1
-            except OSError as e:
-                warn(f"⚠️ Couldn't move {dst.name} out of the way: {e}")
-                continue
+            if shared_folder or dst in foreign:
+                # It can be the other playlist's song. Moving it to _removed/
+                # made that one download it again, every run (#122). Ours goes
+                # beside it, as "(0003) Song (2)", and stays there.
+                if src not in foreign and _beside(src, dst):
+                    continue
+            else:
+                try:               # a stray copy: out of the way, not deleted
+                    stray = _move(dst, removed_dir / dst.name)
+                    moved(dst, stray)
+                    report.swept += 1
+                except OSError as e:
+                    warn(f"⚠️ Couldn't move {dst.name} out of the way: {e}")
+                    continue
         try:
             new = _copy(src, dst) if src in foreign else _move(src, dst)
         except OSError as e:
