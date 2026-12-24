@@ -825,7 +825,7 @@ test('checks run for the files a commit touched, and a wait with nothing new gro
   assert.deepEqual(checksFor(checks, ['app/x.js']).map(c => c.name), ['web', 'any']);
   assert.deepEqual(checksFor([], ['app/x.js']), []);
   assert.equal(dryWake(1), 1800);
-  assert.equal(dryWake(DRY_AFTER), 3300);
+  assert.equal(dryWake(DRY_AFTER), CACHE_WAIT);
   assert.ok(dryWake(99) < 3600, 'inside the prompt cache');
 });
 
@@ -875,12 +875,32 @@ test('a wound-down sprint starts nothing, and keeps waking only under /loop', ()
   const at = '2026-12-24T16:00:00Z', later = '2026-12-24T16:05:00Z', before = '2026-12-24T15:00:00Z', say = s => windDownLines(s, () => '4 PM').join('\n');
   assert.equal(say({}), '');
   assert.match(say({ windDown: { at }, current: { n: 5 }, loop: true, pausedAt: later }), /finish #5, then checkpoint/);
-  assert.match(say({ windDown: { at }, loop: true, pausedAt: before }), /checkpoint now \(--wake-in 3300\)/, 'an earlier checkpoint is not this one');
-  assert.match(say({ windDown: { at }, loop: true, pausedAt: later }), /WOUND DOWN[^]*WAKE: run `sprint\.mjs wake 3300`/);
+  assert.match(say({ windDown: { at }, loop: true, pausedAt: before }), /checkpoint now \(--wake-in 3000\)/, 'an earlier checkpoint is not this one');
+  assert.match(say({ windDown: { at }, loop: true, pausedAt: later }), /WOUND DOWN[^]*WAKE: run `sprint\.mjs wake 3000`/);
   assert.doesNotMatch(say({ windDown: { at }, loop: false, pausedAt: later }), /WAKE/);
   assert.match(say({ windDown: { at }, loop: false, pausedAt: later }), /sprint\.mjs end/);
   assert.ok(WOUND_DOWN_WAKE < 3600, 'inside the prompt cache\'s hour');
   const line = nowLine({ windDown: { at }, nextWake: new Date(Date.now() + 3300e3).toISOString(), status: { reason: 'limit', at }, readings: [{ session: 97, sessionResets: new Date(Date.now() + 60e5).toISOString() }] }, false);
   assert.match(line, /next wake-up .+, starting nothing new/);
   assert.doesNotMatch(line, /resumes work/);
+});
+
+import { CACHE_WAIT, cacheReturn, cacheLine } from '../skills/mmp-sprint/verdict.mjs';
+
+test('no wait passes the prompt cache, and a cold return is said', () => {
+  assert.ok(CACHE_WAIT <= 3000 && dryWake(99) <= CACHE_WAIT && WOUND_DOWN_WAKE <= CACHE_WAIT);
+  const t0 = Date.parse('2026-12-24T17:00:00Z');
+  const reply = (min, id, read, written) => ({ type: 'assistant', timestamp: new Date(t0 + min * 60000).toISOString(), message: { id, content: [], usage: { input_tokens: 2, cache_read_input_tokens: read, cache_creation_input_tokens: written } } });
+  const before = [reply(0, 'a', 170000, 2000), reply(1, 'b', 172000, 3000)];
+  assert.equal(cacheReturn(before), null, 'no pause');
+  const warm = cacheReturn([...before, reply(57, 'c', 175000, 4000), reply(57.2, 'c', 175000, 4000), reply(58, 'd', 179000, 100)]);
+  assert.equal(warm.minutes, 56); assert.equal(warm.cold, false);
+  assert.match(cacheLine(warm), /^cache warm: 56 min since the last request, 175k tokens read from cache, 4k written$/);
+  const cold = cacheReturn([...before, reply(72, 'c', 15000, 164000)]);
+  assert.equal(cold.cold, true); assert.match(cacheLine(cold), /^CACHE COLD: 71 min without a request/);
+  assert.equal(cacheReturn([...before, reply(40, 'c', 15000, 45000)]).cold, false, 'a compacted conversation is not a cold cache');
+  assert.equal(cacheLine(null), null);
+  const at = new Date(t0).toISOString(), base = { status: { reason: 'nothing-left', at }, nextWake: new Date(Date.now() + 3000e3).toISOString() };
+  assert.match(nowLine({ ...base, activeAt: at }, false), / · last active .+ · next wake-up /);
+  assert.doesNotMatch(nowLine(base, false), /last active/);
 });
