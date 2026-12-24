@@ -244,10 +244,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; width: fit-content;
 }
 .link-url:hover { color: var(--text-2); text-decoration: underline; }
-.sync { font: 600 0.78rem var(--font-ui); padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
-.sync.ok { color: var(--ok); background: var(--ok-soft); }
-.sync.left { color: var(--warn); background: var(--warn-soft); }
-.sync.new { color: var(--text-2); background: var(--raised); }
+.sync { font: 600 0.78rem var(--font-ui); padding: 2px 8px; white-space: nowrap; }
 
 .switch { position: relative; display: inline-block; width: 36px; height: 20px; flex: none; cursor: pointer; }
 .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
@@ -336,11 +333,14 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .lane-stats { color: var(--text-3); font-size: 0.8rem; font-weight: 400; }
 .lane-rate { color: var(--text-3); font-size: 0.85rem; }
 .lane-rate.cooling { color: var(--warn); font-weight: 600; }
-.lane-state { margin-left: auto; font: 600 0.8rem var(--font-ui); padding: 2px 10px; border-radius: 999px; background: var(--raised); color: var(--text-2); }
-.lane-state.running { background: var(--accent-soft); color: var(--accent); }
-.lane-state.ok { background: var(--ok-soft); color: var(--ok); }
-.lane-state.warn { background: var(--warn-soft); color: var(--warn); }
-.lane-state.bad { background: var(--bad-soft); color: var(--bad); }
+.lane-state { margin-left: auto; font: 600 0.8rem var(--font-ui); padding: 2px 10px; }
+/* A playlist's state in Links, a provider's in Live and a run's in History: one
+   colour per state. The states themselves are the STATES table in index.html. */
+.sync, .lane-state, .status-chip { border-radius: 999px; background: var(--raised); color: var(--text-2); }
+:is(.sync, .lane-state, .status-chip).running { background: var(--accent-soft); color: var(--accent); }
+:is(.sync, .lane-state, .status-chip).completed { background: var(--ok-soft); color: var(--ok); }
+:is(.sync, .lane-state, .status-chip):is(.partial, .cancelling, .queued) { background: var(--warn-soft); color: var(--warn); }
+:is(.sync, .lane-state, .status-chip).failed { background: var(--bad-soft); color: var(--bad); }
 
 .pl-row { border-bottom: 1px solid var(--line); }
 .pl-line {
@@ -360,7 +360,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .pl-now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-row[data-state="running"] .pl-state { color: var(--accent); }
 .pl-row[data-state="running"] .pl-state .icon { animation: spin 1.1s linear infinite; }
-.pl-row[data-state="complete"] .pl-state { color: var(--ok); }
+.pl-row[data-state="completed"] .pl-state { color: var(--ok); }
 .pl-row[data-state="partial"] .pl-state { color: var(--warn); }
 .pl-row[data-state="failed"] .pl-state { color: var(--bad); }
 .pl-row[data-state="pending"] .pl-name,
@@ -372,7 +372,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .bar { flex: 1; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .bar .fill { height: 100%; width: 0; border-radius: 3px; background: var(--accent); transition: width 400ms var(--ease); }
 .progress .num { color: var(--text-2); min-width: 64px; text-align: right; }
-[data-state="complete"] .bar .fill { background: var(--ok); }
+[data-state="completed"] .bar .fill { background: var(--ok); }
 [data-state="partial"] .bar .fill { background: var(--warn); }
 [data-state="failed"] .bar .fill { background: var(--bad); }
 [data-state="pending"] .bar .fill, [data-state="cancelled"] .bar .fill { background: var(--text-3); }
@@ -447,11 +447,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .table th { text-align: left; font: 600 0.8rem var(--font-ui); color: var(--text-3); padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line-strong); }
 .table td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
-.status-chip { font: 600 0.78rem var(--font-ui); padding: 2px 8px; border-radius: 999px; background: var(--raised); color: var(--text-2); white-space: nowrap; }
-.status-chip.completed { background: var(--ok-soft); color: var(--ok); }
-.status-chip.partial, .status-chip.cancelling, .status-chip.queued { background: var(--warn-soft); color: var(--warn); }
-.status-chip.failed { background: var(--bad-soft); color: var(--bad); }
-.status-chip.running { background: var(--accent-soft); color: var(--accent); }
+.status-chip { font: 600 0.78rem var(--font-ui); padding: 2px 8px; white-space: nowrap; }
 
 /* ── System ── */
 

@@ -342,10 +342,27 @@ document.querySelector('.tabs').addEventListener('keydown', e => {
 
 // ── Run status, queue, setup warnings ───────────────────────────────────
 
-const STATUS_LABEL = {
-  idle: 'Idle', running: 'Downloading', stopping: 'Stopping…', queued: 'Queued',
-  completed: 'All done', partial: 'Finished — tracks left', failed: 'Run failed', cancelled: 'Stopped',
+// Every state there is: what a run, a playlist and a track in it are called,
+// and the icon. An empty playlist word is one that is counted out where it is
+// shown ("12 left"). style.css colours them by the same names; the server's
+// words for a finished run are FINISHED in job_manager.py.
+const STATES = {
+  idle: { run: 'Idle' },
+  queued: { run: 'Queued' },
+  pending: { icon: 'clock', playlist: 'Queued', track: 'To do' },
+  running: { icon: 'loader', run: 'Downloading', playlist: 'Downloading' },
+  downloading: { icon: 'loader', track: 'Downloading' },
+  retrying: { icon: 'refresh', track: 'Retrying' },
+  stopping: { run: 'Stopping…' },
+  completed: { icon: 'check', run: 'All done', playlist: 'Done' },
+  downloaded: { icon: 'check', track: 'Downloaded' },
+  partial: { icon: 'alert', run: 'Finished — tracks left', playlist: '' },
+  cancelled: { icon: 'stop', run: 'Stopped', playlist: '' },
+  failed: { icon: 'x', run: 'Run failed', playlist: 'Failed', track: 'Failed' },
+  unavailable: { icon: 'ban', track: 'Unavailable' },
 };
+function runWord(state) { return (STATES[state] || {}).run; }
+function trackState(t) { return STATES[t.status] || STATES.pending; }
 let runState = 'idle';
 // Stopping counts: the run still owns its files until the server says it ended.
 function isBusy() { return runState === 'running' || runState === 'stopping'; }
@@ -353,7 +370,7 @@ function setRunStatus(state) {
   runState = state;
   const el = $('run-status');
   setAttr(el, 'data-state', state);
-  setText($('run-status-label'), STATUS_LABEL[state] || state);
+  setText($('run-status-label'), runWord(state) || state);
   $('btn-cancel').disabled = state !== 'running';
   $('btn-reset-all').disabled = isBusy();
   renderStartButton();
@@ -471,9 +488,9 @@ async function saveEntries({ rerender } = {}) {
 }
 
 function syncBadge(rec) {
-  if (!rec || !rec.total) return ['new', 'New'];
-  if (!rec.left) return ['ok', `Up to date · ${rec.done}`];
-  return ['left', `${rec.left} left of ${rec.total}`];
+  if (!rec || !rec.total) return ['pending', 'New'];
+  if (!rec.left) return ['completed', `Up to date · ${rec.done}`];
+  return ['partial', `${rec.left} left of ${rec.total}`];
 }
 
 function renderLinks() {
@@ -862,7 +879,7 @@ function finalizeTrackStates(provider, linkId, info) {
 }
 // Playlist outcome codes from the server (src/models.py).
 function linkStatusFromCode(code) {
-  return code === 0 ? 'complete' : code === 2 ? 'partial' : code === 3 ? 'cancelled' : 'failed';
+  return code === 0 ? 'completed' : code === 2 ? 'partial' : code === 3 ? 'cancelled' : 'failed';
 }
 
 function handleLiveEvent(d) {
@@ -1021,14 +1038,13 @@ function finishLive(d) {
     pdata.cooldownUntil = 0;
     for (const [lk, info] of Object.entries(pdata.links)) {
       if (info.status === 'running' || info.status === 'pending') {
-        info.status = status === 'completed' ? 'complete'
-          : status === 'cancelled' ? 'cancelled' : status === 'partial' ? 'partial' : 'failed';
+        info.status = ['completed', 'partial', 'cancelled'].includes(status) ? status : 'failed';
       }
       finalizeTrackStates(prov, lk, info);
     }
   }
   syncAccordion();
-  setRunStatus(STATUS_LABEL[status] ? status : 'idle');
+  setRunStatus(runWord(status) ? status : 'idle');
   if (d.advice) showAdvice(d.advice);
   if (d.title) {
     announce(d.title + '. ' + (d.summary || ''));
@@ -1089,9 +1105,6 @@ function resetLiveDOM() {
   $('provider-accordion').textContent = '';
 }
 
-const TRACK_ICON = { downloaded: 'check', downloading: 'loader', failed: 'x', unavailable: 'ban', retrying: 'refresh', pending: 'clock' };
-const TRACK_WORD = { downloaded: 'Downloaded', downloading: 'Downloading', failed: 'Failed', unavailable: 'Unavailable', retrying: 'Retrying', pending: 'To do' };
-
 function trackNote(t) {
   if (t.status === 'failed' || t.status === 'unavailable') return t.error || (t.status === 'failed' ? 'Download failed' : 'Not available at the source');
   if (t.recovered && t.match) return `From YouTube: “${t.match.title}” · ${Math.round(t.match.score * 100)}% match`;
@@ -1111,8 +1124,8 @@ function buildTrackList(info, id) {
   for (const t of tracks) {
     const row = mk('div', 'trk');
     row.dataset.s = t.status || 'pending';
-    const ic = icon(TRACK_ICON[t.status] || 'clock');
-    const sr = mk('span', 'sr-only', TRACK_WORD[t.status] || 'To do');
+    const ic = icon(trackState(t).icon);
+    const sr = mk('span', 'sr-only', trackState(t).track);
     const num = mk('span', 'trk-num num', String(t.num));
     const title = mk('span', 'trk-title', t.title || '');
     const artist = mk('span', 'trk-artist', (t.artists || []).join(', '));
@@ -1170,8 +1183,8 @@ function updateTrackStatusDOM(provider, linkId, info) {
       if (!ref || !t) continue;
       const s = t.status || 'pending';
       if (ref.row.dataset.s !== s) ref.row.dataset.s = s;
-      setIcon(ref.ic, TRACK_ICON[s] || 'clock');
-      setText(ref.sr, TRACK_WORD[s] || 'To do');
+      setIcon(ref.ic, trackState(t).icon);
+      setText(ref.sr, trackState(t).track);
       if (t.title) setText(ref.title, t.title);
       const note = trackNote(t);
       setText(ref.note, note);
@@ -1270,11 +1283,6 @@ function ensureCard(provider, linkId) {
   return card;
 }
 
-const CARD_STATE = {
-  running: ['loader', 'Downloading'], pending: ['clock', 'Queued'], complete: ['check', 'Done'],
-  failed: ['x', 'Failed'], partial: ['alert', ''], cancelled: ['stop', ''],
-};
-
 function syncAccordion() {
   const provs = liveState.providers;
   const root = $('provider-accordion');
@@ -1288,10 +1296,10 @@ function syncAccordion() {
     const pEntry = ensureProviderSection(p);
     const links = Object.values(data.links);
     const count = s => links.filter(l => l.status === s).length;
-    const running = count('running'), pending = count('pending'), done = count('complete');
+    const running = count('running'), pending = count('pending'), done = count('completed');
     const failed = count('failed'), incomplete = count('partial') + count('cancelled');
     const totalTracks = links.reduce((s, l) => s + (l.tracks_total || 0), 0);
-    const doneTracks = links.reduce((s, l) => s + (l.status === 'complete' ? (l.tracks_total || l.tracks_done || 0) : (l.tracks_done || 0)), 0);
+    const doneTracks = links.reduce((s, l) => s + (l.status === 'completed' ? (l.tracks_total || l.tracks_done || 0) : (l.tracks_done || 0)), 0);
 
     const expanded = data.expanded !== false;
     setAttr(pEntry.toggle, 'aria-expanded', String(expanded));
@@ -1308,12 +1316,12 @@ function syncAccordion() {
       setText(pEntry.rate, data.rate ? `${Math.round(data.rate)} tracks/min` + (data.workers ? ` · ${data.workers} at a time` : '') : '');
     }
 
-    const [cls, label] = running ? ['running', `${running} downloading`]
-      : pending ? ['', `${pending} queued`]
-      : failed && !done ? ['bad', `${failed} failed`]
-      : incomplete ? ['warn', `${incomplete} incomplete`]
-      : ['ok', `${done}/${links.length} done`];
-    pEntry.state.className = 'lane-state' + (cls ? ' ' + cls : '');
+    const [state, label] = running ? ['running', `${running} downloading`]
+      : pending ? ['pending', `${pending} queued`]
+      : failed && !done ? ['failed', `${failed} failed`]
+      : incomplete ? ['partial', `${incomplete} incomplete`]
+      : ['completed', `${done}/${links.length} done`];
+    pEntry.state.className = 'lane-state ' + state;
     setText(pEntry.state, label);
 
     for (const [linkId, info] of Object.entries(data.links)) {
@@ -1326,15 +1334,15 @@ function syncAccordion() {
       // "Left" is only counted for a finished card; per render it'd be O(tracks).
       const stopped = info.status === 'partial' || info.status === 'cancelled';
       const left = stopped && hasTracks ? tracks.filter(t => t.status !== 'downloaded' && t.status !== 'unavailable').length : 0;
-      const [ic, word] = CARD_STATE[info.status] || CARD_STATE.pending;
-      setIcon(card.stateIcon, ic);
+      const shown = STATES[info.status] || STATES.pending;
+      setIcon(card.stateIcon, shown.icon);
       setText(card.stateText, info.status === 'partial' ? `${left || 'Some'} left — run again to finish`
-        : info.status === 'cancelled' ? `Stopped — ${left} left` : word);
+        : info.status === 'cancelled' ? `Stopped — ${left} left` : shown.playlist);
       setText(card.now, info.status === 'running' && info.current_title ? info.current_title : '');
 
       const pct = info.tracks_total > 0
         ? Math.min(100, Math.round((info.tracks_done || 0) / info.tracks_total * 100))
-        : (info.status === 'complete' ? 100 : 0);
+        : (info.status === 'completed' ? 100 : 0);
       setWidth(card.fill, pct);
       setText(card.count, `${info.tracks_done || 0}/${info.tracks_total || '?'}`);
 
@@ -1434,7 +1442,7 @@ $('lib-search').addEventListener('input', renderLibrary);
 
 function libraryRow(it) {
   const row = mk('div', 'lib-row');
-  row.dataset.state = !it.key ? 'pending' : it.left ? 'partial' : 'complete';
+  row.dataset.state = !it.key ? 'pending' : it.left ? 'partial' : 'completed';
 
   if (it.cover) {
     const img = mk('img', 'cover');
@@ -1612,7 +1620,7 @@ async function loadHistory() {
     const tr = mk('tr');
     tr.appendChild(mk('td', 'num', new Date(j.created_at * 1000).toLocaleString()));
     const st = mk('td');
-    st.appendChild(mk('span', 'status-chip ' + j.status, STATUS_LABEL[j.status] || j.status));
+    st.appendChild(mk('span', 'status-chip ' + j.status, runWord(j.status) || j.status));
     tr.appendChild(st);
     tr.appendChild(mk('td', 'num', String((j.links || []).length)));
     const tracks = j.total

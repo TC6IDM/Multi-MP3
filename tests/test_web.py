@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import web_app
-from src.job_manager import JobManager
+from src.job_manager import FINISHED, JobManager
 from src.state import DONE, FAILED, StateStore
 
 
@@ -303,5 +303,13 @@ def test_both_pages_share_the_head_and_have_every_icon_they_use(client):
     for page in (main, playlist):
         assert page.count('rel="icon"') == page.count("/static/style.css") == 1
         drawn = set(re.findall(r'id="i-([\w-]+)" viewBox', page))
-        used = set(re.findall(r'href="#i-([\w-]+)"', page)) | set(re.findall(r"\bicon\('([\w-]+)'", page))
+        used = set(re.findall(r'href="#i-([\w-]+)"', page)) | set(re.findall(r"\bicon(?:\(|: )'([\w-]+)'", page))
         assert used and used <= drawn
+
+
+def test_the_page_has_words_for_every_way_a_run_ends(client):
+    page = client.get("/").text
+    table = page[page.index("const STATES = {"):]
+    table = table[:table.index("\n};")]
+    for status in FINISHED:
+        assert re.search(rf"^  {status}: .*run: '", table, re.M), status
