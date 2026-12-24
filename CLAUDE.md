@@ -103,6 +103,9 @@ main.py / web_app.py
 | `src/coordinator.py` | Starts one lane per provider, cancel, the Finisher, totals, health advice. |
 | `src/lanes.py` | What both kinds of lane do the same way: the page's track list, a playlist's first and last log line. |
 | `src/state.py` | Per-playlist records — the source of truth for "done / still to do". Reset lives here. |
+| `src/models.py` | The providers and their names, the outcome codes, `LinkResult`. |
+| `src/settings.py` | Speed and quality presets; `read_env` and the tables with every variable's default and range. |
+| `src/utils.py` | Finding tools (`deno_path`, `spotdl_python`, `subprocess_env`), logging, `write_safely`, `clean_url` / `provider_for`. |
 | `src/ratelimit.py` | Adaptive token bucket shared by all workers of a provider; AIMD + global cooldown. |
 | `src/dedupe.py` | Done-track index across all records; copy + retag into another playlist. |
 | `src/tidy.py` | Clean titles, `(0001) Song.mp3` names, tags (`plan_for`), folder tidying + `_removed/`, background `Finisher`. |
@@ -119,6 +122,8 @@ main.py / web_app.py
 | `src/links.py` | links.txt ⇄ entries (label, on/off, markdown) preserving raw lines. |
 | `src/event_bus.py` | Replayable log: every event has a seq; readers keep cursors. |
 | `src/events.py` | Every event type, and which ones may be shed. |
+| `src/web_progress.py` / `src/tui.py` | What a run reports as it goes (`DownloadProgress`): to the EventBus for the page, or the CLI's `--tui` bars. |
+| `src/web_handler.py` | A run's log lines, to its EventBus. |
 | `src/job_manager.py` | Singleton: current job, FIFO queue, cancel event, history. |
 | `src/site_guard.py` | Refuses requests from other websites (Origin) and under names that aren't ours (Host), and puts the security headers on every answer. A page's own `<script>` needs `nonce="{{ nonce }}"`, and inline `on…=` handlers don't run. |
 | `src/web_input.py` | The size of a request (1 MB) and the shape of each JSON body; a wrong one gets a 422 in a sentence. |
@@ -132,6 +137,7 @@ main.py / web_app.py
 | `src/downloaders/youtube.py` | YouTube engine profile (`youtube_args`), and `YouTubeMatcher`: search → score → download, for the fallback and Spotify recovery. |
 | `src/downloaders/sponsorblock.py` | `open_ydl`: a YoutubeDL that asks SponsorBlock what to cut, and never fails because of it. |
 | `src/downloaders/base.py` | Subprocess runner (spotdl) with handshake, YouTube-search recovery, kill-tree. |
+| `main.py` | The command line: a run, `--status` and `--reset`. |
 | `web_app.py` | REST + SSE + pages. User paths go through `_safe_path()`. Optional `BasicAuth` (pure ASGI). |
 | `templates/index.html` / `static/style.css` | The SPA (vanilla JS) and its single token-based stylesheet. |
 | `templates/_*.html` | What the pages share: the start of the head, the icon sprite, the brand mark. |

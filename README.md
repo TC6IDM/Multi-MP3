@@ -98,6 +98,7 @@ Speed tuning is covered under [Speed and rate limiting](#speed-and-rate-limiting
 
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
+| `GET` | `/`, `/playlist/{name}` | The pages: the app, and one playlist |
 | `GET` | `/api/status` | Running job, queue, tooling checks |
 | `GET` / `PUT` | `/api/links` | links.txt as text and as entries (with each playlist's sync state). `PUT` takes `{text}` or `{entries}`, plus the `version` that `GET` gave: 409 if the file has changed since |
 | `POST` | `/api/links/parse` | Count the links in unsaved text |
@@ -111,7 +112,8 @@ Speed tuning is covered under [Speed and rate limiting](#speed-and-rate-limiting
 | `POST` | `/api/state/reset` | Forget progress: `{targets: [{provider, key}]}`, or `{}` for all |
 | `POST` | `/api/state/retry` | Give failed and unavailable tracks another go |
 | `GET` | `/api/report/failed`, `/api/report/failed.txt` | Everything that couldn't be downloaded, with search links |
-| `GET` / `POST` | `/api/system`, `/api/system/update-ytdlp`, `/api/system/cleanup`, `/api/system/test-notification` | Maintenance |
+| `GET` | `/api/system`, `/api/system/levelling` | Versions and tools / how far "Remove levelling" is |
+| `POST` | `/api/system/update-ytdlp`, `/api/system/cleanup`, `/api/system/remove-levelling`, `/api/system/test-notification` | Maintenance |
 | `GET` | `/api/files`, `/api/files/{path}/download`, `/api/covers/{name}` | File browser, song streaming, cover art |
 
 A request with something wrong in it gets an error status and `{"detail": "what is wrong"}`. A body can be 1 MB at most. Interactive docs are served at `/docs`.
