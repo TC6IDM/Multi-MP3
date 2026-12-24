@@ -98,6 +98,7 @@ def cookies_file(tmp_path, monkeypatch):
     return path
 
 
+@pytest.mark.slow
 def test_every_yt_dlp_is_signed_in_and_none_writes_the_file(tmp_path, monkeypatch, cookies_file, capfd):
     seen = []
 

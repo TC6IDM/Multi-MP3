@@ -341,6 +341,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 ```bash
 uv sync --extra web --extra dev
 uv run pytest -q                                      # a minute or two, offline
+uv run pytest -q -m "not slow"                        # leaves out what takes seconds each
 uv run ruff check src/ main.py web_app.py tests/
 uv run mypy src/ main.py web_app.py
 ```

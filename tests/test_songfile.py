@@ -19,8 +19,7 @@ from src.state import DONE, StateStore
 from src.tidy import Finisher, finish_file, match_files, numbered_files, plan_for, replace_superseded, tidy_playlist
 
 FFMPEG = shutil.which("ffmpeg")
-needs_ffmpeg = pytest.mark.skipif(FFMPEG is None and not os.environ.get("REQUIRE_FFMPEG"),
-                                  reason="ffmpeg not installed")
+needs_ffmpeg = pytest.mark.ffmpeg
 TAGS = {"TIT2": "Song", "TPE1": "Artist", "TALB": "My Set", "TPE2": "me", "TRCK": "7", "TSOT": "(0007) Song"}
 
 

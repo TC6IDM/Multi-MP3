@@ -7,6 +7,7 @@ import time
 from contextlib import suppress
 
 import psutil
+import pytest
 
 from src.downloaders import base
 from src.downloaders.spotdl_output import SpotdlOutput, read_errors
@@ -138,6 +139,7 @@ def stop_them(pids):
             psutil.Process(pid).kill()
 
 
+@pytest.mark.slow
 def test_a_helper_that_outlives_the_tool_doesnt_hold_up_the_run(tmp_path, monkeypatch, caplog):
     monkeypatch.setattr(base, "LINGER_TIMEOUT", 0.5)
     pids = tmp_path / "pids.txt"
@@ -159,6 +161,7 @@ time.sleep(1.5)
         stop_them(pids)
 
 
+@pytest.mark.slow
 def test_stop_leaves_none_of_its_processes_behind(tmp_path):
     pids = tmp_path / "pids.txt"
     # Like spotdl: several threads that start one short tool after another.

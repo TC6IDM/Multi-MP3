@@ -1,5 +1,6 @@
 import os
 import re
+import shutil
 import socket
 import sys
 from pathlib import Path
@@ -19,6 +20,15 @@ _OURS = re.compile(r"(WEB|NOTIFY|LEVEL|AUDIO|SPOTDL|SPOTIFY|YOUTUBE|SOUNDCLOUD)_
                    r"|(ALLOWED_HOSTS|OUTPUT_DIR|LINKS_FILE)$")
 for _name in [n for n in os.environ if _OURS.match(n)]:
     del os.environ[_name]
+
+
+def pytest_collection_modifyitems(items):
+    missing = shutil.which("ffmpeg") is None and not os.environ.get("REQUIRE_FFMPEG")
+    for item in items:
+        if item.get_closest_marker("ffmpeg"):
+            item.add_marker(pytest.mark.slow)
+            if missing:
+                item.add_marker(pytest.mark.skip(reason="ffmpeg not installed"))
 
 
 @pytest.fixture(autouse=True)

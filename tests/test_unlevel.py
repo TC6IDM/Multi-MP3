@@ -17,8 +17,7 @@ from src.tidy import Finisher, finish_file, unlevel_file
 from src.unlevel import Unleveller, levelled
 
 FFMPEG = shutil.which("ffmpeg")
-needs_ffmpeg = pytest.mark.skipif(FFMPEG is None and not os.environ.get("REQUIRE_FFMPEG"),
-                                  reason="ffmpeg not installed")
+needs_ffmpeg = pytest.mark.ffmpeg
 LINK = "https://soundcloud.com/a/sets/b"
 LOG = logging.getLogger("t")
 

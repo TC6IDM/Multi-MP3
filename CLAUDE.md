@@ -58,7 +58,7 @@ executable (`SPOTDL_BIN`) without the handshake.
 ## Verification
 
 ```powershell
-.venv\Scripts\python -m pytest -q                 # tests/ — ~1 min, offline; --cov: what they miss
+.venv\Scripts\python -m pytest -q                 # tests/ — ~2 min, offline; -m "not slow": 1 min; --cov: what they miss. A warning fails
 .venv\Scripts\python -m ruff check src/ main.py web_app.py tests/
 .venv\Scripts\python -m mypy src/ main.py web_app.py
 .claude\skills\impeccable\scripts\impeccable.cmd detect --json templates/index.html templates/playlist.html static/style.css

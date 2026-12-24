@@ -26,6 +26,7 @@ def test_this_computer_can_still_be_reached():
         socket.create_connection(server.getsockname(), timeout=5).close()
 
 
+@pytest.mark.slow
 def test_a_login_in_the_environment_doesnt_reach_the_tests():
     env = {**os.environ, "WEB_USERNAME": "me", "WEB_PASSWORD": "secret", "AUDIO_QUALITY": "best", "LEVEL_VOLUME": "0"}
     done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_web.py",

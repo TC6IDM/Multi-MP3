@@ -42,6 +42,7 @@ dev = [
     "mypy>=2.4",
     "pytest>=8.4",
     "pytest-cov>=7",
+    "pytest-timeout>=2.4",
     "httpx2>=2.13",  # starlette 1.x's TestClient (plain httpx is deprecated there)
 ]
 
@@ -70,7 +71,15 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["real_dates: a cleanup test that needs the files' real dates"]
+markers = [
+    "real_dates: a cleanup test that needs the files' real dates",
+    "ffmpeg: encodes real songs with ffmpeg (skipped where that is missing), so it is slow as well",
+    "slow: takes seconds; -m 'not slow' leaves these out for a quick look",
+]
+# Threads that wait for each other would hang the suite until CI gives up (#183).
+timeout = 60
+# A warning is a leak, or something that a next version of a package stops doing.
+filterwarnings = ["error"]
 
 # pytest --cov: a report only, nothing fails on it (#182). "subprocess" also counts
 # what the tests start as a program of its own: spotdl_runner.py, the AAC helpers.

@@ -679,6 +679,7 @@ def test_stop_only_looks_at_what_spotdl_was_writing(tmp_path):
     assert _cut(path, tracks, tmp_path, written_since=stopped - 30) == (PENDING, False)
 
 
+@pytest.mark.slow
 def test_stop_waits_for_the_track_list_that_is_being_prepared(tmp_path):
     # It moves old files out of the way: what puts them back has to come after it.
     d, done = SpotifyDownloader(tmp_path, LOG), []

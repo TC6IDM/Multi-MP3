@@ -127,6 +127,7 @@ class BaseDownloader(ABC):
         cb = safely if on_progress is not None else None
 
         proc: subprocess.Popen[str] | None = None
+        reader: threading.Thread | None = None
         try:
             # deno's directory goes on PATH: spotdl's bundled yt-dlp looks it
             # up there for YouTube's JS challenge.
@@ -270,6 +271,13 @@ class BaseDownloader(ABC):
             if cb:
                 cb("error", {"message": str(e)})
             return 1, errors_file
+        finally:
+            # Unless somebody is still reading it: closing would wait for them (#92)
+            if proc is not None and (reader is None or not reader.is_alive()):
+                for pipe in (proc.stdin, proc.stdout):
+                    if pipe is not None:
+                        with suppress(OSError):
+                            pipe.close()
 
     @staticmethod
     def _kill_process_tree(proc: subprocess.Popen) -> None:

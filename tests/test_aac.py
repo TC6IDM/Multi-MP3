@@ -11,8 +11,7 @@ from src import aac, loudness
 from src.tidy import finish_file
 
 FFMPEG = shutil.which("ffmpeg")
-needs_ffmpeg = pytest.mark.skipif(FFMPEG is None and not os.environ.get("REQUIRE_FFMPEG"),
-                                  reason="ffmpeg not installed")
+needs_ffmpeg = pytest.mark.ffmpeg
 TONES = "aevalsrc='0.2*sin(2*PI*440*t)+0.1*sin(2*PI*3000*t)|0.15*sin(2*PI*660*t)':s={rate}:d=4"
 NOISE = "anoisesrc=r={rate}:a=0.2:d=4"
 CLICKS = "aevalsrc='0.6*sin(2*PI*900*t)*exp(-60*mod(t,0.25))|0.4*sin(2*PI*2500*t)*exp(-90*mod(t,0.2))':s={rate}:d=4"

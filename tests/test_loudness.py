@@ -17,8 +17,7 @@ from src.loudness import Loudness, plan_steps, shift_gain
 FFMPEG = shutil.which("ffmpeg")
 # CI sets REQUIRE_FFMPEG, so a runner that lost ffmpeg fails these instead of
 # quietly skipping them (they were skipped in CI for months without anyone seeing).
-needs_ffmpeg = pytest.mark.skipif(FFMPEG is None and not os.environ.get("REQUIRE_FFMPEG"),
-                                  reason="ffmpeg not installed")
+needs_ffmpeg = pytest.mark.ffmpeg
 
 
 def test_crc16_is_mpegs():
