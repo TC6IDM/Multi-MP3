@@ -230,6 +230,31 @@ def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "") -> 
     return Plan(name, tags)
 
 
+def plan_for_file(st: PlaylistState, t: dict[str, Any]) -> Plan:
+    """The plan for a track whose file is already there: a title the record got
+    mangled is read back from the file itself.
+
+    Whatever asks "is this file up to date?" and whatever brings it up to date
+    must both use this. Only the Finisher looked in the file at first, so the
+    plan it recorded never matched the one `needs` and tidy worked out: such a
+    track was finished again on every run, and its file never got its name.
+    """
+    title = song_for(st.provider, t)[0]
+    if known(title):
+        return plan_for(st, t)           # nearly every track: no file read
+    path = st.file_path(t)
+    own = read_tag(path, "TIT2") if path is not None else ""
+    return plan_for(st, t, fallback_title=own if _could_be(title, own) else "")
+
+
+def _could_be(mangled: str, title: str) -> bool:
+    """Does `title` fit what is still readable of a title that lost letters to
+    U+FFFD? If not, the record pairs the track with some other song's file, and
+    naming the file after its tag would only make the mix-up permanent."""
+    pieces = [re.escape(_norm(piece)) for piece in mangled.split("\ufffd")]
+    return re.fullmatch(".*".join(pieces), _norm(title)) is not None
+
+
 def _frame_text(frame: Any) -> str:
     return "/".join(str(x) for x in getattr(frame, "text", []) or [])
 
@@ -538,7 +563,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
         path = st.file_path(t)
         if path is None or not path.is_file():
             continue
-        plan = plan_for(st, t)
+        plan = plan_for_file(st, t)
         returning = _in_removed(path, root)
         if plan.name:
             target = folder / plan.name
@@ -681,7 +706,7 @@ class Finisher:
             return False
         if self.level and t.get("gain") is None:
             return True
-        return t.get("tagged") != plan_for(st, t).sig
+        return t.get("tagged") != plan_for_file(st, t).sig
 
     def submit(self, st: PlaylistState, key: str) -> None:
         if self.cancel.is_set():
@@ -713,8 +738,7 @@ class Finisher:
         path = st.file_path(t)
         if path is None or not path.is_file():
             return
-        fallback = "" if known(str(t.get("title") or "")) else read_tag(path, "TIT2")
-        plan = plan_for(st, t, fallback_title=fallback)
+        plan = plan_for_file(st, t)
         try:
             result = finish_file(path, plan.tags, level=self.level, target=self.target)
         except Exception as e:

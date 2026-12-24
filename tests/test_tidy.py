@@ -234,6 +234,46 @@ def test_a_mangled_title_is_never_written_into_the_file(tmp_path):
     assert fixed.tags["TIT2"] == "light years (feat. Inéz)"
 
 
+def _mangled(tmp_path, own_title):
+    """A done Spotify track whose record lost its "é", and its tagged file."""
+    st = StateStore(tmp_path).open("spotify", "https://open.spotify.com/playlist/x")
+    st.update_meta(name="PL", folder="PL")
+    st.sync_tracks([{"key": "a", "index": 92, "file_index": 92,
+                     "title": "light years (feat. In\ufffdz)", "artists": ["John Summit"]}])
+    path = _mp3(tmp_path / "PL" / f"092 {own_title} - John Summit.mp3")
+    write_tags(path, {"TIT2": own_title})
+    st.mark("a", DONE, file=path)
+    return st, path
+
+
+def test_a_track_with_a_mangled_title_is_finished_once_and_gets_its_name(tmp_path):
+    # The Finisher took the title from the file, needs() and tidy didn't: the
+    # track was "not up to date" on every run and never renamed.
+    st, _ = _mangled(tmp_path, "light years (feat. Inéz)")
+    finisher = Finisher(logging.getLogger("t"), level=False, workers=1)
+    assert finisher.submit_playlist(st) == 1
+    finisher.close()
+    assert finisher.done == 1
+    assert not finisher.needs(st, st.track("a") or {})
+
+    assert tidy_playlist(st, since=time.time()).renamed == 1
+    named = tmp_path / "PL" / "(0092) light years (feat. Inéz).mp3"
+    assert named.exists() and ID3(named)["TIT2"].text == ["light years (feat. Inéz)"]
+    assert not finisher.needs(st, st.track("a") or {})          # nor after the rename
+    assert tidy_playlist(st, since=time.time()).renamed == 0
+
+
+def test_a_mangled_title_never_takes_another_songs_name(tmp_path):
+    st, path = _mangled(tmp_path, "Something Else")
+    assert tidy_playlist(st, since=time.time()).renamed == 0
+    assert path.exists()
+    finisher = Finisher(logging.getLogger("t"), level=False, workers=1)
+    finisher.submit_playlist(st)
+    finisher.close()
+    assert not finisher.needs(st, st.track("a") or {})
+    assert ID3(path)["TIT2"].text == ["Something Else"]
+
+
 def test_accents_match_however_they_are_encoded():
     import unicodedata
     from pathlib import Path
