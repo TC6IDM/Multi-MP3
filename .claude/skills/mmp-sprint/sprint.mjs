@@ -51,6 +51,9 @@
 //                         needs:watched-session and the PR lists it under "Left for a watched session
 //                         (on purpose)". A later "allow P<n>" on the PR puts it back (`next` reads it).
 //   ... unskip 12,34      Put passed-over issues back among the candidates (their blocker was answered).
+//   ... approve 12[,34] --said "<their words>"  In a public repo nothing is started on an issue or a PR the
+//                         owner did not open: `next` names it (OUTSIDE), `begin` refuses it (exit 4). This records
+//                         the owner's own yes to that number, given in this conversation. Never on a comment's word.
 //   ... take-from LOGIN[,LOGIN] [--undo]  The person said the sprint may also take issues assigned to
 //                         these developers (e.g. "and Andrew's"): they count as the person's own for
 //                         `next`, `begin` and the parent rule. Only on the person's word, never on a guess.
@@ -104,6 +107,7 @@ const flag = name => args.includes(`--${name}`);
 // read-only calls tried again after a stall (claude-workflow#2). Everything else
 // (pushes, work.mjs) gets a limit too, so no step of a sprint can hang for good.
 const { gh: ghRun } = await import(new URL(`../${PREFIX}-issues/gh.mjs`, import.meta.url));
+const { outsideWhy } = await import(new URL(`../${PREFIX}-issues/ready-rules.mjs`, import.meta.url));
 const { readBoard, saveBoard, forgetBoard } = await import(new URL(`../${PREFIX}-issues/board-cache.mjs`, import.meta.url));
 // A write that comes to the same thing done twice (a body, a label, a card): tried again after a stall too.
 const ghWrite = list => ghRun(list, { quiet: true, repeatable: true });
@@ -498,20 +502,38 @@ const whoAmI = () => sh('gh', ['api', 'user', '--jq', '.login']);
 
 // Every open issue with its parent and assignees, to answer "is this under someone else's work?"
 function openTree() {
-  const q = `query($after:String){ repository(owner:"${OWNER}", name:"${REPO_NAME}"){ issues(states:OPEN, first:100, after:$after){
-    pageInfo { hasNextPage endCursor } nodes { number parent { number } assignees(first:10){ nodes { login } }
+  const q = `query($after:String){ repository(owner:"${OWNER}", name:"${REPO_NAME}"){ isPrivate issues(states:OPEN, first:100, after:$after){
+    pageInfo { hasNextPage endCursor } nodes { number author { login } parent { number } assignees(first:10){ nodes { login } }
       subIssuesSummary { total completed } issueDependenciesSummary { blockedBy } } } } }`;
   const tree = new Map();
   let after = null;
   do {
     const list = ['api', 'graphql', '-f', `query=${q}`];
     if (after) list.push('-f', `after=${after}`);
-    const page = JSON.parse(sh('gh', list)).data.repository.issues;
-    for (const n of page.nodes) tree.set(n.number, { parent: n.parent?.number ?? null, assignees: n.assignees.nodes.map(a => a.login),
+    const repo = JSON.parse(sh('gh', list)).data.repository, page = repo.issues;
+    tree.isPrivate = repo.isPrivate;
+    for (const n of page.nodes) tree.set(n.number, { author: n.author?.login ?? null, parent: n.parent?.number ?? null, assignees: n.assignees.nodes.map(a => a.login),
       openSubIssues: (n.subIssuesSummary?.total || 0) - (n.subIssuesSummary?.completed || 0), openBlockers: n.issueDependenciesSummary?.blockedBy || 0 });
     after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
   } while (after);
   return tree;
+}
+
+// Why an issue somebody else opened in this public repo waits for the owner's yes, or null (the
+// owner, 2026-12-24). It holds for a named issue too: only `approve` lets one through.
+const approvedByOwner = (s, n) => (s?.outsideOk || []).some(a => a.n === n);
+const heldBack = (n, tree, s) => outsideWhy({ author: tree.get(n)?.author, owner: OWNER, isPrivate: tree.isPrivate, approved: approvedByOwner(s, n) });
+
+// What strangers opened and the owner has not said yes to. Numbers and logins only: a title is their text.
+function outsideLines(s, tree) {
+  if (tree.isPrivate === true) return [];
+  const found = [...tree.keys()].filter(n => heldBack(n, tree, s)).map(n => `issue #${n} by @${tree.get(n).author || '(deleted account)'}`);
+  try {
+    for (const p of JSON.parse(sh('gh', ['pr', 'list', '--repo', REPO, '--state', 'open', '--limit', '100', '--json', 'number,author'], true) || '[]')) {
+      if (outsideWhy({ author: p.author?.login, owner: OWNER, approved: approvedByOwner(s, p.number) })) found.push(`PR #${p.number} by @${p.author?.login || '(deleted account)'}`);
+    }
+  } catch { found.push('(open PRs could not be read)'); }
+  return found.length ? [`OUTSIDE, not opened by the owner: ${found.join(' · ')}. Tell the owner about each one not told yet, and leave them all alone (no build, checkout, push, merge or close) until they say yes to that number; then \`sprint.mjs approve <n> --said "<their words>"\`.`] : [];
 }
 
 // Why an issue is someone else's or off limits, or null. An issue is off limits when it, or any
@@ -590,6 +612,7 @@ function candidates(s, mine, tree, avoid) {
     if (passed.has(i.number)) continue;
     // Parents and blocked issues are left out as the board's Ready column leaves them (claude-workflow#19).
     const facts = tree.get(i.number) || {};
+    if (heldBack(i.number, tree, s)) { left.push("opened by someone else (waits for the owner's yes)"); continue; }
     const issue = { labels: i.labels.map(l => l.name), assignees: i.assignees.map(a => a.login), openSubIssues: facts.openSubIssues || 0, openBlockers: facts.openBlockers || 0 };
     const t = takeable(issue, columns.get(i.number) ?? null, { me, also: s?.takeFrom || [], mine, keepGoing: Boolean(s?.keepGoing), greedy });
     if (t.tier === null) { left.push(t.why); continue; }
@@ -623,7 +646,7 @@ function named(s, queue, tree, avoid) {
   const out = [];
   for (const n of queue.filter(n => !passed.has(n))) {
     if (!tree.has(n)) { console.log(`#${n} (named) is closed: left out`); continue; }
-    const why = offLimits(n, tree, me, avoid);
+    const why = heldBack(n, tree, s) || offLimits(n, tree, me, avoid);
     if (why) { console.log(`#${n} (named) is ${why}: left out`); continue; }
     const i = JSON.parse(sh('gh', ['issue', 'view', String(n), '--repo', REPO, '--json', 'number,title,labels,milestone,assignees,state']));
     out.push({ ...i, named: true });
@@ -1174,6 +1197,7 @@ async function listNext(s) {
   // comment waiting there becomes issues before anything is chosen.
   const inbox = inboxLine('Log them first (inbox.mjs pending), then run next again.');
   console.log(inbox);
+  for (const line of outsideLines(s, tree)) console.log(line);
   // Answers to the last checkpoint's questions: the comments under
   // that post on the sprint's PR are the maintainer's decisions. Act on each
   // (unskip and build, or record it on its issue) and say so in the next finish note.
@@ -1314,6 +1338,11 @@ if (action === 'begin' || action === 'finish' || action === 'skip') {
     // Asked again at the moment of taking it: another developer may have taken it since `next`.
     const me = whoAmI();
     const tree = openTree();
+    const held = tree.has(n) ? heldBack(n, tree, s) : null;
+    if (held) {
+      console.log(`#${n} was ${held}: not taking it. Tell the owner; only after their yes to #${n}: sprint.mjs approve ${n} --said "<their words>", then begin again.`);
+      process.exit(4);
+    }
     let off = null, notMine = false;
     const assignees = tree.get(n)?.assignees || [];
     if (tree.has(n) && greedyOn(s)) {
@@ -1387,7 +1416,7 @@ if (action === 'begin' || action === 'finish' || action === 'skip') {
   // machine's sprint sees it is taken and leaves it alone.
   if (action === 'begin') {
     const work = join(sh('git', ['rev-parse', '--show-toplevel']), '.claude', 'skills', `${PREFIX}-issues`, 'work.mjs');
-    try { sh(process.execPath, [work, 'start', String(n)], true); console.log(`#${n} claimed: assigned to you, card In Progress`); }
+    try { sh(process.execPath, [work, 'start', String(n), ...(approvedByOwner(s, n) ? ['--approved'] : [])], true); console.log(`#${n} claimed: assigned to you, card In Progress`); }
     catch (e) { console.log(`(could not claim #${n} on GitHub: ${String(e.message).split('\n')[0]}; carry on)`); }
     if (beginTier === 2 && beginOwners.length) {
       try { sh('gh', ['issue', 'comment', String(n), '--repo', REPO, '--body', `Taken over by a keep-going sprint: nothing of its own or unassigned was left on the board. ${beginOwners.map(o => `@${o}`).join(' ')}, it stays assigned to you as well; if you are already on it, take the sprint's assignee off and it lets go at its next step.`], true); } catch {}
@@ -1461,6 +1490,17 @@ if (action === 'begin' || action === 'finish' || action === 'skip') {
     console.log('\nNext:');
     await listNext(s);
   }
+  process.exit(0);
+}
+
+if (action === 'approve') {
+  const s = readState();
+  if (!s) { console.log('no sprint running'); process.exit(1); }
+  const numbers = parseIssues(process.argv[3]), said = (opt('said') || '').trim();
+  if (!numbers.length || !said) { console.log('usage: sprint.mjs approve 12[,34] --said "<the owner\'s own words, from this conversation>"'); process.exit(1); }
+  s.outsideOk = [...(s.outsideOk || []).filter(a => !numbers.includes(a.n)), ...numbers.map(n => ({ n, said: said.slice(0, 200), at: new Date().toISOString() }))];
+  writeState(s);
+  console.log(`the owner said yes to ${numbers.map(n => `#${n}`).join(' ')} ("${said.slice(0, 200)}"): this sprint may work on ${numbers.length === 1 ? 'it' : 'them'}`);
   process.exit(0);
 }
 
