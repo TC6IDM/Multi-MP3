@@ -45,6 +45,10 @@ SETTLED = (DONE, UNAVAILABLE)
 STATUSES = (PENDING, DONE, FAILED, UNAVAILABLE)
 
 _VERSION = 1
+# Seconds between two saves of one record while its tracks come in one after another.
+# Every track used to write the whole record: 15 ms with 1,000 songs, with the lock
+# held, and four times that for a playlist twice as long (#76).
+SAVE_EVERY = 1.0
 _KEEP_DAMAGED = 3       # damaged records kept per playlist
 _LOG = logging.getLogger("multi_mp3")
 
@@ -229,6 +233,9 @@ class PlaylistState:
         self.path = path
         self.root = root
         self._lock = threading.RLock()
+        self._writing = threading.Lock()        # taken before _lock, never while holding it
+        self._saved_at = float("-inf")
+        self._later: threading.Timer | None = None
         now = time.time()
         self.data: dict[str, Any] = {
             "version": _VERSION, "provider": provider, "key": key, "url": url,
@@ -444,8 +451,8 @@ class PlaylistState:
             now = time.time()
             t["updated_at"] = now
             self.data["updated_at"] = now
-            if save:
-                self.save()
+        if save:
+            self._save_soon()
 
     def note(self, key: str, **fields: Any) -> None:
         """Set bookkeeping fields on a track (no status change). The caller saves.
@@ -504,16 +511,45 @@ class PlaylistState:
             now = time.time()
             self.data["reset_at"] = now
             self.data["updated_at"] = now
+        self.save()
+
+    def _save_soon(self) -> None:
+        """Save now, or when the last save was moments ago, once that is SAVE_EVERY
+        seconds past. A run that is killed loses that second at most: its songs are
+        on the disk, and the next run finds them there or downloads them again."""
+        with self._lock:
+            wait = self._saved_at + SAVE_EVERY - time.monotonic()
+            if wait > 0:
+                if self._later is None:
+                    # Not a daemon: a program that ends waits for it
+                    self._later = threading.Timer(wait, self._save_later)
+                    self._later.start()
+                return
+        self.save()
+
+    def _save_later(self) -> None:
+        try:
             self.save()
+        except RecordSaveError as e:
+            # There is nobody to tell in this thread. The next track's save is due at
+            # once, and that one reports it.
+            _LOG.debug(f"Saving later failed: {e}")
 
     def save(self) -> None:
-        with self._lock:
+        with self._writing:
+            with self._lock:
+                if self._later is not None:
+                    self._later.cancel()
+                    self._later = None
+                data = json.dumps(self.data, ensure_ascii=False).encode("utf-8")
+            # Written without the lock: other workers can go on meanwhile
             self._keep_backup()
             try:
-                write_safely(self.path, json.dumps(self.data, indent=1, ensure_ascii=False).encode("utf-8"))
+                write_safely(self.path, data)
             except OSError as e:
                 raise RecordSaveError(f"couldn't save the progress of {self.data.get('name') or self.key}: {e}") from e
             self.is_new = False
+            self._saved_at = time.monotonic()
 
     def _keep_backup(self) -> None:
         """The record as it is now, for _read_record. A second name for the same

@@ -31,6 +31,13 @@ def fresh_job_manager():
 
 
 @pytest.fixture(autouse=True)
+def every_track_is_saved_at_once(monkeypatch):
+    """Tests look at the record right after a song; tests/test_state.py has the wait."""
+    from src import state
+    monkeypatch.setattr(state, "SAVE_EVERY", 0)
+
+
+@pytest.fixture(autouse=True)
 def tried_online(monkeypatch):
     """No test reaches the network: it fails, and says where it was going.
 

@@ -1,6 +1,7 @@
 import json
 import os
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -301,3 +302,65 @@ def test_keys_with_a_place_in_them_become_keys_with_a_count(tmp_path):
     assert st.sync_tracks(_twice("a", "b", "a", "a")) == ["b#20"]        # that one did leave
     assert {t["key"]: t["file"] for t in st.ordered()} == {
         "a": "PL/a.mp3", "b": "PL/b.mp3", "a#2": "PL/a#9.mp3", "a#3": "PL/a#12.mp3"}
+
+
+def test_songs_that_come_quickly_share_a_save(tmp_path, monkeypatch):
+    monkeypatch.setattr(state, "SAVE_EVERY", 0.4)
+    writes, write = [], state.write_safely
+    monkeypatch.setattr(state, "write_safely", lambda path, data: (writes.append(path), write(path, data)))
+    store = StateStore(tmp_path)
+    st = store.open("soundcloud", SC_LINK)
+    st.sync_tracks(_tracks(30))
+
+    def saved():
+        return StateStore(tmp_path).open("soundcloud", SC_LINK).summary()["done"]
+
+    for i in range(1, 21):
+        st.mark(str(i), DONE)
+    assert saved() == 1 and len(writes) == 1                # the first at once
+    deadline = time.monotonic() + 10
+    while saved() < 20 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert saved() == 20 and len(writes) == 2               # the others together, by themselves
+
+    st.mark("21", DONE)
+    st.save()                                               # the end of a playlist waits for nothing
+    assert saved() == 21 and st._later is None
+    time.sleep(0.6)
+    assert len(writes) == 3
+
+
+def test_a_later_save_that_fails_is_reported_by_the_next_song(tmp_path, monkeypatch):
+    monkeypatch.setattr(state, "SAVE_EVERY", 0.1)
+    st = StateStore(tmp_path).open("soundcloud", SC_LINK)
+    st.sync_tracks(_tracks(5))
+    st.mark("1", DONE)
+
+    def full(path, data):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(state, "write_safely", full)
+    st.mark("2", DONE)
+    time.sleep(0.4)
+    with pytest.raises(state.RecordSaveError, match="No space left"):
+        st.mark("3", DONE)
+
+
+def test_songs_can_be_marked_while_the_record_is_written(tmp_path, monkeypatch):
+    st = StateStore(tmp_path).open("soundcloud", SC_LINK)
+    st.sync_tracks(_tracks(3))
+    writing, go_on, write = threading.Event(), threading.Event(), state.write_safely
+
+    def slow(path, data):
+        writing.set()
+        assert go_on.wait(10)
+        write(path, data)
+
+    monkeypatch.setattr(state, "write_safely", slow)
+    saver = threading.Thread(target=st.save)
+    saver.start()
+    assert writing.wait(10)
+    st.mark("1", DONE, save=False)                          # it used to wait for the disk
+    assert st.track("1")["status"] == DONE and saver.is_alive()
+    go_on.set()
+    saver.join()
