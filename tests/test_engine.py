@@ -126,6 +126,21 @@ def test_downloads_everything_and_records_it(tmp_path):
     assert (tmp_path / "Test Set" / "(0003) T3.mp3").is_file()
 
 
+def test_songs_after_an_unreadable_entry_keep_their_numbers(tmp_path):
+    # yt-dlp leaves None for an entry it couldn't read, and names the numbers
+    # itself only when they aren't simply 1, 2, 3…
+    for i, given in enumerate((None, [1, 2, 3, 7])):
+        engine, store = make_engine(tmp_path / str(i), FakeYdl(tmp_path, {}))
+        info = playlist_info(4)
+        info["entries"][1] = None
+        if given:
+            info["requested_entries"] = given
+        engine._resolve = lambda pl, info=info: (info, "Test Set")  # type: ignore[method-assign]
+        engine.run([LINK])
+        assert [(t["index"], t["title"]) for t in store.open("soundcloud", LINK).ordered()] == [
+            (1, "T1"), (3, "T3"), (7 if given else 4, "T4")]
+
+
 def test_a_slow_cover_doesnt_hold_up_the_songs(tmp_path, monkeypatch):
     fake = FakeYdl(tmp_path, {})
     engine, store = make_engine(tmp_path, fake)

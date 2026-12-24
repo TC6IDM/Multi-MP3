@@ -523,10 +523,10 @@ class YtDlpEngine:
                 f = classify(e)
                 if f.kind == "cancelled":
                     return None
-                if f.kind == "forbidden" and self.p.forbidden_is_rate_limit:
-                    if self._try_refresh_auth(pl):
-                        continue
-                    f = Failure("rate_limited", f.message)
+                limited = self._as_rate_limit(pl, f)
+                if limited is None:
+                    continue
+                f = limited
                 if f.kind == "rate_limited":
                     self._rate_limited(pl, f, issued)
                     continue
@@ -567,28 +567,57 @@ class YtDlpEngine:
         return "" if str(rel) == "." else rel.as_posix()
 
     def _prepare(self, pl: _Playlist) -> list[_Track] | None:
+        """Read the playlist, bring its record and folder up to date, and say
+        which tracks are to be downloaded. None if it couldn't be read."""
         resolved = self._resolve(pl)
         if resolved is None:
             return None
         info, folder = resolved
+        st = pl.state = self.store.open(self.provider, pl.link)
+        tracks = self._read_tracks(info, st)
+        self._describe(pl, info, len(tracks))
+        if self.p.backfill and any(not t["title"] or t["duration_ms"] is None for t in tracks):
+            try:
+                self.p.backfill(self, tracks)
+            except Exception as e:
+                self.logger.debug(f"Title backfill failed: {e}")
 
-        entries = [e for e in (info.get("entries") or []) if e]
-        indices = info.get("requested_entries") or list(range(1, len(entries) + 1))
-        pl.extra = yt_dlp.YoutubeDL._playlist_infodict(info, n_entries=len(entries))
+        if not tracks and st.summary()["total"]:
+            self.logger.warning(f"⚠️ {self.p.label}: {pl.name} came back empty — keeping what the "
+                                f"record had rather than treating every track as removed")
+        note = self._open_record(pl, st, tracks, folder)
+        items = self._work_items(pl, st, {t["key"]: t["entry"] for t in tracks})
+
+        s = st.summary()
+        self.logger.info(f"📋 {self.p.label}: {pl.name} — {s['total']} tracks, {s['done']} done, "
+                         f"{len(items)} to fetch{note}")
+        self.progress.link_started(self.provider, pl.link, pl.name, pl.total, queued=True)
+        self.progress.link_metadata(self.provider, pl.link, self._ui_tracks(st))
+        return items
+
+    @staticmethod
+    def _describe(pl: _Playlist, info: dict[str, Any], total: int) -> None:
+        """What the playlist is called and shown with."""
+        pl.extra = yt_dlp.YoutubeDL._playlist_infodict(info, n_entries=total)
         pl.name = str(info.get("title") or info.get("id") or pl.link)
-        pl.total = len(entries)
+        pl.total = total
         thumbs = [t for t in (info.get("thumbnails") or []) if isinstance(t, dict) and t.get("url")]
         pl.cover_url = info.get("thumbnail") or (thumbs[-1]["url"] if thumbs else None)
         pl.info = {k: v for k, v in info.items()
                    if k not in ("entries", "requested_entries", "thumbnails") and not k.startswith("_")}
 
-        st = self.store.open(self.provider, pl.link)
-        pl.state = st
-        first_sight = st.is_new
-
+    @staticmethod
+    def _read_tracks(info: dict[str, Any], st: PlaylistState) -> list[dict[str, Any]]:
+        """The playlist's tracks in order, with what the record knows about each."""
+        entries = info.get("entries") or []
+        # yt-dlp leaves an empty entry for a track it couldn't read. Numbered
+        # before those are dropped, or every song after one gets a number too low.
+        numbers = info.get("requested_entries") or range(1, len(entries) + 1)
         tracks: list[dict[str, Any]] = []
         seen = set()
-        for index, entry in zip(indices, entries):
+        for index, entry in zip(numbers, entries):
+            if not entry:
+                continue
             key = str(entry.get("id") or entry.get("url") or index)
             if key in seen:            # the same track twice in one playlist
                 key = f"{key}#{index}"
@@ -607,15 +636,12 @@ class YtDlpEngine:
                                 else known.get("duration_ms")),
                 "entry": entry,
             })
-        if self.p.backfill and any(not t["title"] or t["duration_ms"] is None for t in tracks):
-            try:
-                self.p.backfill(self, tracks)
-            except Exception as e:
-                self.logger.debug(f"Title backfill failed: {e}")
+        return tracks
 
-        if not tracks and st.summary()["total"]:
-            self.logger.warning(f"⚠️ {self.p.label}: {pl.name} came back empty — keeping what the "
-                                f"record had rather than treating every track as removed")
+    def _open_record(self, pl: _Playlist, st: PlaylistState, tracks: list[dict[str, Any]], folder: str) -> str:
+        """Settle the playlist's folder, make the record match the playlist, and
+        the files match the record. Returns what changed, for the log."""
+        first_sight = st.is_new
         with self.store.folder_lock:
             claim = claim_folder(self.store, st, folder, [t["key"] for t in tracks],
                                  lambda f: len(match_files(self.output_dir / f, tracks)))
@@ -631,12 +657,26 @@ class YtDlpEngine:
                                    logger=self.logger, foreign=claim.foreign, came_from=claim.came_from)
             healed = st.heal()
             st.save()
+        note = f" (found {imported} already downloaded)" if imported else ""
+        if healed:
+            note += f" ({healed} deleted since — fetching again)"
+        if tidied.note():
+            note += f" ({tidied.note()})"
+        return note
 
-        by_key = {t["key"]: t for t in tracks}
-        ui_tracks, items = [], []
+    @staticmethod
+    def _work_items(pl: _Playlist, st: PlaylistState, entries: dict[str, dict[str, Any]]) -> list[_Track]:
+        """The tracks to download, in playlist order."""
+        return [_Track(pl=pl, key=t["key"], index=int(t.get("index") or 0), entry=entries[t["key"]])
+                for t in st.ordered() if t.get("status", PENDING) in (PENDING, FAILED)]
+
+    @staticmethod
+    def _ui_tracks(st: PlaylistState) -> list[dict[str, Any]]:
+        """The track list the page shows, with what earlier runs already have."""
+        rows = []
         for t in st.ordered():
             status = t.get("status", PENDING)
-            ui_tracks.append({
+            rows.append({
                 "num": t.get("index"), "title": t.get("title") or f"Track {t.get('index')}",
                 "placeholder": not t.get("title"),  # the page replaces the made-up title when it learns the real one
                 "artists": t.get("artists") or [], "id": t["key"],
@@ -644,21 +684,7 @@ class YtDlpEngine:
                 "error": t.get("error") or "", "archived": status == DONE,
                 **({"recovered": True, "match": t["match"]} if status == DONE and t.get("match") else {}),
             })
-            if status in (PENDING, FAILED):
-                items.append(_Track(pl=pl, key=t["key"], index=int(t.get("index") or 0),
-                                    entry=by_key[t["key"]]["entry"]))
-
-        s = st.summary()
-        note = f" (found {imported} already downloaded)" if imported else ""
-        if healed:
-            note += f" ({healed} deleted since — fetching again)"
-        if tidied.note():
-            note += f" ({tidied.note()})"
-        self.logger.info(f"📋 {self.p.label}: {pl.name} — {s['total']} tracks, {s['done']} done, "
-                         f"{len(items)} to fetch{note}")
-        self.progress.link_started(self.provider, pl.link, pl.name, pl.total, queued=True)
-        self.progress.link_metadata(self.provider, pl.link, ui_tracks)
-        return items
+        return rows
 
     def _seed(self, st: PlaylistState, tracks: list[dict[str, Any]], folder: str,
               foreign: set[Path] | None = None) -> int:
@@ -864,11 +890,11 @@ class YtDlpEngine:
         if f.kind == "cancelled":
             queue.put(item, front=True)
             return
-        if f.kind == "forbidden" and self.p.forbidden_is_rate_limit:
-            if self._try_refresh_auth(pl):
-                queue.put(item, front=True)
-                return
-            f = Failure("rate_limited", f.message)
+        limited = self._as_rate_limit(pl, f)
+        if limited is None:
+            queue.put(item, front=True)
+            return
+        f = limited
         if f.kind == "rate_limited":
             self._rate_limited(pl, f, issued)
             self._emit(pl, "track_retry", {"index": item.index})
@@ -962,6 +988,14 @@ class YtDlpEngine:
             pl.state.mark(item.key, FAILED, error=message)
         self._emit(pl, "track_failed", {"index": item.index, "error": message[:200]})
         self._track_finished(pl)
+
+    def _as_rate_limit(self, pl: _Playlist, f: Failure) -> Failure | None:
+        """What a refusal means here. SoundCloud says 403 when it rate-limits, but
+        also when our client id has gone stale: None if a fresh one was fetched,
+        so just ask again. Anything else comes back as it was."""
+        if f.kind != "forbidden" or not self.p.forbidden_is_rate_limit:
+            return f
+        return None if self._try_refresh_auth(pl) else Failure("rate_limited", f.message)
 
     def _rate_limited(self, pl: _Playlist, f: Failure, issued: float) -> None:
         if not self.p.limiter.on_rate_limited(f.retry_after, issued_at=issued, reason=f.message):
