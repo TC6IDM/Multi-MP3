@@ -39,6 +39,7 @@ from src.downloaders.base import SearchError
 from src.downloaders.spotify import SpotifyDownloader, link_kind
 from src.folders import claim_folder, foreign_files
 from src.lanes import log_end, log_start, ui_tracks
+from src.links import once_each
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, PROVIDER_LABELS, LinkResult
 from src.settings import Lane
 from src.state import DONE, FAILED, SETTLED, PlaylistState, StateStore
@@ -89,6 +90,7 @@ class SpotifyLane:
         self._failures: list[str] = []
 
     def run(self, links: list[str]) -> list[LinkResult]:
+        links = once_each(PROVIDER, links, self.logger)
         total = len(links)
         task_name = f"{PROVIDER} ({total} links)"
         self.progress.add_task(task_name, total=total)

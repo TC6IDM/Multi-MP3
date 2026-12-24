@@ -171,6 +171,14 @@ def test_songs_after_an_unreadable_entry_keep_their_numbers(tmp_path):
             (1, "T1"), (3, "T3"), (7 if given else 4, "T4")]
 
 
+def test_one_playlist_under_two_links_is_downloaded_once(tmp_path):
+    fake = FakeYdl(tmp_path, {})
+    engine, _ = make_engine(tmp_path, fake, n=4, workers=1)
+    results = engine.run([LINK, LINK + "?si=abc", LINK])
+    assert [r.link for r in results] == [LINK]
+    assert sorted(fake.calls) == ["1", "2", "3", "4"]
+
+
 def test_a_slow_cover_doesnt_hold_up_the_songs(tmp_path, monkeypatch):
     fake = FakeYdl(tmp_path, {})
     engine, store = make_engine(tmp_path, fake)

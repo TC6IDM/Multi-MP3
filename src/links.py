@@ -67,22 +67,43 @@ def entries(text: str) -> list[LinkEntry]:
     return [e for e in parse(text) if isinstance(e, LinkEntry)]
 
 
-def enabled(text: str) -> list[LinkEntry]:
-    """The links a run downloads."""
-    return [e for e in entries(text) if e.enabled]
+def to_run(text: str) -> list[LinkEntry]:
+    """The links a run downloads: those switched on, each playlist once."""
+    first: dict[tuple[str, str], LinkEntry] = {}
+    for e in entries(text):
+        if e.enabled:
+            first.setdefault((e.provider, e.key), e)
+    return list(first.values())
+
+
+def once_each(provider: str, urls: list[str], logger: logging.Logger) -> list[str]:
+    """Without the links to a playlist that is already in the list.
+
+    One playlist in a run twice, by a line pasted twice or with and without its
+    "?si=…", downloaded most songs twice, sometimes into one file at once (#64).
+    """
+    first: dict[str, str] = {}
+    for url in urls:
+        key = playlist_key(provider, url)
+        if key in first:
+            logger.warning(f"📎 {url} is a playlist this run already has — skipped")
+        else:
+            first[key] = url
+    return list(first.values())
 
 
 def read_links(path: Path, logger: logging.Logger) -> dict[str, list[str]]:
     """The links of a file that are switched on, by provider."""
     links: dict[str, list[str]] = {p: [] for p in PROVIDERS}
     try:
-        found = enabled(path.read_text(encoding="utf-8"))
+        found = [e for e in entries(path.read_text(encoding="utf-8")) if e.enabled]
     except (OSError, ValueError) as e:
         logger.error(f"❌ Failed to read links: {e}")
         return links
     for entry in found:
         links[entry.provider].append(entry.url)
-    logger.info(f"✅ Parsed {len(found)} total links:")
+    links = {p: once_each(p, urls, logger) for p, urls in links.items()}
+    logger.info(f"✅ Parsed {sum(map(len, links.values()))} total links:")
     for provider, urls in links.items():
         logger.info(f"   {_ICONS[provider]} {PROVIDER_LABELS[provider]}: {len(urls)}")
     everything = [(p, url) for p, urls in links.items() for url in urls]

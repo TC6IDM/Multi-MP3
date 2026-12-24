@@ -144,7 +144,7 @@ def _safe_path(rel: str, root: Path | None = None) -> Path:
 
 def parse_link_text(text: str) -> list[str]:
     """The links a run of this text downloads."""
-    return [e.url for e in links_file.enabled(text)]
+    return [e.url for e in links_file.to_run(text)]
 
 
 def parse_link_counts(text: str) -> dict[str, int]:

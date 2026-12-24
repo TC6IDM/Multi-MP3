@@ -44,6 +44,7 @@ from src.dedupe import DoneIndex, copy_duplicate
 from src.folders import claim_folder
 from src.lanes import log_end, log_start, ui_tracks
 from src.layout import metadata_for, staging, ytdlp_cache
+from src.links import once_each
 from src.match import Want
 from src.models import (
     CODE_CANCELLED,
@@ -437,6 +438,7 @@ class YtDlpEngine:
     # ── Run ──────────────────────────────────────────────────────────
 
     def run(self, links: list[str]) -> list[LinkResult]:
+        links = once_each(self.provider, links, self.logger)
         if not links:
             return []
         if self.p.before_run:

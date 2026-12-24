@@ -15,7 +15,7 @@ from src.downloaders import base, spotify_lane, youtube
 from src.downloaders.base import BaseDownloader
 from src.downloaders.spotify import SpotifyDownloader, link_kind, spotdl_folder_name
 from src.lanes import ui_tracks
-from src.models import CODE_FAILED, CODE_OK, CODE_PARTIAL
+from src.models import CODE_FAILED, CODE_OK, CODE_PARTIAL, LinkResult
 from src.state import DONE, FAILED, PENDING, StateStore
 from src.tidy import Finisher
 from src.tui import DownloadProgress
@@ -267,6 +267,15 @@ def test_second_spotify_run_skips_everything_it_has(tmp_path):
     result, _ = run_spotify(tmp_path, again)
     assert again.downloaded == ["id2"]
     assert result.code == CODE_OK
+
+
+def test_one_playlist_under_two_links_runs_spotdl_once(tmp_path, monkeypatch):
+    lane = make_coord(tmp_path)._spotify_lane()
+    ran = []
+    monkeypatch.setattr(lane, "run_link", lambda url, i, total: ran.append((url, total)) or LinkResult(
+        "spotify", url, url, CODE_OK))
+    lane.run([LINK, LINK.split("?")[0]])
+    assert ran == [(LINK, 1)]
 
 
 def test_spotify_failure_is_partial_and_recorded(tmp_path):

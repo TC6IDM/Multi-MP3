@@ -76,3 +76,14 @@ def test_a_first_line_behind_a_byte_order_mark_is_still_a_link():
 def test_a_links_file_that_isnt_there_is_no_links(tmp_path, caplog):
     assert not any(links.read_links(tmp_path / "none.txt", LOG).values())
     assert "Failed to read links" in caplog.text
+
+
+def test_a_playlist_pasted_twice_runs_once_and_the_first_link_wins(tmp_path, caplog):
+    a, b = "https://soundcloud.com/a/sets/b", "https://www.youtube.com/watch?v=1&list=PL9"
+    text = f"{a}?si=1 mine\n#{a}\n{b}\n{a}\nhttps://www.youtube.com/playlist?list=PL9 again\n"
+    assert web_app.parse_link_text(text) == [f"{a}?si=1", b]
+    assert web_app.parse_link_counts(text)["total"] == 2
+    path = tmp_path / "some.txt"
+    path.write_text(text, encoding="utf-8")
+    assert links.read_links(path, LOG) == {"spotify": [], "youtube": [b], "soundcloud": [f"{a}?si=1"]}
+    assert caplog.text.count("this run already has") == 2
