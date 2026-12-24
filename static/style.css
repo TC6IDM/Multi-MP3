@@ -341,7 +341,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .sync, .lane-state, .status-chip { border-radius: 999px; background: var(--raised); color: var(--text-2); }
 :is(.sync, .lane-state, .status-chip).running { background: var(--accent-soft); color: var(--accent); }
 :is(.sync, .lane-state, .status-chip).completed { background: var(--ok-soft); color: var(--ok); }
-:is(.sync, .lane-state, .status-chip):is(.partial, .cancelling, .queued) { background: var(--warn-soft); color: var(--warn); }
+:is(.sync, .lane-state, .status-chip):is(.partial, .cancelling, .queued, .interrupted) { background: var(--warn-soft); color: var(--warn); }
 :is(.sync, .lane-state, .status-chip).failed { background: var(--bad-soft); color: var(--bad); }
 
 .pl-row { border-bottom: 1px solid var(--line); }

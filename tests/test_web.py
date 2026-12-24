@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 import web_app
 from src import notify
 from src.event_bus import EventBus
-from src.job_manager import FINISHED, JobManager
+from src.job_manager import OVER, JobManager
 from src.models import CODE_PARTIAL
 from src.state import DONE, FAILED, StateStore
 
@@ -449,7 +449,7 @@ def test_the_page_has_words_for_every_way_a_run_ends(client):
     page = client.get("/").text
     table = page[page.index("const STATES = {"):]
     table = table[:table.index("\n};")]
-    for status in FINISHED:
+    for status in OVER:
         assert re.search(rf"^  {status}: .*run: '", table, re.M), status
 
 

@@ -371,6 +371,7 @@ const STATES = {
   downloaded: { icon: 'check', track: 'Downloaded' },
   partial: { icon: 'alert', run: 'Finished — tracks left', playlist: '' },
   cancelled: { icon: 'stop', run: 'Stopped', playlist: '' },
+  interrupted: { run: 'Stopped when the server restarted' },
   failed: { icon: 'x', run: 'Run failed', playlist: 'Failed', track: 'Failed' },
   unavailable: { icon: 'ban', track: 'Unavailable' },
   gone: { icon: 'ban', playlist: 'Gone — files kept' },
@@ -1121,11 +1122,12 @@ function applyTrackEvent(info, d) {
 function finishLive(d) {
   if (es) { es.close(); es = null; }
   const status = d.status || (d.type === 'job.completed' ? 'completed' : 'failed');
+  const cut = status === 'interrupted' ? 'cancelled' : status;     // a playlist has no word of its own for it
   for (const [prov, pdata] of Object.entries(liveState.providers)) {
     pdata.cooldownUntil = 0;
     for (const [lk, info] of Object.entries(pdata.links)) {
       if (info.status === 'running' || info.status === 'pending') {
-        info.status = ['completed', 'partial', 'cancelled'].includes(status) ? status : 'failed';
+        info.status = ['completed', 'partial', 'cancelled'].includes(cut) ? cut : 'failed';
       }
       finalizeTrackStates(prov, lk, info);
     }

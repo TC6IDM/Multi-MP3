@@ -5,7 +5,7 @@ import threading
 import time
 from pathlib import Path
 
-from src.job_manager import FINISHED, HISTORY_LIMIT, Job, JobManager, job_status
+from src.job_manager import FINISHED, HISTORY_LIMIT, INTERRUPTED, Job, JobManager, job_status
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, CODE_PARTIAL
 from src.notify import run_summary
 
@@ -55,16 +55,25 @@ def test_partial_status_and_history_reload(tmp_path):
     assert saved["status"] == "partial" and saved["failed"] == 1
 
 
-def test_jobs_left_running_by_a_dead_server_load_as_cancelled(tmp_path):
+def test_jobs_a_dead_server_left_are_in_the_history(tmp_path):
+    # They were saved only when some other job ended, so a restart in the middle
+    # of a run left no trace of it, or of what was queued behind it.
     mgr = JobManager()
     mgr.set_history_path(tmp_path / "jobs.json")
-    mgr.create_job(["a"], ["spotify"])
-    mgr._save_history()
+    first, second, third = (mgr.create_job([n], ["spotify"]) for n in "abc")
+    mgr.complete_job(first.job_id, CODE_OK)
+    mgr.start_next()
+    on_disk = {j["job_id"]: j["status"] for j in json.loads((tmp_path / "jobs.json").read_text(encoding="utf-8"))}
+    assert on_disk == {first.job_id: "completed", second.job_id: "running", third.job_id: "queued"}
 
-    JobManager._instance = None
-    reloaded = JobManager()
-    reloaded.set_history_path(tmp_path / "jobs.json")
-    assert reloaded.get_jobs()[0]["status"] == "cancelled"
+    for _ in range(2):          # and the restart after that changes nothing
+        JobManager._instance = None
+        reloaded = JobManager()
+        reloaded.set_history_path(tmp_path / "jobs.json")
+        assert {j["job_id"]: j["status"] for j in reloaded.get_jobs()} == {
+            first.job_id: "completed", second.job_id: INTERRUPTED, third.job_id: INTERRUPTED}
+        assert not reloaded.is_running() and reloaded.queued() == []
+        reloaded._save_history()
 
 
 def test_unavailable_tracks_are_kept_and_said():

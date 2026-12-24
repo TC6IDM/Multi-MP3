@@ -20,6 +20,10 @@ from src.songfile import replace_file
 # How a job ends: these words are its status, its history entry and, as
 # "job.<word>", its last event. The page has labels for each.
 FINISHED = COMPLETED, PARTIAL, FAILED, CANCELLED = ("completed", "partial", "failed", "cancelled")
+# A job whose server went away under it, given to it by the next server. It sends
+# no event: nobody was left to send one.
+INTERRUPTED = "interrupted"
+OVER = (*FINISHED, INTERRUPTED)
 # Jobs kept in the history file; older finished runs age out so the file does
 # not grow forever (every job carries its full link list).
 HISTORY_LIMIT = 200
@@ -36,7 +40,7 @@ def job_status(exit_code: int, cancelled: bool = False) -> str:
 @dataclass
 class Job:
     job_id: str
-    status: str     # "queued", "running", "cancelling", then one of FINISHED
+    status: str     # "queued", "running", "cancelling", then one of OVER
     links: list[str] = field(default_factory=list)
     providers: list[str] = field(default_factory=list)
     parallel: bool = False      # unread; goes with main.py's -p and the API's "parallel" (#163)
@@ -126,11 +130,11 @@ class JobManager:
                     continue
                 # Never let a reload clobber a live job. A job saved as
                 # queued/running by a server that has since stopped
-                # will never run: show it as cancelled.
-                if job.job_id in self._jobs and self._jobs[job.job_id].status not in FINISHED:
+                # will never run: say so.
+                if job.job_id in self._jobs and self._jobs[job.job_id].status not in OVER:
                     continue
-                if job.status not in FINISHED:
-                    job.status = CANCELLED
+                if job.status not in OVER:
+                    job.status = INTERRUPTED
                 self._jobs[job.job_id] = job
             self._prune_history_locked()
 
@@ -147,7 +151,7 @@ class JobManager:
         """Keep the newest HISTORY_LIMIT jobs; unfinished ones are never dropped."""
         if len(self._jobs) <= HISTORY_LIMIT:
             return
-        keep = {j.job_id for j in self._jobs.values() if j.status not in FINISHED}
+        keep = {j.job_id for j in self._jobs.values() if j.status not in OVER}
         if self._current_job_id:
             keep.add(self._current_job_id)
         others = sorted(
@@ -224,6 +228,9 @@ class JobManager:
                 self._start(job, on_start)
             else:
                 self._queue.append(job.job_id)
+        # Now, not when it ends: a run the server didn't outlive was in no
+        # history at all, and neither was anything queued behind it (#151).
+        self._save_history()
         return job
 
     def _start(self, job: Job, on_start: Callable[[Job], None] | None) -> None:
@@ -238,15 +245,18 @@ class JobManager:
 
     def start_next(self, on_start: Callable[[Job], None] | None = None) -> Job | None:
         """Promote the next queued job, if nothing is running."""
+        started = None
         with self._lock:
             if self._current_job_id is not None:
                 return None
-            while self._queue:
+            while self._queue and started is None:
                 job = self._jobs.get(self._queue.popleft())
                 if job is not None and job.status == "queued":
                     self._start(job, on_start)
-                    return job
-        return None
+                    started = job
+        if started is not None:
+            self._save_history()
+        return started
 
     def queue_position(self, job_id: str) -> int:
         with self._lock:
