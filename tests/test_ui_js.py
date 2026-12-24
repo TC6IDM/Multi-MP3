@@ -54,6 +54,17 @@ def test_a_run_never_starts_when_the_typed_links_couldnt_be_saved():
     assert 0 < start.index("await saveRaw();") < start.index("if (rawDirty) return;") < start.index("launchJob(")
 
 
+def test_starting_and_stopping_a_run_keeps_your_place_and_says_so():
+    # Both buttons go away when pressed: the keyboard started over at the top (#194).
+    page = PAGE.read_text(encoding="utf-8")
+    launch = page[page.index("async function launchJob("):]
+    launch = launch[:launch.index("\n}\n")]
+    assert launch.index("attachToJob(") < launch.index("$('live-heading').focus()") < launch.index("announce(")
+    stop = page[page.index("$('btn-cancel').addEventListener("):]
+    assert "$('live-heading').focus()" in stop[:stop.index("\n});")]
+    assert re.search(r'id="live-heading" tabindex="-1"', page) and re.search(r'id="run-status"[^>]*role="status"', page)
+
+
 def test_a_question_starts_without_the_last_answer():
     # Escape after an earlier OK used to reset every playlist (#147). Only a
     # browser can press it, so this just keeps the line from being lost.

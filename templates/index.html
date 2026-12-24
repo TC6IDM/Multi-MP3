@@ -14,7 +14,7 @@
 <header class="topbar">
   <div class="topbar-inner">
     {{ brand() }}
-    <div id="run-status" class="run-status" data-state="idle"><span class="dot"></span><span id="run-status-label">Idle</span></div>
+    <div id="run-status" class="run-status" data-state="idle" role="status"><span class="dot"></span><span id="run-status-label">Idle</span></div>
     <nav class="tabs" role="tablist" aria-label="Sections">
       <button class="tab" role="tab" id="tab-links" aria-controls="panel-links" aria-selected="true">Links</button>
       <button class="tab" role="tab" id="tab-live" aria-controls="panel-live" aria-selected="false" tabindex="-1">Live</button>
@@ -78,7 +78,7 @@
 <!-- ── Live ── -->
 <section id="panel-live" role="tabpanel" aria-labelledby="tab-live" hidden>
   <div class="panel-head">
-    <h1>Live</h1>
+    <h1 id="live-heading" tabindex="-1">Live</h1>
     <div class="actions">
       <button id="btn-cancel" class="btn btn-ghost-danger" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>Stop run</button>
     </div>
@@ -756,6 +756,10 @@ async function launchJob(links, providers) {
     return;
   }
   attachToJob(r.job_id, { switchTab: true, links: r.links });
+  // The button that was pressed is on a tab that is now hidden. Without this the
+  // keyboard starts over at the top of the page, and a screen reader says nothing.
+  $('live-heading').focus();
+  announce(`Run started: ${plural(r.total_links, 'playlist')}`);
 }
 
 // ── Live: state ─────────────────────────────────────────────────────────
@@ -1160,7 +1164,8 @@ function showAdvice(list) {
 
 $('btn-cancel').addEventListener('click', async () => {
   if (!lastStatus || !lastStatus.current_job_id) return;
-  setRunStatus('stopping');
+  setRunStatus('stopping');         // #run-status reads itself out
+  $('live-heading').focus();        // the Stop button is off now
   try { await api('/api/jobs/' + lastStatus.current_job_id, { method: 'DELETE' }); }
   catch (e) { toast(e.message, 'bad'); }
 });
