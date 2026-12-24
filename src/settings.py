@@ -8,12 +8,13 @@ under its rate limit also slowed Spotify and YouTube to one track at a time.
 
 from __future__ import annotations
 
+import json
 import math
 import os
 from dataclasses import dataclass, replace
 from typing import Any
 
-from src.models import PROVIDER_LABELS
+from src.models import ENGINE_PROVIDERS, PROVIDER_LABELS
 
 SPEEDS = ("careful", "balanced", "fast")
 DEFAULT_SPEED = "balanced"
@@ -132,6 +133,12 @@ for _name, _lane in _BALANCED.items():
         _NUMBERS[f"{_p}_MAX_ATTEMPTS"] = _Number(3, 1, 10)
 _CHOICES = {"AUDIO_QUALITY": (QUALITIES, DEFAULT_QUALITY), "AUDIO_FORMAT": (FORMATS, DEFAULT_FORMAT)}
 _SWITCHES = {"LEVEL_VOLUME": True, "YOUTUBE_SPONSORBLOCK": True}
+# yt-dlp's own options, as JSON. The way out when a site changes and the fix is a
+# setting of yt-dlp's, not ours (#54). These would break how the engine works:
+_OPTIONS = ("YOUTUBE_YTDLP_OPTS", "SOUNDCLOUD_YTDLP_OPTS")
+_OURS = {"outtmpl", "paths", "logger", "progress_hooks", "postprocessors", "postprocessor_hooks", "noprogress",
+         "ignoreerrors", "extract_flat", "overwrites", "outtmpl_na_placeholder", "skip_download", "simulate",
+         "download_archive", "cookiefile", "cachedir"}
 _ON = ("1", "true", "yes", "y", "on", "enable", "enabled")
 _OFF = ("0", "false", "no", "n", "off", "disable", "disabled")
 
@@ -139,6 +146,16 @@ _OFF = ("0", "false", "no", "n", "off", "disable", "disabled")
 def _read(name: str) -> tuple[Any, str]:
     """(the value to use, what is wrong with the one that is set)."""
     raw = os.getenv(name, "").strip()
+    if name in _OPTIONS:
+        try:
+            options = json.loads(raw or "{}")
+        except ValueError:
+            options = None
+        if not isinstance(options, dict):
+            return {}, "isn't JSON like {\"socket_timeout\": 60}, so it is left out"
+        ours = sorted(_OURS & options.keys())
+        return ({k: v for k, v in options.items() if k not in _OURS},
+                f"can't change {', '.join(ours)}: the app needs its own" if ours else "")
     if name in _CHOICES:
         choices, default = _CHOICES[name]
         return (raw.lower(), "") if raw.lower() in choices else (
@@ -176,7 +193,8 @@ def _rates(provider: str) -> tuple[float, float]:
 
 def problems() -> list[str]:
     """What is wrong with the settings in the environment, a sentence for each."""
-    found = []
+    # Never the value of these: a proxy's address can have a password in it
+    found = [f"{name} {wrong}." for name in _OPTIONS if (wrong := _read(name)[1])]
     for name in (*_NUMBERS, *_CHOICES, *_SWITCHES):
         value, wrong = _read(name)
         if wrong:
@@ -200,6 +218,9 @@ def effective(speed: str = DEFAULT_SPEED, max_workers: int | None = None) -> dic
             text += f", {cfg.min_rate:g} to {cfg.max_rate:g} a minute"
             if env_rate_override(provider) is not None and speed != "careful":
                 text += f", starting at {cfg.rate:g}"
+        own = read_env(f"{provider.upper()}_YTDLP_OPTS") if provider in ENGINE_PROVIDERS else {}
+        if own:
+            text += f", with your own {', '.join(sorted(own))}"
         said[PROVIDER_LABELS[provider]] = text
     return said
 

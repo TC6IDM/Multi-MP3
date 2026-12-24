@@ -10,10 +10,12 @@ from src.coordinator import ENGINE_DOWNLOADERS, Coordinator
 from src.downloaders.soundcloud import SoundCloudDownloader
 from src.downloaders.spotify import SpotifyDownloader
 from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher
+from src.downloaders.ytdlp_engine import YtDlpEngine
 from src.links import read_links
 from src.models import ENGINE_PROVIDERS, PROVIDER_LABELS, PROVIDERS
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import QUALITIES, Audio, audio, lane
+from src.state import StateStore
 from src.tui import DownloadProgress
 
 LOG = logging.getLogger("test")
@@ -94,6 +96,34 @@ def test_rates_the_wrong_way_round_are_the_usual_ones(monkeypatch):
     monkeypatch.setenv("YOUTUBE_MAX_RATE", "10")
     assert (lane("youtube").min_rate, lane("youtube").max_rate) == (6, 60)
     assert settings.problems() == ["YOUTUBE_MIN_RATE is higher than YOUTUBE_MAX_RATE. Using 6 and 60."]
+
+
+def test_your_own_yt_dlp_options(tmp_path, monkeypatch):
+    monkeypatch.setenv("YOUTUBE_YTDLP_OPTS", '{"socket_timeout": 60, "extractor_args": {"youtube": {"player_client": '
+                                             '["web"]}}, "proxy": "http://me:hunter2@proxy", "outtmpl": "x"}')
+    assert settings.problems() == ["YOUTUBE_YTDLP_OPTS can't change outtmpl: the app needs its own."]
+    limiter = AdaptiveRateLimiter("youtube", rate=60, min_rate=1, max_rate=60)
+    engine = YtDlpEngine(YouTubeDownloader(tmp_path, LOG).profile(lane("youtube"), limiter), tmp_path, LOG,
+                         StateStore(tmp_path), DownloadProgress(enabled=False))
+    for params in (engine._download_params(), engine._resolve_params(), YouTubeMatcher(tmp_path)._params):
+        assert params["socket_timeout"] == 60 and params["extractor_args"]["youtube"]["player_client"] == ["web"]
+        assert "x" not in params["outtmpl"].values()
+    assert engine._params["ignoreerrors"] is False
+    assert lane_text("YouTube").endswith("with your own extractor_args, proxy, socket_timeout")
+    assert "hunter2" not in lane_text("YouTube")                # shown on System, and in every run's log
+    assert "own" not in lane_text("SoundCloud")
+
+
+@pytest.mark.parametrize("text", ["--proxy http://me:hunter2@proxy", '["hunter2"]', '{"proxy": hunter2}'])
+def test_options_that_arent_json_are_left_out_and_never_shown(monkeypatch, text):
+    monkeypatch.setenv("SOUNDCLOUD_YTDLP_OPTS", text)
+    assert settings.read_env("SOUNDCLOUD_YTDLP_OPTS") == {}
+    [said] = settings.problems()
+    assert said.startswith("SOUNDCLOUD_YTDLP_OPTS isn't JSON like") and "hunter2" not in said
+
+
+def lane_text(name):
+    return settings.effective()[name]
 
 
 def test_every_usual_way_to_say_yes_and_no(monkeypatch):

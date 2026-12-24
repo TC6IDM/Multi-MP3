@@ -228,6 +228,9 @@ Fine-tune the balanced preset (`fast` is derived from it; `careful` ignores thes
 | `SPOTIFY_WORKERS` / `SPOTIFY_THREADS` | 2 / 6 | Playlists at once / spotdl `--threads` |
 | `SOUNDCLOUD_AUTH_TOKEN` | — | Optional OAuth token. A signed-in session gets much higher limits |
 | `SOUNDCLOUD_CLIENT_ID` / `SOUNDCLOUD_CLIENT_ID_TIMEOUT` | — / 90 | Skip, or allow more time (seconds, in all) for, the client-id lookup |
+| `YOUTUBE_YTDLP_OPTS` / `SOUNDCLOUD_YTDLP_OPTS` | — | Your own yt-dlp options, see below |
+
+**Your own yt-dlp options** are a way out for when a site changes and the fix is a yt-dlp setting. Write them as JSON, with the names yt-dlp uses [in Python](https://github.com/yt-dlp/yt-dlp/blob/master/yt_dlp/YoutubeDL.py) (`socket_timeout`, not `--socket-timeout`), and in single quotes: `YOUTUBE_YTDLP_OPTS='{"proxy": "http://localhost:8118"}'`. yt-dlp ignores a name it doesn't know, without a word. The options that decide where files go and how failures are noticed can't be changed. spotdl doesn't get these.
 
 A value that makes no sense, like `SOUNDCLOUD_WORKERS=300`, is replaced by the default. The start of the run's log and *System* say so, and show what is in use.
 

@@ -385,6 +385,7 @@ until its replacement is complete. This bit us once:
 | `SOUNDCLOUD_MIN_RATE` / `YOUTUBE_MIN_RATE` | 4 / 6 | The slowest the limiter backs off to, tracks/min |
 | `SOUNDCLOUD_MAX_ATTEMPTS` / `YOUTUBE_MAX_ATTEMPTS` | 3 | Tries per track before failed |
 | `SOUNDCLOUD_CLIENT_ID` / `_TIMEOUT` / `_AUTH_TOKEN` | — / 90 / — | client-id override, lookup timeout, OAuth |
+| `YOUTUBE_YTDLP_OPTS` / `SOUNDCLOUD_YTDLP_OPTS` | — | yt-dlp options as JSON, merged under the engine's own (#54). Never log their values: a proxy can hold a password |
 | `YOUTUBE_SPONSORBLOCK` | 1 | Cut the non-music parts out of music videos (#53). `sponsorblock.py` wraps yt-dlp's own step, which fails the song when the service is down |
 | `YOUTUBE_COOKIES` | — | A cookies.txt for age-restricted videos (#52), relative to the cwd or `downloads/`. Each yt-dlp instance gets a copy in memory: given the file, yt-dlp rewrites it |
 | `AUDIO_QUALITY` / `AUDIO_FORMAT` | standard / m4a | `small`, `standard`, `best` (MP3 only); the map is `_QUALITY` in `src/settings.py`. Format: `mp3` or `m4a`, see below |

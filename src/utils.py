@@ -41,7 +41,7 @@ def deno_path() -> str | None:
 # prints its environment when it fails would print these (#140). spotdl gets its
 # Spotify pair as arguments.
 _SECRETS = {"WEB_USERNAME", "WEB_PASSWORD", "NOTIFY_URL", "NOTIFY_TOKEN", "SOUNDCLOUD_AUTH_TOKEN",
-            "CLIENTID", "CLIENTSECRET"}
+            "YOUTUBE_YTDLP_OPTS", "SOUNDCLOUD_YTDLP_OPTS", "CLIENTID", "CLIENTSECRET"}
 
 
 def subprocess_env() -> dict[str, str]:

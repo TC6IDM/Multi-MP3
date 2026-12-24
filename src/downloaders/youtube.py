@@ -93,6 +93,7 @@ class YouTubeDownloader:
             provider="youtube", uses_track_tag=True, ydl_args=youtube_args(self.audio, self.logger),
             outtmpl=self.OUTTMPL, workers=lane.workers, limiter=limiter,
             max_attempts=read_env("YOUTUBE_MAX_ATTEMPTS"), cookies=youtube_cookies(self.output_dir),
+            own_opts=read_env("YOUTUBE_YTDLP_OPTS"),
         )
 
 
@@ -130,7 +131,7 @@ class YouTubeMatcher:
         self.limiter = limiter
         self._cookies = youtube_cookies(output_dir)
         args = youtube_args(audio or Audio()) + ["--no-playlist"]
-        self._params: dict[str, Any] = dict(yt_dlp.parse_options(args).ydl_opts)
+        self._params: dict[str, Any] = {**yt_dlp.parse_options(args).ydl_opts, **read_env("YOUTUBE_YTDLP_OPTS")}
         self._params.update({
             "cachedir": ytdlp_cache(output_dir),
             "logger": _Quiet(), "quiet": True, "no_warnings": True, "noprogress": True,

@@ -197,6 +197,7 @@ class EngineProfile:
     # again after that is the problem itself, not our speed.
     pauses_per_track: int = 2
     cookies: str = ""                   # a signed-in session, as the text of a cookies.txt
+    own_opts: dict[str, Any] = field(default_factory=dict)      # the owner's, from *_YTDLP_OPTS
     before_run: Callable[[YtDlpEngine], None] | None = None
     refresh_auth: Callable[[YtDlpEngine], bool] | None = None
     backfill: Callable[[YtDlpEngine, list[dict[str, Any]]], None] | None = None
@@ -425,6 +426,7 @@ class YtDlpEngine:
         mean on the command line, then the hooks a library caller needs."""
         opts: dict[str, Any] = dict(
             yt_dlp.parse_options(list(self.p.ydl_args) + ["-o", self.p.outtmpl]).ydl_opts)
+        opts.update(self.p.own_opts)        # before ours, which the engine can't do without
         opts.update({
             "paths": {"home": str(self.staging)},
             "cachedir": str(self.cachedir),

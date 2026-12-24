@@ -78,7 +78,7 @@ class SoundCloudDownloader:
         return EngineProfile(
             provider="soundcloud", ydl_args=args, outtmpl=self.OUTTMPL,
             workers=lane.workers, limiter=limiter,
-            max_attempts=read_env("SOUNDCLOUD_MAX_ATTEMPTS"),
+            max_attempts=read_env("SOUNDCLOUD_MAX_ATTEMPTS"), own_opts=read_env("SOUNDCLOUD_YTDLP_OPTS"),
             forbidden_is_rate_limit=True, legacy_archive=True,
             before_run=self._seed_client_id, refresh_auth=self._refresh_client_id,
             backfill=self._backfill_titles,

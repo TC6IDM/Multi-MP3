@@ -88,7 +88,8 @@ def test_the_log_stops_growing(tmp_path, monkeypatch, root_logger):
 def test_child_tools_get_none_of_the_secrets(monkeypatch):
     # Every one .env-example lists that is a password, a token or an address only we may post to
     example = (utils.PROJECT_ROOT / ".env-example").read_text(encoding="utf-8")
-    ours = re.findall(r"^#?\s*(\w*(?:PASSWORD|USERNAME|TOKEN|SECRET|CLIENTID|NOTIFY_URL)\w*)=", example, re.M)
+    names = r"^#?\s*(\w*(?:PASSWORD|USERNAME|TOKEN|SECRET|CLIENTID|NOTIFY_URL|YTDLP_OPTS)\w*)="
+    ours = re.findall(names, example, re.M)
     assert {"WEB_PASSWORD", "NOTIFY_URL", "CLIENTSECRET"} <= set(ours)
     for name in ours:
         monkeypatch.setenv(name, "hunter2")
