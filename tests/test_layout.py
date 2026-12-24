@@ -5,9 +5,12 @@ import re
 import threading
 from pathlib import Path
 
+import pytest
+
 from src import covers, layout
 from src.covers import save_cover
 from src.layout import icon_for
+from src.state import StateStore
 
 LOG = logging.getLogger("test-layout")
 ROOT = Path(__file__).parent.parent
@@ -40,30 +43,61 @@ class Reply:
     def __exit__(self, *args):
         pass
 
-    def read(self):
+    def read(self, limit):
         if isinstance(self.data, Exception):
             raise self.data
-        return self.data
+        return self.data[:limit]
 
 
-def test_a_cover_is_fetched_once_and_named_after_the_folder(tmp_path, monkeypatch):
+@pytest.fixture
+def st(tmp_path):
+    st = StateStore(tmp_path).open("spotify", "https://open.spotify.com/album/x")
+    st.update_meta(folder="Artist/Album")
+    return st
+
+
+def _serve(monkeypatch, data):
     asked = []
-    monkeypatch.setattr(covers, "urlopen", lambda req, timeout: asked.append(req.full_url) or Reply(b"jpg"))
-    for _ in range(2):
-        save_cover(tmp_path, "Artist/Album", "https://x/y.jpg", LOG)
+    monkeypatch.setattr(covers, "urlopen", lambda req, timeout: asked.append(req.full_url) or Reply(data))
+    return asked
+
+
+def test_a_cover_is_fetched_once_and_named_after_the_folder(tmp_path, monkeypatch, st):
+    asked = _serve(monkeypatch, b"jpg")
+    for signature in "ab":                                  # YouTube's changes with every request
+        save_cover(st, f"https://x/y.jpg?sqp={signature}", LOG)
     assert icon_for(tmp_path, "Artist/Album").read_bytes() == b"jpg"
     assert [p.name for p in (tmp_path / ".icons").iterdir()] == ["Album.jpg"]
-    assert asked == ["https://x/y.jpg"]
+    assert asked == ["https://x/y.jpg?sqp=a"]
 
 
-def test_a_cut_cover_download_leaves_no_picture(tmp_path, monkeypatch):
-    monkeypatch.setattr(covers, "urlopen", lambda req, timeout: Reply(OSError("connection reset")))
-    save_cover(tmp_path, "Folder", "https://x/y.jpg", LOG)
-    assert list((tmp_path / ".icons").iterdir()) == []
+def test_another_picture_at_the_source_replaces_the_cover(tmp_path, monkeypatch, st):
+    icon = icon_for(tmp_path, st.folder)
+    icon.parent.mkdir()
+    icon.write_bytes(b"from before the record knew")
+    asked = _serve(monkeypatch, b"new")
+    save_cover(st, "https://x/one.jpg", LOG)                # which one it is can't be told: kept
+    assert asked == [] and icon.read_bytes() == b"from before the record knew"
+    save_cover(StateStore(tmp_path).load("spotify", st.key), "https://x/two.jpg", LOG)
+    assert asked == ["https://x/two.jpg"] and icon.read_bytes() == b"new"
 
 
-def test_no_cover_is_fetched_after_stop(tmp_path):
+@pytest.mark.parametrize("reply", [OSError("connection reset"), b"x" * (covers.MAX_BYTES + 1)])
+def test_a_cut_or_endless_cover_leaves_the_old_one(tmp_path, monkeypatch, st, reply):
+    _serve(monkeypatch, reply)
+    save_cover(st, "https://x/y.jpg", LOG)
+    assert list((tmp_path / ".icons").iterdir()) == [] and st.cover == ""
+
+
+def test_covers_come_over_https_only(tmp_path, monkeypatch, st):
+    asked = _serve(monkeypatch, b"jpg")
+    for url in ("http://x/y.jpg", (tmp_path / "secret").as_uri(), "ftp://x/y.jpg"):
+        save_cover(st, url, LOG)
+    assert asked == [] and not (tmp_path / ".icons").exists()
+
+
+def test_no_cover_is_fetched_after_stop(tmp_path, st):
     cancel = threading.Event()
     cancel.set()
-    save_cover(tmp_path, "Folder", "https://x/y.jpg", LOG, cancel)
+    save_cover(st, "https://x/y.jpg", LOG, cancel)
     assert not (tmp_path / ".icons").exists()

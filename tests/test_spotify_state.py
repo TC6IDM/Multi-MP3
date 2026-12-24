@@ -308,6 +308,17 @@ def test_spotify_copy_failure_falls_back_to_spotdl(tmp_path, monkeypatch):
     assert coord.done_index.find("spotify", "id3") == downloaded   # the damaged source is not trusted again
 
 
+def test_spotdl_never_waits_for_the_cover(tmp_path, monkeypatch):
+    # It was fetched while spotdl waited to hear which songs to skip.
+    fake = FakeSpotdl(tmp_path / "PL", songs())
+    fetched = []
+    monkeypatch.setattr(spotify_lane, "save_cover",
+                        lambda st, url, logger, cancel: fetched.append((st.folder, url, list(fake.downloaded))))
+    fake.listing[0]["cover_url"] = "https://i.scdn.co/image/1"
+    run_spotify(tmp_path, fake)
+    assert fetched == [("PL", "https://i.scdn.co/image/1", ["id1", "id2", "id3"])]
+
+
 def test_second_spotify_run_skips_everything_it_has(tmp_path):
     run_spotify(tmp_path, FakeSpotdl(tmp_path / "PL", songs(), fail={"id2"}))
     again = FakeSpotdl(tmp_path / "PL", songs())

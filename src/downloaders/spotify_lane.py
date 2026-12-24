@@ -16,7 +16,7 @@ steps, in the order they have to happen:
     6. reconcile         the record against what is on disk now
     7. restore_stale     set-aside copies whose replacement never came
     8. _tidy             final names
-    9. the done index, the health count, tags and volume, the page
+    9. the done index, the health count, tags and volume, the cover, the page
 
 Whatever happens on the way, the page is told how the link ended.
 """
@@ -65,6 +65,7 @@ class _Link:
     st: PlaylistState | None = None
     folder: str = ""
     tracks: list[dict[str, Any]] = field(default_factory=list)
+    cover_url: str | None = None
     todo: list[str] = field(default_factory=list)
     stuck: set[str] = field(default_factory=set)    # their old file can't be moved: left alone
     refused: bool = False           # _prepare failed, so spotdl was stopped
@@ -177,9 +178,9 @@ class SpotifyLane:
         copied = self._copy_duplicates(st, ln.folder)
         moved, ln.stuck = self.downloader.set_aside_stale(st, ln.folder, ln.tracks)
         ln.todo = [t["key"] for t in st.ordered() if t.get("status") not in SETTLED and t["key"] not in ln.stuck]
-        # The first song's artwork stands for the playlist
-        save_cover(self.output_dir, ln.folder, songs[0].get("cover_url") if songs else None,
-                   self.logger, self.cancel)
+        # The first song's artwork stands for the playlist. Fetched at the end:
+        # spotdl is waiting for this answer, and a slow picture took 15 s of it (#112).
+        ln.cover_url = songs[0].get("cover_url") if songs else None
 
         note = f" ({copied} copied from other playlists)" if copied else ""
         if tidied.note():
@@ -327,6 +328,7 @@ class SpotifyLane:
         self._count_health(st, ln.todo)
         self.finisher.submit_playlist(st)
         write_playlist(st, self.logger)
+        save_cover(st, ln.cover_url, self.logger, self.cancel)
         code = log_end(self.logger, LABEL, ln.name, st, self.cancel.is_set())
         # The record is exact now; let the track list show exactly that.
         self.progress.link_metadata(PROVIDER, ln.url, ui_tracks(st, failed="failed"))

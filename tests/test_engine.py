@@ -292,11 +292,11 @@ def test_a_slow_cover_doesnt_hold_up_the_songs(tmp_path, monkeypatch):
         {"url": "https://x/small.jpg"}, {"url": "https://x/big.jpg"}]}, "Test Set")
     done_meanwhile = []
 
-    def slow_cover(output_dir, folder, url, logger, cancel):
+    def slow_cover(st, url, logger, cancel):
         deadline = time.monotonic() + 5
         while store.open("soundcloud", LINK).summary()["done"] < 5 and time.monotonic() < deadline:
             time.sleep(0.01)
-        done_meanwhile.append((folder, url, store.open("soundcloud", LINK).summary()["done"]))
+        done_meanwhile.append((st.folder, url, store.open("soundcloud", LINK).summary()["done"]))
 
     monkeypatch.setattr(ytdlp_engine, "save_cover", slow_cover)
     engine.run([LINK])

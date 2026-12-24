@@ -573,7 +573,8 @@ class YtDlpEngine:
                     self._finish(pl)
                 # Only now: it used to be fetched before the songs were queued,
                 # and a slow picture kept the workers waiting for them.
-                save_cover(self.output_dir, pl.folder, pl.cover_url, self.logger, self.cancel)
+                if pl.state is not None:
+                    save_cover(pl.state, pl.cover_url, self.logger, self.cancel)
         finally:
             queue.close()
 

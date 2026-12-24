@@ -295,6 +295,16 @@ class PlaylistState:
         Runs then skip it instead of failing on it for good (#38)."""
         return self.data.get("gone_at")
 
+    @property
+    def cover(self) -> str:
+        """Which picture .icons/ has for the playlist, or "" if nobody wrote it down."""
+        return str(self.data.get("cover") or "")
+
+    def note_cover(self, picture: str) -> None:
+        with self._lock:
+            self.data["cover"] = picture
+            self.save()
+
     def look_again(self) -> None:
         """Let the next run ask the source, even if the playlist was gone."""
         with self._lock:
