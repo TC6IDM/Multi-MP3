@@ -388,3 +388,29 @@ def test_a_link_whose_preparation_fails_keeps_its_files_and_record(tmp_path, mon
     assert result.code == CODE_FAILED
     assert {p.name: p.read_bytes() for p in (tmp_path / "PL").iterdir()} == before
     assert [t["status"] for t in coord.store.open("spotify", LINK).ordered()] == [PENDING] * 3
+
+
+@pytest.mark.parametrize("tidied", [False, True])
+def test_a_crash_mid_download_never_costs_the_old_copy(tmp_path, monkeypatch, tidied):
+    # The app died while spotdl was converting: the old copies are set aside,
+    # song 1 has a stump of a new file, song 2 a whole one, song 3 none.
+    monkeypatch.setattr(SpotifyDownloader, "_looks_truncated",
+                        staticmethod(lambda path, ms: path.stat().st_size < 10))
+    d = SpotifyDownloader(tmp_path, LOG)
+    tracks = d.tracks_from_songs(songs(), "playlist")
+    folder = tmp_path / "PL"
+    for i in (1, 2, 3):
+        old_file(folder, f"({i:04d}) Song {i}.mp3", data=b"the old, whole song")
+    d.prepare_state(StateStore(tmp_path), LINK, "PL", "PL", tracks)
+    StateStore(tmp_path).reset()
+    st = StateStore(tmp_path).open("spotify", LINK)
+    assert d.set_aside_stale(st, "PL", tracks) == 3
+    name = "({0:04d}) Song {0}.mp3" if tidied else "{0} Song {0} - A.mp3"
+    (folder / name.format(1)).write_bytes(b"new")
+    (folder / name.format(2)).write_bytes(b"the new, whole song")
+
+    # The next run, on which spotdl gets nowhere
+    run_spotify(tmp_path, FakeSpotdl(folder, songs(), fail={"id1", "id2", "id3"}))
+    have = {key: p.read_bytes() for key, p in d.match_files("PL", tracks).items()}
+    assert have == {"id1": b"the old, whole song", "id2": b"the new, whole song", "id3": b"the old, whole song"}
+    assert len(list(folder.iterdir())) == 3

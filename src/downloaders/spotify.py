@@ -299,14 +299,20 @@ class SpotifyDownloader(BaseDownloader):
         except (OSError, ValueError):
             manifest = {}
         current = self.match_files(folder, tracks) if tracks else {}
+        lengths = {t["key"]: int(t.get("duration_ms") or 0) for t in tracks or []}
         dest = self.output_dir / folder
         restored = 0
         for old in list(aside.iterdir()):
             if old.name == "manifest.json":
                 continue
-            if manifest.get(old.name) in current or (dest / old.name).exists():
-                old.unlink(missing_ok=True)      # a fresh download took its place
-                continue
+            key = manifest.get(old.name, "")
+            new = current.get(key) or dest / old.name
+            if new.exists():
+                if not self._cut_off(new, old, st.track(key), lengths.get(key, 0)):
+                    old.unlink(missing_ok=True)      # a fresh download took its place
+                    continue
+                self.logger.warning(f"⚠️ {new.name} was cut off mid-write — putting the old copy back")
+                new.unlink(missing_ok=True)
             try:
                 dest.mkdir(parents=True, exist_ok=True)
                 old.replace(dest / old.name)
@@ -319,6 +325,17 @@ class SpotifyDownloader(BaseDownloader):
         except OSError:
             pass
         return restored
+
+    def _cut_off(self, new: Path, old: Path, track: dict[str, Any] | None, duration_ms: int) -> bool:
+        """True if `new` is what a crash left of a download, and `old` is better.
+
+        When the app itself dies while spotdl converts, no reconcile ever looks
+        at the half-written file. The next run took it for the replacement and
+        deleted the only good copy. A song the record has as done was checked.
+        """
+        if track is not None and track.get("status") == DONE:
+            return False
+        return self._looks_truncated(new, duration_ms) and not self._looks_truncated(old, duration_ms)
 
     @staticmethod
     def _looks_truncated(path: Path, duration_ms: int) -> bool:
