@@ -11,7 +11,8 @@
  *   null  also a commit or push on a branch with no sprint running: the owner gives
  *         their yes in chat, and the allow rules in settings.local.json skip the popup.
  *   deny  a bare `git push` from main, a force-push anywhere, and `gh pr merge`
- *         while a sprint runs.
+ *         while a sprint runs, except an outside PR at the commit the owner said yes to
+ *         (approvedMerge): that one is left to the normal permission rules.
  *   allow commit and push on a running sprint's own branches (the sprint exception).
  *   null  anything else: the normal permission rules apply.
  */
@@ -26,6 +27,18 @@ export const isForcePush = cmd => isPush(cmd) && /--force\b|--force-with-lease\b
 // A push with no refspec from main publishes straight to origin/main with no branch named.
 export const hasRefspec = cmd => /\bpush\b\s+\S+\s+\S+/.test(cmd) || /\bpush\b[^|;&]*(--set-upstream|-u)\b/.test(cmd);
 export const isMerge = cmd => /\bgh\b[^|;&]*\bpr\b\s+merge\b/.test(cmd);
+/**
+ * Is this the merge of somebody else's PR that the owner said yes to (the owner, 2026-12-24)?
+ * `sprint.mjs approve N --merge <sha>` records that yes. Only the whole, plain command counts:
+ * nothing chained to it, no other option (--admin, --squash, --auto), and the commit named, so
+ * GitHub refuses it when the PR has moved since. Never the sprint's own PR.
+ */
+export function approvedMerge(cmd, state) {
+  const m = /^\s*gh pr merge (\d+)(?: (?:-R|--repo) [\w.-]+\/[\w.-]+)? --merge --match-head-commit ([0-9a-f]{40})\s*$/.exec(cmd);
+  if (!m || /[\r\n]/.test(cmd.trim())) return false;
+  const n = Number(m[1]);
+  return n !== Number(state?.pr) && (state?.outsideOk || []).some(a => a.n === n && a.merge === m[2]);
+}
 export const changesGuards = cmd => /\bsync-all\.mjs\b/.test(cmd) && /(^|\s)--guards\b/.test(cmd) && !/(^|\s)--dry\b/.test(cmd);
 export const namesMain = cmd => /\b(?:main|master)\b/.test(cmd.replace(/\borigin\/main\b/g, ''));
 
@@ -114,7 +127,10 @@ export function decide(cmd, { branch = '', state = null, now = Date.now(), place
   // Every checkout the command touches must be the sprint's, or none of it is.
   const allowed = where.map(p => sprintPlace(state, p, home, now));
   const onSprint = allowed.every(Boolean) ? [...new Set(allowed)].join(', ') : null;
-  if (isMerge(cmd) && allowed.some(Boolean)) return { decision: 'deny', reason: `A sprint never merges (${prefix}-sprint SKILL.md). The owner merges the sprint PR.` };
+  if (isMerge(cmd) && allowed.some(Boolean)) {
+    if (approvedMerge(cmd, state)) return null;
+    return { decision: 'deny', reason: `A sprint never merges (${prefix}-sprint SKILL.md). The owner merges the sprint PR. Somebody else's PR, after the owner's yes to merging it: sprint.mjs approve N --merge <commit> --said "<their words>", then exactly: gh pr merge N --merge --match-head-commit <commit>` };
+  }
   if (isCommit(cmd) || isPush(cmd)) {
     const toMain = isPush(cmd) && (namesMain(cmd) || pushesUpstream(cmd));
     if (onSprint && !toMain) {

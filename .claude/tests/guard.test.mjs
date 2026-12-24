@@ -81,6 +81,26 @@ test('gh pr merge is denied during a sprint, left alone otherwise', () => {
   assert.equal(d('gh pr merge 51 --squash'), null);
 });
 
+test('a sprint may merge only the outside PR, at the commit, that the owner said yes to', () => {
+  const sha = 'a'.repeat(40), other = 'b'.repeat(40);
+  const state = sprint({ pr: 70, outsideOk: [{ n: 51, merge: sha }, { n: 52 }, { n: 70, merge: sha }] });
+  const on = cmd => d(cmd, { branch: state.branch, state });
+  const good = `gh pr merge 51 --merge --match-head-commit ${sha}`;
+  assert.equal(on(good), null, 'left to the normal permission rules');
+  assert.equal(on(`gh pr merge 51 -R me/repo --merge --match-head-commit ${sha}`), null);
+  for (const cmd of [
+    'gh pr merge 51 --merge', 'gh pr merge 51',
+    `gh pr merge 51 --merge --match-head-commit ${other}`,
+    `gh pr merge 51 --merge --match-head-commit ${sha.slice(0, 7)}`,
+    `gh pr merge 52 --merge --match-head-commit ${sha}`,            // a yes to work on it, not to merge it
+    `gh pr merge 53 --merge --match-head-commit ${sha}`,
+    `gh pr merge 70 --merge --match-head-commit ${sha}`,            // the sprint's own PR
+    `${good} --admin`, `${good} && gh pr merge 70 --merge`, `${good}\ngh pr merge 70`, `${good}; true`,
+    `cd . && ${good}`, good.replace('--merge ', '--squash '), good.replace('--merge ', '--merge --auto '),
+  ]) assert.equal(on(cmd), 'deny', cmd);
+  assert.equal(d(good, { branch: state.branch, state: sprint() }), 'deny', 'nobody said yes');
+});
+
 test('other commands are left to the normal permission rules', () => {
   for (const cmd of ['git status', 'git log --oneline', 'npm test', '', '   ']) assert.equal(d(cmd), null, JSON.stringify(cmd));
 });
