@@ -12,9 +12,11 @@ import subprocess
 import sys
 import time
 import urllib.request
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from src.in_use import is_in_use
 from src.layout import ERRORS_DIR, PARTIAL_DIR, SET_ASIDE, WEB_DIR
 from src.songfile import is_song, temp_files
 from src.utils import deno_path, spotdl_command, spotdl_python, subprocess_env
@@ -162,10 +164,33 @@ def update_ytdlp(logger: logging.Logger | None = None) -> dict[str, Any]:
     return result
 
 
-def cleanup(output_dir: Path, busy: bool = False, error_age_days: int = 30) -> dict[str, int]:
+# Interrupted downloads and half-written copies are left alone for this long. A run
+# of an older version, or one whose computer slept, doesn't say that it is running.
+_LEFTOVER_HOURS = 6
+
+
+def _touched(path: Path) -> float:
+    """When this file was last written, or came to be here: a copy, and a download
+    that yt-dlp dates by its upload, have an old date from their first second."""
+    st = path.stat()
+    return max(st.st_mtime, st.st_ctime)
+
+
+def cleanup(output_dir: Path, busy: bool = False, error_age_days: int = 30) -> dict[str, Any]:
     """Delete leftovers nobody needs: finished jobs' input files, old spotdl
-    error lists, and (when nothing is running) interrupted downloads."""
+    error lists, and (when nothing is running, here or in another process)
+    interrupted downloads."""
     removed, freed = 0, 0
+    busy = busy or is_in_use(output_dir)
+
+    def rm_older(files: Iterable[Path], hours: float) -> None:
+        cutoff = time.time() - hours * 3600
+        for p in files:
+            try:
+                if p.is_file() and _touched(p) < cutoff:
+                    rm(p)
+            except OSError:
+                pass
 
     def rm(p: Path) -> None:
         nonlocal removed, freed
@@ -190,29 +215,19 @@ def cleanup(output_dir: Path, busy: bool = False, error_age_days: int = 30) -> d
     if not busy:
         # Half-written temp copies a crash left beside the real file (tagging,
         # levelling, copies, a recovery download). The real file was never touched.
-        for p in temp_files(output_dir):
-            rm(p)
+        rm_older(temp_files(output_dir), _LEFTOVER_HOURS)
         # spotdl killed mid-song leaves its download (.webm) and cover art
         # (.webp) beside the MP3s, and never comes back for them. A day old,
         # so a spotdl run still going in another process keeps its files.
         # Only those two extensions, only in playlist folders: never a song.
-        day_ago = time.time() - 86400
         for pattern in ("*/*.webm", "*/*.webp"):
-            for p in output_dir.glob(pattern):
-                try:
-                    if (not p.parent.name.startswith(".") and p.is_file()
-                            and p.stat().st_mtime < day_ago):
-                        rm(p)
-                except OSError:
-                    pass
+            rm_older((p for p in output_dir.glob(pattern) if not p.parent.name.startswith(".")), 24)
     partial = output_dir / PARTIAL_DIR
     if not busy and partial.is_dir():
-        for p in list(partial.rglob("*")):
-            # Set-aside Spotify copies are the only copy of a file until their
-            # playlist next runs — never deleted here.
-            if p.is_file() and SET_ASIDE not in p.parts:
-                rm(p)
-    return {"removed": removed, "freed_bytes": freed}
+        # Set-aside Spotify copies are the only copy of a file until their
+        # playlist next runs — never deleted here.
+        rm_older([p for p in partial.rglob("*") if SET_ASIDE not in p.parts], _LEFTOVER_HOURS)
+    return {"removed": removed, "freed_bytes": freed, "busy": busy}
 
 
 def folder_stats(folder: Path) -> tuple[int, int]:

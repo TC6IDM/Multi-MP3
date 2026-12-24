@@ -8,7 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from src import in_use as in_use_module
 from src import maintenance
+from src.in_use import in_use, is_in_use
 from src.maintenance import cleanup, folder_stats
 
 
@@ -18,6 +20,16 @@ def _file(path, age=0.0, data=b"x"):
     t = time.time() - age
     os.utime(path, (t, t))
     return path
+
+
+@pytest.fixture(autouse=True)
+def dated(monkeypatch, request):
+    """Only a file's date counts here: when it was made can't be set from a test."""
+    if "real_dates" not in request.keywords:
+        monkeypatch.setattr(maintenance, "_touched", lambda p: p.stat().st_mtime)
+
+
+HOUR = 3600
 
 
 def test_cleanup_removes_old_spotdl_leftovers_but_never_an_mp3(tmp_path):
@@ -40,7 +52,7 @@ def test_cleanup_removes_old_spotdl_leftovers_but_never_an_mp3(tmp_path):
 def test_cleanup_sweeps_every_kind_of_temp_file_but_never_a_parked_song(tmp_path):
     for name in (".(0001) Song.m4a.finishing", ".(0001) Song.mp3.copying", ".1 Song - A.recovering.m4a",
                  ".1 Song - A.recovering.webm.part"):
-        _file(tmp_path / "PL" / name)
+        _file(tmp_path / "PL" / name, age=7 * HOUR)
     song = _file(tmp_path / "PL" / "(0001) Song.mp3")
     parked = _file(tmp_path / "PL" / ".tidy-0123456789.mp3")       # mid-swap: the only copy of a song
     assert folder_stats(tmp_path / "PL")[0] == 1
@@ -54,11 +66,64 @@ def test_cleanup_leaves_everything_while_a_job_runs(tmp_path):
     assert old_webm.exists()
 
 
+def _staged(tmp_path, age):
+    return [_file(tmp_path / ".partial" / "soundcloud" / "1.m4a.part", age=age),
+            _file(tmp_path / "PL" / ".(0001) Song.m4a.finishing", age=age)]
+
+
+def test_cleanup_leaves_fresh_downloads_alone(tmp_path):
+    fresh = _staged(tmp_path, HOUR)
+    parked = _file(tmp_path / ".partial" / "spotify-set-aside" / "k" / "S.mp3", age=9 * HOUR)
+    assert cleanup(tmp_path)["removed"] == 0 and all(p.exists() for p in fresh)
+    old = _staged(tmp_path, 7 * HOUR)
+    assert cleanup(tmp_path)["removed"] == 2 and not any(p.exists() for p in old)
+    assert parked.exists()
+
+
+def test_cleanup_leaves_the_files_of_a_run_in_another_process(tmp_path):
+    # The web container was restarted while the command line was downloading (#128)
+    files = [*_staged(tmp_path, 7 * HOUR), _file(tmp_path / "PL" / "Song.webm", age=48 * HOUR),
+             _file(tmp_path / ".web" / "input_x.txt")]
+    with in_use(tmp_path):
+        assert is_in_use(tmp_path)
+        assert cleanup(tmp_path) == {"removed": 0, "freed_bytes": 0, "busy": True} and all(p.exists() for p in files)
+    assert not is_in_use(tmp_path) and not list((tmp_path / ".web").glob("*.lock"))
+    assert cleanup(tmp_path)["removed"] == 4
+
+
+def test_a_run_that_was_killed_stops_counting(tmp_path, monkeypatch):
+    dead = _file(tmp_path / ".web" / "running-abc.lock", age=700)
+    assert not is_in_use(tmp_path) and not dead.exists()
+    # One that lives says so again and again
+    monkeypatch.setattr(in_use_module, "_FRESHEN_EVERY", 0.02)
+    with in_use(tmp_path):
+        [note] = (tmp_path / ".web").glob("running-*.lock")
+        os.utime(note, (1, 1))
+        deadline = time.time() + 10
+        while note.stat().st_mtime < 2 and time.time() < deadline:
+            time.sleep(0.01)
+        assert is_in_use(tmp_path)
+
+
+def test_a_run_goes_on_where_its_note_cant_be_written(tmp_path):
+    _file(tmp_path / ".web")                    # a file where the folder should be
+    with in_use(tmp_path):
+        assert not is_in_use(tmp_path)
+
+
+@pytest.mark.real_dates
+def test_a_copy_is_as_old_as_the_moment_it_was_made(tmp_path):
+    # copy2 keeps the song's own date, so a copy being made looked years old
+    copy = _file(tmp_path / "PL" / ".(0001) Song.m4a.copying", age=900 * HOUR)
+    assert time.time() - maintenance._touched(copy) < 60
+    assert cleanup(tmp_path)["removed"] == 0
+
+
 def test_cleanup_deletes_only_old_error_lists(tmp_path):
     old, new = _file(tmp_path / ".errors" / "a.txt", age=31 * 86400), _file(tmp_path / ".errors" / "b.txt")
     job = _file(tmp_path / ".web" / "input_x.txt")
     history = _file(tmp_path / ".web" / "jobs.json", age=400 * 86400)
-    assert cleanup(tmp_path) == {"removed": 2, "freed_bytes": 2}
+    assert cleanup(tmp_path) == {"removed": 2, "freed_bytes": 2, "busy": False}
     assert new.exists() and history.exists() and not old.exists() and not job.exists()
 
 

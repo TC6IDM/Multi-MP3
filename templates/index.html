@@ -151,7 +151,7 @@
 
   <div class="sys-block">
     <h2>Housekeeping</h2>
-    <p>Removes leftovers: finished jobs' input files, spotdl error lists older than 30 days, and downloads interrupted part-way. Your music and progress records are never touched.</p>
+    <p>Removes leftovers: finished jobs' input files, spotdl error lists older than 30 days, and downloads interrupted more than six hours ago. Your music and progress records are never touched.</p>
     <div class="sys-actions">
       <button id="btn-cleanup" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>Clean up leftovers</button>
       <span id="cleanup-result" class="result" role="status"></span>
@@ -1858,7 +1858,8 @@ $('btn-cleanup').addEventListener('click', async () => {
     const r = await api('/api/system/cleanup', { method: 'POST' });
     const out = $('cleanup-result');
     out.className = 'result ok';
-    setText(out, r.removed ? `Removed ${plural(r.removed, 'file')}, freed ${fmtBytes(r.freed_bytes)}.` : 'Nothing to clean up.');
+    setText(out, (r.removed ? `Removed ${plural(r.removed, 'file')}, freed ${fmtBytes(r.freed_bytes)}.` : 'Nothing to clean up.')
+      + (r.busy ? ' A run is going on, so its files were left alone. Try again after it.' : ''));
   } catch (e) { toast(e.message, 'bad'); }
 });
 function renderNotifyButton() {

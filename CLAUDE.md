@@ -108,6 +108,7 @@ main.py / web_app.py
 | `src/tidy.py` | Clean titles, `(0001) Song.mp3` names, tags (`plan_for`), folder tidying + `_removed/`, background `Finisher`. |
 | `src/playlist_file.py` | The `.m3u8` beside each playlist's folder, after tidy (#45). |
 | `src/layout.py` / `src/covers.py` | The names under `downloads/` (every other module asks it), and fetching a playlist's cover. |
+| `src/in_use.py` | Tells every other process that a run is writing here; cleanup asks it. |
 | `src/folders.py` | Which folder a playlist gets when another has its name (`claim_folder`). |
 | `src/songfile.py` | Which files count as songs (`.mp3`, `.m4a`), and reading/writing their tags in either container. |
 | `src/loudness.py` | Lossless levelling: ffmpeg ebur128 measure, MP3 global_gain shift (mp3gain's method). |
@@ -205,7 +206,7 @@ downloads/
 ├── .metadata/     playlist JSON
 ├── .icons/        cover art (Spotify: first song's art; engine: playlist thumbnail)
 ├── .errors/       spotdl --save-errors files
-└── .web/          jobs.json, links.txt.bak1-3 (before each save from the Links tab) + per-job input files (deleted when the job ends)
+└── .web/          jobs.json, links.txt.bak1-3 (before each save from the Links tab) + per-job input files (deleted when the job ends) + running-<id>.lock, one per run, so no other process cleans up after it (`src/in_use.py`)
 ```
 
 Folder names must stay byte-identical to what earlier versions produced, or a

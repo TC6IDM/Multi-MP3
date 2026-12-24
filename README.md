@@ -272,7 +272,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 ## Maintenance
 
 - **yt-dlp** breaks whenever a site changes, and fixes ship within days. *System → Update yt-dlp* upgrades it for the app and for spotdl's environment; restart the app afterwards. The app watches for this: if a run fails far more tracks than that provider usually does (and the errors look like extraction failures), the run summary, the notification and the System tab suggest updating, and say how old the installed yt-dlp is. Everything else is pinned exactly by `uv.lock` (app) and `requirements-spotdl.txt` (spotdl).
-- **Cleanup** (*System → Clean up leftovers*, also run at startup) removes finished jobs' input files, old spotdl error lists and interrupted downloads. Music and records are never touched.
+- **Cleanup** (*System → Clean up leftovers*, also run at startup) removes finished jobs' input files, old spotdl error lists and downloads that were interrupted more than six hours ago. Music and records are never touched, nor anything unfinished while a run is going on, here or in another window or container.
 
 ---
 

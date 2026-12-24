@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from src import aac
+from src.in_use import in_use
 from src.state import PlaylistState, RecordError, StateStore
 from src.tidy import default_workers, unlevel_file
 
@@ -106,7 +107,7 @@ class Unleveller:
                 self._save(changed, logger)
 
         try:
-            with ThreadPoolExecutor(default_workers(), thread_name_prefix="unlevel") as pool:
+            with in_use(store.root), ThreadPoolExecutor(default_workers(), thread_name_prefix="unlevel") as pool:
                 list(pool.map(one, songs, songs.values()))
         finally:
             self._save(changed, logger)

@@ -69,6 +69,7 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["real_dates: a cleanup test that needs the files' real dates"]
 
 # pytest --cov: a report only, nothing fails on it (#182). "subprocess" also counts
 # what the tests start as a program of its own: spotdl_runner.py, the AAC helpers.

@@ -11,6 +11,7 @@ from src.downloaders.spotify import SpotifyDownloader
 from src.downloaders.spotify_lane import SpotifyLane
 from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher, youtube_cookies
 from src.downloaders.ytdlp_engine import YtDlpEngine
+from src.in_use import in_use
 from src.layout import cache_file
 from src.links import read_links
 from src.models import CODE_FAILED, CODE_GONE, CODE_OK, ENGINE_PROVIDERS, PROVIDER_LABELS, PROVIDERS, LinkResult
@@ -159,7 +160,7 @@ class Coordinator:
         self.logger.info(f"⚙️ Speed: {self.speed} · Quality: {self.audio.quality} · "
                          f"{len(self.done_index)} tracks already on disk")
         exit_code = 0
-        with self.progress:
+        with in_use(self.output_dir), self.progress:
             with ThreadPoolExecutor(max_workers=len(active), thread_name_prefix="lane") as executor:
                 futures = {executor.submit(self._run_lane, p, links): p for p, links in active}
                 pending = set(futures)

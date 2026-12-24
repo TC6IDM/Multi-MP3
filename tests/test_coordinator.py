@@ -6,6 +6,7 @@ import pytest
 
 from src import coordinator, health, maintenance
 from src.coordinator import Coordinator, LinkResult
+from src.in_use import is_in_use
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, CODE_PARTIAL, PROVIDERS
 from src.state import DONE, FAILED, StateStore
 from src.tui import DownloadProgress
@@ -70,6 +71,15 @@ def test_every_lane_runs_and_the_worst_one_counts(tmp_path, monkeypatch, caplog,
     _, seen, process = _run(tmp_path, monkeypatch, codes)
     assert process() == worst and sorted(seen) == sorted(PROVIDERS)
     assert ("youtube lane crashed: a bug" in caplog.text) == isinstance(youtube, Exception)
+
+
+def test_a_run_says_that_the_folder_is_in_use(tmp_path, monkeypatch):
+    coord, _, process = _run(tmp_path, monkeypatch, dict.fromkeys(PROVIDERS, CODE_OK), ["youtube"])
+    during = []
+    close = coord.finisher.close
+    monkeypatch.setattr(coord.finisher, "close", lambda: during.append(is_in_use(tmp_path)) or close())
+    process()
+    assert during == [True] and not is_in_use(tmp_path)         # to the last tag written
 
 
 def test_only_the_chosen_providers_run(tmp_path, monkeypatch):
