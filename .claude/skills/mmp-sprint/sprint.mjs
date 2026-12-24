@@ -85,7 +85,7 @@ import { readAnswer } from '../../hooks/permission-rules.mjs';
 import { ensureKeepAwake } from './keep-awake.mjs';
 
 import { REPO, REPO_NAME, OWNER, PROJECT, MILESTONE_ORDER as MILESTONES, LINKED_REPOS, linkedRepoOf, NAME, PREFIX, NEEDS_LIVE_TEXT } from './repo.mjs';
-import { STALE_HOURS, LOOP_STALE_HOURS, DEFAULT_SMALL_AT, DEFAULT_NEW_AT, DEFAULT_STOP_AT, DEFAULT_WEEKLY_NEW_AT, DEFAULT_WEEKLY_STOP_AT, FABLE_LINES, LARGE_WEEKLY_UNDER, DEFAULT_ISSUE_COST, defaultLines, largeSessionAt, until, judge, isLarge, largeAllowed, averageCost, finishRefusal, takenAway, USAGE_FIELD, MEASURED_AFTER, issueUsage, usageNote, sizeAverages, expectedCost, misSized, readingLine, usageLines, decisionsComment, answersSince, answeredTexts, openQuestions, numberQuestions, nowLine, stopReason, wakeAt, pauseLine, withDone, findStalls, stallSummary, takeable, nothingLeft, TIERS, HANDED_OFF, WATCHED, WATCHED_LABEL, watchedLines, sprintRecord, readRecord, resumableSprint, resumeState, closedSettles, answerPrs, ciResult, bodyDue, labelChanges, sameBody, owedReviews, checksFor, dryWake, DRY_AFTER, clarifyComment, needsClarify, LOCK_FILE, conflictPlan } from './verdict.mjs';
+import { STALE_HOURS, LOOP_STALE_HOURS, DEFAULT_SMALL_AT, DEFAULT_NEW_AT, DEFAULT_STOP_AT, DEFAULT_WEEKLY_NEW_AT, DEFAULT_WEEKLY_STOP_AT, FABLE_LINES, LARGE_WEEKLY_UNDER, DEFAULT_ISSUE_COST, defaultLines, largeSessionAt, until, judge, isLarge, largeAllowed, averageCost, finishRefusal, takenAway, USAGE_FIELD, MEASURED_AFTER, issueUsage, usageNote, sizeAverages, expectedCost, misSized, readingLine, usageLines, decisionsComment, answersSince, answeredTexts, openQuestions, numberQuestions, nowLine, stopReason, wakeAt, pauseLine, withDone, findStalls, stallSummary, transcriptSince, takeable, nothingLeft, TIERS, HANDED_OFF, WATCHED, WATCHED_LABEL, watchedLines, sprintRecord, readRecord, resumableSprint, resumeState, closedSettles, answerPrs, ciResult, bodyDue, labelChanges, sameBody, owedReviews, checksFor, dryWake, DRY_AFTER, clarifyComment, needsClarify, LOCK_FILE, conflictPlan } from './verdict.mjs';
 // Values a repo may leave out of its config.mjs (DEVICE_LABEL, CHECKS): read by name, so none is an error.
 import * as config from './repo.mjs';
 const DIR = join(tmpdir(), `${PREFIX}-sprint`);
@@ -783,11 +783,7 @@ if (action === 'stalls') {
     .map(f => ({ f, at: statSync(join(projects, dir, f)).mtimeMs })).filter(x => x.at >= since).sort((a, b) => a.at - b.at);
   if (!files.length) console.log(`no session in the last ${hours} h`);
   for (const { f } of files) {
-    const entries = [];
-    for (const line of readFileSync(join(projects, dir, f), 'utf8').split('\n')) {
-      if (!line.includes('"timestamp"')) continue;
-      try { const e = JSON.parse(line); if (Date.parse(e.timestamp) >= since) entries.push(e); } catch {}
-    }
+    const entries = await transcriptSince(join(projects, dir, f), since);
     const steps = entries.filter(e => e.type === 'user' || e.type === 'assistant');
     if (steps.length < 2) continue;
     const spanMin = (Date.parse(steps.at(-1).timestamp) - Date.parse(steps[0].timestamp)) / 60000;

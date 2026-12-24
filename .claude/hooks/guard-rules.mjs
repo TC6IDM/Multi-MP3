@@ -7,6 +7,7 @@
  *   ask   a commit on main, a push naming main or upstream, and any commit or push
  *         while a sprint runs that reaches outside its own branches ("ask" cannot be
  *         allowlisted away).
+ *         Also claude-workflow's sync-all.mjs --guards: a release that changes this guard.
  *   null  also a commit or push on a branch with no sprint running: the owner gives
  *         their yes in chat, and the allow rules in settings.local.json skip the popup.
  *   deny  a bare `git push` from main, a force-push anywhere, and `gh pr merge`
@@ -25,6 +26,7 @@ export const isForcePush = cmd => isPush(cmd) && /--force\b|--force-with-lease\b
 // A push with no refspec from main publishes straight to origin/main with no branch named.
 export const hasRefspec = cmd => /\bpush\b\s+\S+\s+\S+/.test(cmd) || /\bpush\b[^|;&]*(--set-upstream|-u)\b/.test(cmd);
 export const isMerge = cmd => /\bgh\b[^|;&]*\bpr\b\s+merge\b/.test(cmd);
+export const changesGuards = cmd => /\bsync-all\.mjs\b/.test(cmd) && /(^|\s)--guards\b/.test(cmd) && !/(^|\s)--dry\b/.test(cmd);
 export const namesMain = cmd => /\b(?:main|master)\b/.test(cmd.replace(/\borigin\/main\b/g, ''));
 
 /**
@@ -100,10 +102,10 @@ export function decide(cmd, { branch = '', state = null, now = Date.now(), place
   if (isForcePush(cmd)) return { decision: 'deny', reason: `Force-push is blocked in ${name}. Ask the owner, and do it by hand if they agree.` };
   // The repo's own hard denials (config.mjs GUARD_DENY: [{ re: 'regex source', reason }]), e.g. a build that takes 40 minutes.
   for (const d of deny) if (new RegExp(d.re).test(cmd)) return { decision: 'deny', reason: d.reason };
-  // claude-workflow's sync-all.mjs commits and pushes the library, then a branch, commit, push and PR per repo:
-  // one question covers all of it (the owner, 2026-11-23: "we only need to ask permission once"). --dry changes nothing.
-  if (/\bsync-all\.mjs\b/.test(cmd) && !/(^|\s)--dry\b/.test(cmd)) {
-    return { decision: 'ask', reason: 'claude-workflow sync-all: one yes covers it all (the library\'s commit and push to its main, then a branch, commit, push and PR per repo, each PR merged and each local checkout pulled; never a direct push to a repo\'s main, never a commit on a person\'s branch; a merge to main may deploy).' };
+  // claude-workflow's sync-all.mjs releases the library on the owner's standing yes (2026-12-24). A release that
+  // changes the guard, a hook or the permission settings needs --guards (sync-all refuses without it), and that is asked.
+  if (changesGuards(cmd)) {
+    return { decision: 'ask', reason: 'claude-workflow sync-all --guards: this release changes the commit guard, a hook or the permission settings in every repo. The owner says yes to that each time.' };
   }
   const where = places?.length ? places : [{ toplevel: home, branch }];
   if (isPush(cmd) && !hasRefspec(cmd) && where.some(p => p.branch === 'main')) {

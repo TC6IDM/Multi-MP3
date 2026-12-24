@@ -21,8 +21,9 @@
 // `budget` prints the verdict), LABELS ([name, color, description] rows), EXTRA_LABELS (added to every issue), PLACE (a command
 // run after a filed batch), TRACK (true: the research folder is kept in git, so setup never excludes it).
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { createInterface } from 'node:readline';
 import { join, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -240,7 +241,8 @@ if (cmd === 'setup') {
   {
     for (const t of transcripts) {
       if (statSync(t).mtimeMs < since) continue;
-      for (const l of readFileSync(t, 'utf8').split('\n')) {
+      // A line at a time: a long session's file is over the longest string node can hold.
+      for await (const l of createInterface({ input: createReadStream(t, 'utf8'), crlfDelay: Infinity })) {
         let o; try { o = JSON.parse(l); } catch { continue; }
         const c = o.message?.content;
         if (o.type !== 'assistant' || !Array.isArray(c)) continue;

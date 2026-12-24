@@ -2,6 +2,9 @@
 // when a size:L issue may start, the average cost, and what `finish` refuses. sprint.mjs imports
 // these; .claude/tests/sprint.test.mjs tests them.
 
+import { createReadStream } from 'node:fs';
+import { createInterface } from 'node:readline';
+
 export const STALE_HOURS = 14;              // a sprint left behind by a crash stops counting this long after its last step
 export const LOOP_STALE_HOURS = 8 * 24;     // a /loop sprint may wait out a weekly reset (maintainer, 2026-11-13)
 // The 5-hour window's lines.
@@ -476,6 +479,25 @@ const head = (text, n = 70) => String(text || '').replace(/\s+/g, ' ').trim().sl
 const blocks = e => (Array.isArray(e.message?.content) ? e.message.content : []);
 const textOf = e => (typeof e.message?.content === 'string' ? e.message.content : blocks(e).filter(b => b.type === 'text').map(b => b.text).join(' '));
 
+/**
+ * One transcript's entries since `since` (ms), oldest first, read a line at a time: a long
+ * session's file outgrows the longest string node can hold (512 MB), so it is never read whole.
+ * What tools returned is dropped here, pictures above all: only times and calls are needed.
+ */
+export async function transcriptSince(path, since) {
+  const entries = [];
+  for await (const line of createInterface({ input: createReadStream(path, 'utf8'), crlfDelay: Infinity })) {
+    if (!line.includes('"timestamp"')) continue;
+    let e;
+    try { e = JSON.parse(line); } catch { continue; }
+    if (!(Date.parse(e.timestamp) >= since)) continue;
+    delete e.toolUseResult;
+    for (const b of blocks(e)) if (b.type === 'tool_result') delete b.content;
+    entries.push(e);
+  }
+  return entries.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+}
+
 /** One tool call as a short label: `Bash: node sprint.mjs finish 723 --note "…` */
 export function toolLabel(b) {
   const i = b.input || {};
@@ -483,6 +505,7 @@ export function toolLabel(b) {
   if (b.name === 'Bash' || b.name === 'PowerShell') return `${b.name}: ${head(i.command)}${bg}`;
   if (b.name === 'ScheduleWakeup') return `ScheduleWakeup ${i.stop ? 'stop' : `${i.delaySeconds} s`}`;
   if (b.name === 'Agent' || b.name === 'Task') return `${b.name}: ${head(i.description, 50)}${bg}`;
+  if (b.name === 'REPL') return `REPL: ${head(i.description, 50)}`;
   if (b.name === 'Monitor') return `Monitor${i.timeout ? ` (${i.timeout} ms)` : ''}`;
   if (i.file_path) return `${b.name}: ${String(i.file_path).split(/[\/]/).pop()}`;
   return b.name;
@@ -514,28 +537,41 @@ export function findStalls(entries, { minMinutes = 5 } = {}) {
     .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
   const out = [];
   let turn = [];   // the tool calls since the last prompt, to say what an idle turn left running
-  for (let i = 0; i < steps.length; i++) {
-    const k = stepKind(steps[i]);
-    const gap = i > 0 ? describeGap(steps[i - 1], steps[i], k, turn, minMinutes) : null;
+  let inner = [];  // and the calls a script made
+  let prev = null;
+  for (const step of steps) {
+    const k = stepKind(step);
+    // A script's own calls are logged as virtual lines when it ends: as steps they would hide its wait.
+    if (step.isVirtual) { if (k.kind === 'tool') inner.push(...k.tools); continue; }
+    const gap = prev ? describeGap(prev, step, k, turn, inner, minMinutes) : null;
     if (gap) out.push(gap);
     // After the gap: a wake prompt closes the turn it is about.
-    if (k.kind === 'prompt') turn = [];
+    if (k.kind === 'prompt') { turn = []; inner = []; }
     if (k.kind === 'tool') turn.push(...k.tools);
+    prev = step;
   }
   return out;
 }
 
-function describeGap(prev, step, k, turn, minMinutes) {
+function describeGap(prev, step, k, turn, inner, minMinutes) {
   const minutes = (Date.parse(step.timestamp) - Date.parse(prev.timestamp)) / 60000;
   if (minutes < minMinutes) return null;
   const p = stepKind(prev);
   let cause = 'other', what;
-  if (p.kind === 'tool' && k.kind === 'result') { cause = 'tool'; what = p.tools.map(toolLabel).join(' + '); }
+  // A result after a result: of the calls sent together, a slower one was still running.
+  const running = p.kind === 'tool' ? p.tools : p.kind === 'result' ? turn.slice(-1) : [];
+  if (running.length && k.kind === 'result') {
+    cause = 'tool'; what = running.map(toolLabel).join(' + ');
+    // Poll only waits: name the script it waits for.
+    const script = what === 'Poll' && [...turn].reverse().find(b => b.name === 'REPL');
+    if (script) what = `Poll, for ${toolLabel(script)}`;
+  }
   else if ((p.kind === 'result' || p.kind === 'prompt') && (k.kind === 'tool' || k.kind === 'reply')) { cause = 'model'; what = "Claude's reply (a slow or retried response, or long thinking)"; }
   else if ((p.kind === 'reply' || p.kind === 'tool') && k.kind === 'prompt') {
     cause = 'idle';
-    const wake = [...turn].reverse().find(b => b.name === 'ScheduleWakeup');
-    const left = turn.filter(b => b.input?.run_in_background).map(toolLabel);
+    const all = [...turn, ...inner];
+    const wake = [...all].reverse().find(b => b.name === 'ScheduleWakeup');
+    const left = all.filter(b => b.input?.run_in_background).map(toolLabel);
     what = `the turn ended${wake ? ` with ${toolLabel(wake)}` : ' with no wake scheduled'}${left.length ? `, leaving ${left.join(' + ')}` : ''}; woken by ${k.from}`;
   } else what = `${p.kind} → ${k.kind}`;
   return { at: prev.timestamp, minutes: Math.round(minutes), cause, what };

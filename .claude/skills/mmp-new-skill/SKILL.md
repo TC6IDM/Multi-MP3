@@ -109,5 +109,9 @@ in, and for a shared skill what changes on Multi-MP3's side.
 
 ## 8. The release
 
-The `mmp-workflow-sync` skill (`sync-all.mjs`): one yes for the library's commit and push, every repo's sync PR,
+The `mmp-workflow-sync` skill (`sync-all.mjs`): the library's commit and push, every repo's sync PR,
 its merge and each checkout pulled. A repo gets the new skill only once it switches it on.
+
+## Improve this skill as you use it
+
+Something here wrong, missing, slow or unclear? Fix it in claude-workflow yourself, without being asked, and release it when it is ready: the `mmp-workflow-sync` skill, "The library improves itself", says how and what still needs a yes. What is true of this repo only goes in its `SKILL.repo.md`.
