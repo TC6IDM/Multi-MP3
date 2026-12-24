@@ -2,6 +2,7 @@ import gc
 import re
 import time
 import weakref
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -62,6 +63,31 @@ def test_legitimate_download_still_works(client):
     r = client.get("/api/files/My%20Playlist/01%20A%20-%20Song.mp3/download")
     assert r.status_code == 200
     assert r.content == b"ID3fake"
+
+
+@pytest.mark.parametrize("path", [
+    ".web/jobs.json", ".cache/soundcloud-client-id.txt", ".state/youtube/x.json", ".partial/youtube/x.mp3",
+    "_removed/Gone/01 Old.mp3", "My Playlist/cover.webp", "My Playlist/.01 A.mp3.finishing",
+    "My Playlist/.tidy-0123456789.mp3", "My Playlist/../.web/jobs.json",
+])
+def test_only_songs_in_playlists_are_served(client, path):
+    f = web_app.DEFAULT_OUTPUT / path
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(b"not for the page")
+    assert client.get(f"/api/files/{quote(path, safe='')}/download").status_code == 404
+    folder = path.rsplit("/", 1)[0]
+    if folder != "My Playlist":
+        assert client.get("/api/files", params={"path": folder}).status_code == 404
+        assert client.get(f"/playlist/{quote(folder, safe='')}").status_code == 404
+    assert [i["name"] for i in client.get("/api/files").json()] == ["My Playlist"]
+
+
+def test_songs_in_playlists_still_are(client):
+    (web_app.DEFAULT_OUTPUT / "My Playlist" / "02 B.m4a").write_bytes(b"m4a")
+    r = client.get("/api/files/My%20Playlist/02%20B.m4a/download")
+    assert (r.status_code, r.content, r.headers["content-type"]) == (200, b"m4a", "audio/mp4")
+    assert client.get("/api/files/My%20Playlist/01%20A%20-%20Song.mp3/download").status_code == 200
+    assert "02 B" in client.get("/playlist/My%20Playlist").text
 
 
 def test_non_ascii_filenames_download(client):

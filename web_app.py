@@ -166,6 +166,17 @@ def _safe_path(rel: str, root: Path | None = None) -> Path:
     return path
 
 
+def _library_path(rel: str) -> Path:
+    """_safe_path, for the playlist folders only. The app's own files sit beside
+    them under dot-names, and the file routes handed those out too: the run
+    history and every progress record, labelled as audio (#146)."""
+    path = _safe_path(rel)
+    parts = path.relative_to(DEFAULT_OUTPUT.resolve()).parts
+    if any(p.startswith(".") for p in parts) or (parts and parts[0].casefold() == REMOVED_DIR.casefold()):
+        raise HTTPException(status_code=404, detail="Not found")
+    return path
+
+
 def parse_link_text(text: str) -> list[str]:
     """The links a run of this text downloads."""
     return [e.url for e in links_file.to_run(text)]
@@ -311,7 +322,7 @@ async def index():
 
 @app.get("/playlist/{name:path}", response_class=HTMLResponse)
 def playlist_page(name: str):
-    playlist_dir = _safe_path(name)
+    playlist_dir = _library_path(name)
     tracks: list[dict[str, Any]] = []
     if playlist_dir.is_dir():
         for f in sorted(playlist_dir.iterdir()):
@@ -753,13 +764,13 @@ def api_test_notification():
 @app.get("/api/files")
 def api_list_files(path: str = ""):
     """List playlist folders in output dir."""
-    base = _safe_path(path) if path else DEFAULT_OUTPUT
+    base = _library_path(path) if path else DEFAULT_OUTPUT
     if not base.is_dir():
         return []
 
     items: list[dict[str, Any]] = []
     for entry in sorted(base.iterdir()):
-        if entry.name.startswith('.'):
+        if entry.name.startswith('.') or (base == DEFAULT_OUTPUT and entry.name == REMOVED_DIR):
             continue
         items.append({
             "name": entry.name,
@@ -775,12 +786,12 @@ def api_list_files(path: str = ""):
 @app.get("/api/files/{path:path}/download")
 def api_download_file(path: str):
     """Stream a song for playback/download."""
-    file_path = _safe_path(path)
-    if not file_path.is_file():
+    file_path = _library_path(path)
+    if not is_song(file_path) or not file_path.is_file():
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(
         str(file_path),
-        media_type=MEDIA_TYPES.get(file_path.suffix.lower(), "audio/mpeg"),
+        media_type=MEDIA_TYPES[file_path.suffix.lower()],
         filename=file_path.name,
         content_disposition_type="inline",
     )
