@@ -374,6 +374,10 @@ export function decisionsComment(questions, attribution = '', answered = new Set
   return lines.join('\n');
 }
 
+// What the permission hook posts itself, under the owner's own login (claude-workflow#32): the question,
+// and the line that says how it ended.
+const HOOK_POST = /^\s*(?:<!-- sprint-permission\b|(?:⏱ No answer to|✅|⛔) P\d+\b)/u;
+
 /**
  * The comments after the last questions post: [{ author, at, body, url }]. Empty
  * when no post was made, or nobody has answered since. `seen` skips ones shown already.
@@ -385,7 +389,7 @@ export function answersSince(comments, seen = null, answerers = ANSWERERS) {
   let last = -1;
   list.forEach((c, i) => { if (String(c.body || '').includes(DECISIONS_MARK)) last = i; });
   if (last < 0) return [];
-  return list.slice(last + 1).filter(c => !String(c.body || '').includes(DECISIONS_MARK) && (!seen || c.at > seen));
+  return list.slice(last + 1).filter(c => !String(c.body || '').includes(DECISIONS_MARK) && !HOOK_POST.test(c.body || '') && (!seen || c.at > seen));
 }
 
 // ---------- the PR's "Now working on" line (claude-workflow#1) ----------
@@ -430,14 +434,14 @@ export function nowLine(s, running, now = Date.now()) {
   // Both times (the owner, 2026-11-23): the next wake-up (every 55 minutes, to keep the
   // prompt cache warm, or 30 with nothing left; set by checkpoint --wake-in and by
   // `sprint.mjs wake`), and, stopped by a limit, the check-up at its reset, when work resumes.
-  const next = s.ended ? '' : s.nextWake ? `next wake-up ${resetLabel(s.nextWake, new Date(now))}` : 'no wake-up scheduled';
+  const next = s.ended ? '' : s.nextWake ? `next wake-up ${resetLabel(s.nextWake, new Date(now))}${s.windDown ? ', starting nothing new' : ''}` : 'no wake-up scheduled';
   let resets = '';
   const r = s.readings?.at(-1);
   if (reason === 'limit' && r) {
     const weekly = (r.weekly ?? -1) > (r.session ?? -1);
     const iso = weekly ? r.weeklyResets : r.sessionResets;
     const when = resetLabel(iso, new Date(now));
-    if (when) resets = `${weekly ? 'weekly limit' : '5-hour limit'} resets ${when}${s.nextWake ? ': the check-up then resumes work' : ''}`;
+    if (when) resets = `${weekly ? 'weekly limit' : '5-hour limit'} resets ${when}${s.nextWake && !s.windDown ? ': the check-up then resumes work' : ''}`;
   }
   const done = (s.done || []).filter(d => !d.repo).length;
   const waiting = (s.handedOff || []).length;
@@ -803,6 +807,25 @@ export function checksFor(checks = [], files = []) {
  */
 export const DRY_AFTER = 4;
 export const dryWake = dry => (dry >= DRY_AFTER ? 3300 : 1800);
+
+/** Seconds between the wakes of a wound-down /loop sprint: they only keep the prompt cache (an hour) warm. */
+export const WOUND_DOWN_WAKE = 3300;
+
+/**
+ * What `next` says once the person asked to wind down: finish, checkpoint, and then, under /loop only,
+ * keep waking with nothing new started (claude-workflow#33). [lines]
+ */
+export function windDownLines({ windDown, current = null, loop = false, pausedAt = null } = {}, clockOf = iso => new Date(iso).toLocaleTimeString()) {
+  if (!windDown) return [];
+  const asked = `asked ${clockOf(windDown.at)}`;
+  if (current) return [`WIND DOWN: ${asked}. Start no new issue; finish #${current.n}, then checkpoint.`];
+  if (!pausedAt || !(Date.parse(pausedAt) >= Date.parse(windDown.at))) return [`WIND DOWN: ${asked}. Start no new issue; checkpoint now${loop ? ` (--wake-in ${WOUND_DOWN_WAKE}), then keep waking` : ''}.`];
+  if (!loop) return [`WOUND DOWN: ${asked}, and checkpointed. Run \`sprint.mjs end\`.`];
+  return [
+    `WOUND DOWN: ${asked}, and checkpointed. Nothing new until the person says so (a new sprint command, or \`wind-down --undo\` on their word).`,
+    `WAKE: run \`sprint.mjs wake ${WOUND_DOWN_WAKE}\`, then ScheduleWakeup delaySeconds=${WOUND_DOWN_WAKE} (it keeps the prompt cache warm; only "stop" or "end", or closing the session, ends it)`,
+  ];
+}
 
 // ---------- the clarify pass (claude-workflow#17) ----------
 export const CLARIFY_MARK = '<!-- sprint-clarify -->';
