@@ -37,3 +37,11 @@ def test_a_song_really_called_track_1_is_not_a_placeholder():
     # Its title used to be overwritten by the first file name that arrived.
     assert js("isPlaceholder", [{"title": "Track 1"}], [{"title": "Track 1", "placeholder": False}],
               [{"title": "Track 1", "placeholder": True}], [{"title": ""}]) == [False, False, True, True]
+
+
+def test_a_question_starts_without_the_last_answer():
+    # Escape after an earlier OK used to reset every playlist (#147). Only a
+    # browser can press it, so this just keeps the line from being lost.
+    page = PAGE.read_text(encoding="utf-8")
+    ask = page[page.index("function confirmDialog("):]
+    assert 0 < ask.index("dlg.returnValue = ''") < ask.index("dlg.showModal()")

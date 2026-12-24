@@ -236,6 +236,9 @@ function confirmDialog({ title, body, ok = 'OK' }) {
   setText($('confirm-title'), title);
   setText($('confirm-body'), body);
   setText($('confirm-ok'), ok);
+  // The dialog keeps the last answer. Escape doesn't give a new one, so after one
+  // OK, closing the next question with it counted as OK too (#147).
+  dlg.returnValue = '';
   return new Promise(resolve => {
     dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok'), { once: true });
     dlg.showModal();
