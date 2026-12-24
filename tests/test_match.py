@@ -188,3 +188,13 @@ def test_a_song_called_x_can_be_found():
     for title in ("Nicky Jam x J. Balvin - Otra Vez", "Nicky Jam x J Balvin", "Nicky Jam x J Balvin Otra Vez"):
         assert score(want, Candidate("u", title, "NickyJamTV", 174)).score < ACCEPT, title
     assert score(Want("A", ["Someone"], 100), Candidate("u", "Someone - A", "Someone", 100)).score >= ACCEPT
+
+
+def test_only_swear_words_are_left_out_of_the_second_query():
+    for artist, title in (("Herbie Hancock", "Watermelon Man"), ("Bruce Dickinson", "Tears of the Dragon"),
+                          ("The Pussycat Dolls", "Buttons"), ("Takeshita", "Peacock in Scunthorpe")):
+        assert Want(title, [artist]).queries == [f"{artist} {title}"]
+    for word in ("Fucking", "Motherfucker", "F*ck", "Bullshit", "Bitches", "Niggas", "Pussy", "Dick", "Whore"):
+        assert Want(f"One {word} Song", ["Artist"]).queries == [f"Artist One {word} Song", "Artist One Song"]
+    # An artist whose name is one keeps it for as long as it may help
+    assert Want("Bitch Song", ["Pussy Riot"]).queries == ["Pussy Riot Bitch Song", "Pussy Riot Song", "Riot Song"]

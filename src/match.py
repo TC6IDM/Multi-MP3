@@ -80,7 +80,10 @@ _REMASTER = re.compile(r"\bre[\s-]+(?=master(?:ed)?\b)")
 # An upload with the swear words cut or muted (#99).
 _CENSORED = re.compile(r"\b(?:clean|censored|radio\s+(?:edit|version|mix)"
                        r"|no\s+(?:swearing|cussing|cursing|profanity)|swear[\s-]*free)\b")
-_SWEARING = re.compile(r"[\w*]*(?:fuck|f\*ck|shit|cunt|bitch|nigg|pussy|dick|cock|whore|slut)[\w*]*", re.I)
+# Whole words, or Herbie Hancock, Bruce Dickinson and the Pussycat Dolls lose their names (#102).
+_SWEARING = re.compile(r"(?<!\w)(?:\w*f[u*]ck\w*|(?:bull|dip|horse)?sh[i*]t(?:s|ty|ting|ted|head|heads|show|faced)?"
+                       r"|c[u*]nts?|\w*b[i*]tch\w*|n[i*]gg(?:a|er|uh)[sz]?|puss(?:y|ies)|d[i*]ck(?:s|head|heads)?"
+                       r"|c[o*]ck(?:s|suck\w*)?|whores?|sluts?|slutty)(?!\w)", re.I)
 
 
 def fold(text: str) -> str:
@@ -231,9 +234,12 @@ class Want:
         """What to search for, in order. YouTube answers a query with a swear
         word in it with nothing at all ("Faceless 1-7 Phonk Fucker": 0 results,
         "Faceless 1-7 Phonk": the song first), so a second try leaves them out."""
-        first = self.query
-        clean = re.sub(r"\s+", " ", _SWEARING.sub(" ", first)).strip()
-        return [q for q in dict.fromkeys([first, clean]) if q]
+        def clean(text: str) -> str:
+            return " ".join(_SWEARING.sub(" ", text).split())
+        first, title = self.query, clean(self.title)
+        artist = first[:len(first) - len(self.title)].strip()
+        # The artist's name is left alone until there is nothing else to try
+        return [q for q in dict.fromkeys([first, f"{artist} {title}".strip(), clean(first)]) if q]
 
 
 def _title_score(want: list[str], side: str, explained: set[str]) -> tuple[float, list[str]]:
