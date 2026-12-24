@@ -18,7 +18,8 @@ playlist says the song is, and the best one is used only if it's close enough:
                be trusted when the length agrees too.
   - artist   — a bonus when any of the artists shows up in the title or channel.
   - versions — "remix", "slowed", "live", "1 hour" and the like in the upload
-               but not in the song mean a different recording. So do "clean" and
+               but not in the song mean a different recording, and so does a
+               "live" in the song that the upload lacks. So do "clean" and
                "radio edit" for a song Spotify marks as explicit.
 
 Pure functions only: the searching and downloading live in
@@ -30,6 +31,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
@@ -61,7 +63,13 @@ _VERSIONS = {"remix", "rmx", "live", "cover", "sped", "speed", "slowed", "reverb
              "8d", "instrumental", "karaoke", "acapella", "acoustic", "extended", "loop", "hour",
              "hours", "boosted", "mashup", "reaction", "tutorial", "type", "bootleg", "flip", "vip",
              "rework", "chopped", "screwed", "daycore", "piano", "orchestral", "lofi", "concert",
-             "remake", "dub"}
+             "remake", "dub", "demo", "unplugged", "reprise", "session", "stripped", "medley"}
+# One word for each: the rest of the world plays live too.
+_SAME_VERSION = [(re.compile(rf"\b(?:{words})\b"), word) for words, word in (
+    (r"(?:ao|al|en|dal|in)\s+vivo|en\s+(?:directo|concierto|concert)|in\s+concert", "live"),
+    ("sessions", "session"), ("hours", "hour"), ("rmx", "remix"))]
+# What a title says after its name: "(Live at Wembley)", " - Live at Wembley"
+_AFTER_NAME = re.compile(r"[(\[][^)\]]*[)\]]|\s[-–—|]\s.*$")
 # "(feat. Someone)", "(prod. Someone)", "ft. Someone" — credits, not title words.
 _CREDIT = re.compile(r"[(\[]\s*(?:feat\.?|ft\.?|featuring|with|prod\.?|produced\s+by)\s+([^)\]]*)[)\]]"
                      r"|\s(?:feat\.?|ft\.?|featuring)\s+(.*)$", re.I)
@@ -89,6 +97,43 @@ def fold(text: str) -> str:
 def tokens(text: str) -> list[str]:
     text = _REMASTER.sub("re", fold(text))
     return [w.replace("'", "") for w in re.findall(r"[^\W_]+(?:'[^\W_]+)*", text)]
+
+
+def _one_way(title: str) -> str:
+    """fold, with "en vivo" and the like as the one word for that kind of recording."""
+    title = fold(title)
+    for words, word in _SAME_VERSION:
+        title = words.sub(word, title)
+    return title
+
+
+def _versions(title: str) -> Counter[str]:
+    """The words in a title that say which recording it is, and how often each is there."""
+    return Counter(w for w in tokens(_one_way(title)) if w in _VERSIONS)
+
+
+def _name_of(want: Want) -> str:
+    """The song's own title, without an "Artist - " that an uploader put before it."""
+    song, before = clean_title(want.title)
+    # Spotify's titles never have the artist in them: "Song - Live at Wembley" is
+    # the song and then the version, and read the other way round it was no song at all.
+    if before and not want.by_uploader and (_one_way(song).split() or [""])[0] in _VERSIONS:
+        return want.title
+    return song
+
+
+def _other_version(want: Want, song: str, cand: Candidate, artist_words: set[str]) -> str:
+    """What makes this upload another recording of the song, or "" (#98)."""
+    asked, has = _versions(want.title), _versions(cand.title)
+    # "Live Forever" has a "live" of its own, so a second one in the upload is
+    # the version. Once the song itself is a live one, more of them say nothing new.
+    named = _versions(_AFTER_NAME.sub(" ", song))
+    extra = sorted(w for w, n in has.items()
+                   if asked[w] <= named[w] and n > named[w] + (w in artist_words))
+    if extra:
+        return ", ".join(extra)
+    wanted = _versions(song)
+    return "" if not wanted or wanted.keys() & has.keys() else "not " + ", ".join(sorted(wanted))
 
 
 def _credits(title: str) -> tuple[str, list[str]]:
@@ -194,7 +239,7 @@ def _title_score(want: list[str], side: str, explained: set[str]) -> tuple[float
 
 def score(want: Want, cand: Candidate) -> Scored:
     """0–1: how sure we are that `cand` is `want`."""
-    song, featured = _credits(clean_title(want.title)[0])
+    song, featured = _credits(_one_way(_name_of(want)))
     required = [w for w in tokens(song) if w not in _STOP and w not in _OPTIONAL and not _YEAR.match(w)]
     if not required:
         required = [w for w in tokens(song) if w not in _STOP] or tokens(want.title)
@@ -204,7 +249,7 @@ def score(want: Want, cand: Candidate) -> Scored:
 
     # The upload's title, as "Artist - Song" or the other way round.
     c_song, c_artist = clean_title(cand.title, channel)
-    c_song, c_featured = _credits(c_song)
+    c_song, c_featured = _credits(_one_way(c_song))
     explained |= {w for n in c_featured for w in tokens(n)}
     title, _ = _title_score(required, c_song, explained)
     by = c_artist or ""
@@ -212,6 +257,10 @@ def score(want: Want, cand: Candidate) -> Scored:
         swapped, _ = _title_score(required, c_artist, explained | set(tokens(c_song)))
         if swapped * 0.9 > title:
             title, by = swapped * 0.9, c_song
+        if (c_song.split() or [""])[0] in _VERSIONS:            # "Song - Live at Wembley"
+            whole, _ = _title_score(required, f"{fold(c_artist)} {c_song}", explained)
+            if whole > title:
+                title, by = whole, ""
     if title < 0.5:
         return Scored(cand, title * 0.5, "title differs")
 
@@ -248,10 +297,10 @@ def score(want: Want, cand: Candidate) -> Scored:
 
     # A different recording of the same song.
     song_words = set(tokens(want.title))
-    versions = {w for w in tokens(cand.title) if w in _VERSIONS and w not in song_words}
-    if versions:
-        total -= min(0.6, 0.3 * len(versions))
-        why.append("version: " + ", ".join(sorted(versions)))
+    version = _other_version(want, song, cand, artist_words)
+    if version:
+        total -= 0.4        # more than everything else together can make up for
+        why.append(f"version: {version}")
 
     if want.explicit:
         censored = _CENSORED.search(fold(cand.title))

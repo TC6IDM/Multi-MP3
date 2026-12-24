@@ -135,3 +135,36 @@ def test_re_mastered_is_remastered_but_a_re_edit_is_not_the_song():
     assert got("World On Fire (Re-Mastered)") == got("World On Fire (Re Mastered)") == got(
         "World On Fire (Re-Master)") == plain
     assert got("World On Fire (Re-Edit)") < plain and got("World On Fire (Re-Rub)") < ACCEPT
+
+
+@pytest.mark.parametrize("version", ["Demo", "Unplugged", "Reprise", "Live Session", "Acoustic Sessions", "Stripped",
+                                     "Medley", "Ao Vivo", "En Vivo", "En Directo", "RMX", "1 Hours"])
+def test_every_word_for_another_recording_counts(version):
+    want = Want("Some Song", ["Artist"], 200)
+    assert score(want, Candidate("u", f"Artist - Some Song ({version})", "Artist", 200)).score < ACCEPT
+    # ...unless it is the one that was asked for, and then only that one is
+    want = Want(f"Some Song ({version})", ["Artist"], 200)
+    assert score(want, Candidate("u", f"Artist - Some Song ({version})", "Artist", 200)).score >= ACCEPT
+    assert score(want, Candidate("u", "Artist - Some Song", "Artist", 200)).score < ACCEPT
+
+
+def test_live_in_the_songs_own_name_is_not_a_live_version():
+    want = Want("Live Forever", ["Oasis"], 276)
+    assert score(want, Candidate("u", "Oasis - Live Forever (Official Video)", "Oasis", 276)).score >= ACCEPT
+    assert score(want, Candidate("u", "Oasis - Live Forever (Live at Knebworth)", "Oasis", 276)).score < ACCEPT
+    for title in ("Live Forever - Live at Knebworth", "Live Forever (Live)"):
+        want = Want(title, ["Oasis"], 276)
+        assert score(want, Candidate("u", "Oasis - Live Forever (Live at Knebworth) [Live Video]", "Oasis",
+                                     276)).score >= ACCEPT
+    # Nor is it in the band's
+    want = Want("Lightning Crashes", ["Live"], 325)
+    assert score(want, Candidate("u", "Live - Lightning Crashes", "LIVE", 325)).score >= ACCEPT
+    assert score(want, Candidate("u", "Live - Lightning Crashes (Live)", "LIVE", 325)).score < ACCEPT
+
+
+def test_the_same_version_in_other_words_is_the_song():
+    want = Want("Llorarás - En Vivo", ["Oscar"], 240)
+    assert score(want, Candidate("u", "Oscar - Llorarás (Live in Caracas)", "Oscar", 240)).score >= ACCEPT
+    assert score(want, Candidate("u", "Llorarás - En Vivo", "Oscar - Topic", 240)).score >= ACCEPT
+    want = Want("Song (Slowed + Reverb)", ["Artist"], 240)
+    assert score(want, Candidate("u", "Artist - Song (slowed)", "Artist", 240)).score >= ACCEPT
