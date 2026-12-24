@@ -27,6 +27,25 @@ jobs:
           REQUIRE_FFMPEG: "1"     # fail, don't skip, the loudness tests if ffmpeg is missing
         run: uv run pytest -q -rs
 
+  # The owner's own system. Renames that refuse to overwrite, files another program
+  # holds open and names ending in a space only behave that way here, and "never
+  # lose an existing file" depends on them (#173).
+  tests-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.0"
+      - name: Install ffmpeg (the loudness tests encode real MP3s)
+        run: choco install ffmpeg -y --no-progress
+      - name: Install (exactly what uv.lock pins)
+        run: uv sync --frozen --extra web --extra dev --python 3.13
+      - name: Tests
+        env:
+          REQUIRE_FFMPEG: "1"
+        run: uv run pytest -q -rs
+
   docker-build:
     runs-on: ubuntu-latest
     steps:

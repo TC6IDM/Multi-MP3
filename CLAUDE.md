@@ -65,7 +65,7 @@ executable (`SPOTDL_BIN`) without the handshake.
 ```
 
 CI runs the same on Python 3.13 via `uv sync --frozen`. The loudness tests
-encode real MP3s with ffmpeg and skip where it's missing; CI installs ffmpeg and sets
+encode real MP3s with ffmpeg and skip where it's missing; CI (Linux, and Windows for the tests) installs ffmpeg and sets
 `REQUIRE_FFMPEG=1`, so there they fail instead of skipping. UI changes: check in a
 browser at 1280px and 390px, dark and light (`prefers-color-scheme`), and the
 detector must stay at 0 findings. Network-touching checks (a real resolve or a
