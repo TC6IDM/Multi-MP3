@@ -34,3 +34,13 @@ def test_a_native_setups_paths_dont_reach_the_containers():
     for name in ("Dockerfile", "Dockerfile.web"):
         [spotdl] = re.findall(r"^ENV (SPOTDL_BIN=\S+)", (ROOT / name).read_text(encoding="utf-8"), re.M)
         assert compose.count(f"- {spotdl}\n") == 2
+
+
+def test_docker_is_sent_what_the_images_copy_and_nothing_else():
+    sent = {line[1:].rstrip("/") for line in (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+            if line.startswith("!")}
+    copied = set()
+    for name in ("Dockerfile", "Dockerfile.web"):
+        for line in re.findall(r"^COPY (?!--from)(.+)$", (ROOT / name).read_text(encoding="utf-8"), re.M):
+            copied |= {part.rstrip("/") for part in line.split()[:-1]}
+    assert sent == copied and "\n*\n" in (ROOT / ".dockerignore").read_text(encoding="utf-8")

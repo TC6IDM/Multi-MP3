@@ -1,19 +1,14 @@
-# Without this every build shipped the whole music library (10k+ files) and
-# both virtualenvs to the Docker daemon as build context.
-downloads/
-.venv/
-.venv-spotdl/
-.git/
-.github/
-.claude/
-.spotdl/
-.ruff_cache/
-.mypy_cache/
-.pytest_cache/
+# Everything stays out, except what the Dockerfiles copy. It was a list of what to
+# leave out: every new folder of tools or notes was sent to Docker on every build, 70 MB
+# of them by then, and before that list the whole music library (#170).
+*
+!main.py
+!web_app.py
+!src/
+!templates/
+!static/
+!pyproject.toml
+!uv.lock
+!requirements-spotdl.txt
 **/__pycache__/
 *.pyc
-.env
-links.txt
-examplecmd.py
-tests/
-docs/
