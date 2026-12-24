@@ -1,8 +1,14 @@
 """Cleanup: what it deletes, and what it must never touch — offline."""
 
 import os
+import subprocess
+import sys
 import time
+from types import SimpleNamespace
 
+import pytest
+
+from src import maintenance
 from src.maintenance import cleanup, folder_stats
 
 
@@ -46,3 +52,98 @@ def test_cleanup_leaves_everything_while_a_job_runs(tmp_path):
     old_webm = _file(tmp_path / "PL" / "Song - A.webm", age=2 * 86400)
     cleanup(tmp_path, busy=True)
     assert old_webm.exists()
+
+
+def test_cleanup_deletes_only_old_error_lists(tmp_path):
+    old, new = _file(tmp_path / ".errors" / "a.txt", age=31 * 86400), _file(tmp_path / ".errors" / "b.txt")
+    job = _file(tmp_path / ".web" / "input_x.txt")
+    history = _file(tmp_path / ".web" / "jobs.json", age=400 * 86400)
+    assert cleanup(tmp_path) == {"removed": 2, "freed_bytes": 2}
+    assert new.exists() and history.exists() and not old.exists() and not job.exists()
+
+
+# ── The yt-dlp update ────────────────────────────────────────────────
+
+class Machine:
+    """Two environments, and what pip and uv do there."""
+
+    def __init__(self, pip=True, uv=True, works=True):
+        self.pip, self.uv, self.works = pip, uv, works
+        self.installed = {sys.executable: "2026.8.19", "spotdl-python": "2026.8.19"}
+        self.asked = []
+
+    def run(self, cmd, timeout=300):
+        self.asked.append(cmd)
+        done = lambda code=0, out="", err="": subprocess.CompletedProcess(cmd, code, out, err)  # noqa: E731
+        if cmd[1] == "-c":
+            return done(out=self.installed[cmd[0]] + "\n")
+        if cmd[1:3] == ["-m", "pip"] and not self.pip:
+            return done(1, err=f"{cmd[0]}: No module named pip")
+        if not self.works:
+            return done(1, err="x" * 600 + " no space left on device")
+        self.installed[cmd[0] if cmd[1] == "-m" else cmd[4]] = "2026.12.20"
+        return done()
+
+
+@pytest.fixture
+def machine(monkeypatch):
+    m = Machine()
+    monkeypatch.setattr(maintenance, "_run", m.run)
+    monkeypatch.setattr(maintenance, "spotdl_python", lambda: "spotdl-python")
+    monkeypatch.setattr(maintenance.shutil, "which", lambda name: f"/bin/{name}" if m.uv else None)
+    return m
+
+
+@pytest.mark.parametrize("pip", [True, False])
+def test_the_update_reaches_both_environments(machine, pip):
+    machine.pip = pip           # an environment that uv made has none
+    result = maintenance.update_ytdlp()
+    assert result == {"before": "2026.8.19", "after": "2026.12.20", "ok": True, "error": "", "restart_required": True,
+                      "spotdl": {"ok": True, "error": "", "before": "2026.8.19", "after": "2026.12.20"}}
+    # spotdl's own pins stay: only yt-dlp itself, without the extras the app asks for.
+    installs = [c for c in machine.asked if "install" in c and (c[1] == "-m") == pip]
+    assert [c[-1] for c in installs] == [maintenance.YTDLP_SPEC, "yt-dlp"]
+
+
+def test_an_update_that_fails_says_why_and_asks_for_no_restart(machine):
+    machine.works = False
+    result = maintenance.update_ytdlp()
+    assert not result["ok"] and not result["restart_required"] and result["after"] == "2026.8.19"
+    assert result["error"].endswith("no space left on device") and len(result["error"]) == 500
+
+
+def test_without_pip_or_uv_nothing_is_updated(machine, monkeypatch, tmp_path):
+    machine.pip = machine.uv = False
+    monkeypatch.setattr(maintenance, "sys", SimpleNamespace(executable=str(tmp_path / "python"), platform=sys.platform))
+    machine.installed[str(tmp_path / "python")] = "2026.8.19"
+    result = maintenance.update_ytdlp()
+    assert not result["ok"] and "No module named pip" in result["error"]
+
+
+def test_versions_see_an_update_this_server_hasnt_loaded(machine, monkeypatch):
+    import yt_dlp.version
+
+    monkeypatch.setattr(yt_dlp.version, "__version__", "2026.08.19")
+    monkeypatch.setattr(maintenance, "_deno_version", lambda: "2.9.0")
+    v = maintenance.versions()
+    assert (v["yt_dlp"], v["yt_dlp_loaded"], v["restart_required"]) == ("2026.8.19", "2026.8.19", False)
+    assert v["spotdl_yt_dlp"] == "2026.8.19" and v["deno"] == "2.9.0"
+    maintenance.update_ytdlp()
+    v = maintenance.versions()
+    assert (v["yt_dlp"], v["yt_dlp_loaded"], v["restart_required"]) == ("2026.12.20", "2026.8.19", True)
+
+
+def test_a_python_that_isnt_there_has_no_version(monkeypatch):
+    def gone(cmd, timeout):
+        raise FileNotFoundError(cmd[0])
+
+    monkeypatch.setattr(maintenance, "_run", gone)
+    assert maintenance._package_version("no-such-python", "yt-dlp") is None
+
+
+def test_the_newest_version_is_unknown_when_pypi_doesnt_answer(monkeypatch):
+    def broken(url, timeout):
+        raise OSError("offline")
+
+    monkeypatch.setattr(maintenance.urllib.request, "urlopen", broken)
+    assert maintenance.latest_ytdlp() is None

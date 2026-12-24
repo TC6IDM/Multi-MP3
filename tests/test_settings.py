@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 import main
-from src import settings
+from src import loudness, settings, tidy
 from src.coordinator import ENGINE_DOWNLOADERS, Coordinator
 from src.downloaders.soundcloud import SoundCloudDownloader
 from src.downloaders.spotify import SpotifyDownloader
@@ -60,6 +60,23 @@ def test_max_workers_override_and_unknown_speed():
 def test_starting_rate_is_clamped_into_range(monkeypatch):
     monkeypatch.setenv("SOUNDCLOUD_RATE", "500")
     assert lane("soundcloud", "balanced").rate == 40
+
+
+def test_a_setting_that_isnt_a_number_is_the_default(monkeypatch):
+    usual = lane("youtube")
+    for name in ("WORKERS", "RATE", "MIN_RATE", "MAX_RATE"):
+        monkeypatch.setenv(f"YOUTUBE_{name}", "lots")
+    monkeypatch.setenv("SPOTIFY_THREADS", "0")
+    monkeypatch.setenv("LEVEL_TARGET_LUFS", "loud")
+    monkeypatch.setenv("LEVEL_WORKERS", "all")
+    assert lane("youtube") == usual and settings.env_rate_override("youtube") is None
+    assert lane("spotify").threads == 6
+    assert loudness.target_lufs() == loudness.DEFAULT_TARGET_LUFS and tidy._default_workers() >= 1
+    for text, tries in (("many", 3), ("", 3), ("0", 1), ("-2", 1), (" 5 ", 5)):
+        monkeypatch.setenv("YOUTUBE_MAX_ATTEMPTS", text)
+        assert settings.env_int("YOUTUBE_MAX_ATTEMPTS", 3) == tries
+    monkeypatch.setenv("YOUTUBE_RATE", "-5")
+    assert lane("youtube").rate == usual.min_rate
 
 
 # ── Audio quality ─────────────────────────────────────────────────────

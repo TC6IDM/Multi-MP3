@@ -2,13 +2,14 @@
 
 import logging
 import os
+import threading
 import time
 from pathlib import Path
 
 import pytest
 from mutagen.id3 import ID3, TIT2, TPE1
 
-from src import tidy
+from src import loudness, tidy
 from src.state import DONE, PENDING, StateStore
 from src.tidy import (
     Finisher,
@@ -336,6 +337,127 @@ def test_finisher_records_what_it_applied(tmp_path):
     assert t["tagged"] == plan_for(st, t).sig
     assert not fin.needs(st, t)
     assert str(ID3(f)["TSOT"]) == "(0001) Song 1"
+
+
+def test_a_song_that_leaves_and_comes_back(tmp_path):
+    st = _record(tmp_path, n=2)
+    for k in ("1", "2"):
+        st.mark(k, DONE, file=_mp3(tmp_path / "Set" / f"(000{k}) Song {k}.mp3", f"song {k}".encode()))
+    everything = [dict(t) for t in st.ordered()]
+    # One of that name left before: neither may take the other's place.
+    earlier = _mp3(tmp_path / "_removed" / "Set" / "(0002) Song 2.mp3", b"an earlier one")
+
+    st.sync_tracks(everything[:1])
+    assert tidy_playlist(st, since=time.time()).removed == 1
+    assert _names(tmp_path / "Set") == ["(0001) Song 1.mp3"]
+    assert _names(tmp_path / "_removed" / "Set") == ["(0002) Song 2 (2).mp3", "(0002) Song 2.mp3"]
+
+    st.sync_tracks([{**t, "index": i, "file_index": i}          # back, and first in the list now
+                    for i, t in enumerate(reversed(everything), 1)])
+    report = tidy_playlist(st, since=time.time())
+    assert report.restored == 1 and st.track("2")["status"] == DONE
+    assert (tmp_path / "Set" / "(0001) Song 2.mp3").read_bytes() == b"song 2"
+    assert (tmp_path / "Set" / "(0002) Song 1.mp3").read_bytes() == b"song 1"
+    assert earlier.read_bytes() == b"an earlier one" and _names(earlier.parent) == [earlier.name]
+
+
+# ── The Finisher ─────────────────────────────────────────────────────
+
+def _to_finish(tmp_path, n=3):
+    st = _record(tmp_path, n=n)
+    for i in range(1, n + 1):
+        st.mark(str(i), DONE, file=_mp3(tmp_path / "Set" / f"(000{i}) Song {i}.mp3"))
+    return st
+
+
+def test_stop_leaves_the_rest_for_the_next_run(tmp_path, monkeypatch, caplog):
+    st, stop, real = _to_finish(tmp_path), threading.Event(), tidy.finish_file
+
+    def stopped_during_the_first(*args, **kwargs):
+        stop.set()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(tidy, "finish_file", stopped_during_the_first)
+    caplog.set_level(logging.INFO)
+    fin = Finisher(logging.getLogger("t"), stop, level=False, workers=1)
+    fin.submit_playlist(st)
+    fin.close()
+    assert fin.done == 1 and "2 left for next run" in caplog.text
+    fin.submit(st, "2")                                         # too late: nothing is queued any more
+    assert len([t for t in st.ordered() if t.get("tagged")]) == 1
+
+    monkeypatch.setattr(tidy, "finish_file", real)
+    fin = Finisher(logging.getLogger("t"), level=False, workers=1)
+    assert fin.submit_playlist(st) == 2
+    fin.close()
+    assert all(t["tagged"] for t in st.ordered())
+
+
+def test_one_song_that_cant_be_finished_doesnt_stop_the_others(tmp_path, monkeypatch, caplog):
+    st, real = _to_finish(tmp_path), tidy.finish_file
+
+    def locked(path, *args, **kwargs):
+        if "Song 2" in path.name:
+            raise PermissionError("open in a player")
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(tidy, "finish_file", locked)
+    caplog.set_level(logging.INFO)
+    fin = Finisher(logging.getLogger("t"), level=False, workers=2)
+    fin.submit_playlist(st)
+    fin.submit(st, "1")                                         # queued already
+    fin.close()
+    assert (fin.done, fin.failed) == (2, 1) and "1 couldn't be finished" in caplog.text
+    assert fin.needs(st, st.track("2")) and not fin.needs(st, st.track("1"))
+
+
+def test_a_file_that_changes_meanwhile_is_left_alone(tmp_path, monkeypatch):
+    f, real = _mp3(tmp_path / "x.mp3", b"old"), tidy.write_tags
+
+    def replaced_by_a_download(tmp, tags):
+        real(tmp, tags)
+        f.write_bytes(b"a new copy")
+
+    monkeypatch.setattr(tidy, "write_tags", replaced_by_a_download)
+    with pytest.raises(OSError, match="changed while"):
+        finish_file(f, {"TIT2": "A"}, level=False)
+    assert f.read_bytes() == b"a new copy" and _names(tmp_path) == ["x.mp3"]
+
+
+def test_a_song_that_doesnt_come_out_as_loud_as_meant_keeps_its_volume(tmp_path, monkeypatch):
+    f = _mp3(tmp_path / "x.mp3", b"the audio")
+    measured = iter([loudness.Loudness(-5.0, -1.0), loudness.Loudness(-5.0, -1.0)])     # as if nothing had happened
+
+    def shift(buf, steps):
+        buf[:] = b"shifted!!"
+        return steps
+
+    monkeypatch.setattr(loudness, "measure", lambda path: next(measured))
+    monkeypatch.setattr(loudness, "shift_gain", shift)
+    result = finish_file(f, {"TIT2": "A"}, level=True)
+    assert result.changed and result.gain == 0 and f.read_bytes().endswith(b"the audio")
+    assert loudness.read_gain(f) == 0                           # and it isn't tried on every run
+    assert not finish_file(f, {"TIT2": "A"}, level=True).changed
+
+
+@pytest.mark.parametrize("version", [None, 2, 4])
+def test_tags_of_any_version_keep_what_they_had(tmp_path, version):
+    f = _mp3(tmp_path / "x.mp3", b"audio")
+    if version == 2:            # ID3v2.2, as old iTunes wrote it: three-letter names
+        def frame(name, text):
+            return name + (len(text) + 1).to_bytes(3, "big") + b"\0" + text
+        frames = frame(b"TT2", b"Old") + frame(b"TP1", b"Someone")
+        f.write_bytes(b"ID3\2\0\0" + bytes([0, 0, 0, len(frames)]) + frames + b"audio")
+    elif version:
+        tags = ID3()
+        tags.add(TIT2(encoding=3, text="Old"))
+        tags.add(TPE1(encoding=3, text="Someone"))
+        tags.save(f, v2_version=version)
+    write_tags(f, {"TIT2": "New", "TSOT": "(0001) New"})
+    after = ID3(f)
+    assert (str(after["TIT2"]), str(after["TSOT"])) == ("New", "(0001) New")
+    assert version is None or str(after["TPE1"]) == "Someone"
+    assert f.read_bytes().endswith(b"audio")
 
 
 def test_a_mangled_title_is_never_written_into_the_file(tmp_path):
