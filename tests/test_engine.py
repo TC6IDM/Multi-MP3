@@ -496,6 +496,36 @@ def test_one_track_that_is_always_refused_doesnt_stop_the_others(tmp_path, statu
     assert fake.calls.count("1") == engine.p.pauses_per_track + engine.p.max_attempts
 
 
+@pytest.mark.parametrize("works", [True, False])
+def test_a_stale_client_id_is_refreshed_once_for_every_worker(tmp_path, works):
+    # Every worker is refused in the same moment; the fresh id takes a while.
+    fake = FakeYdl(tmp_path, {str(i): [http_error(403)] for i in (1, 2, 3)})
+    engine, store = make_engine(tmp_path, fake, n=6, workers=3)
+    limiter, refreshes = engine.p.limiter, []
+    limiter._state_file = tmp_path / "rate.json"
+    limiter._increase_every = 100
+    together = threading.Barrier(3)
+    download = fake.process_ie_result
+
+    def refused_together(entry, **kwargs):
+        if len(fake.calls) < 3 and not refreshes:
+            together.wait(5)
+        return download(entry, **kwargs)
+
+    def refresh(engine):
+        refreshes.append(1)
+        time.sleep(0.2)
+        return works
+
+    fake.process_ie_result = refused_together
+    engine.p.refresh_auth = refresh
+    [result] = engine.run([LINK])
+    assert result.code == CODE_OK and refreshes == [1]
+    assert store.open("soundcloud", LINK).summary()["done"] == 6
+    assert (limiter.rate == 6000) is works              # no pause when the id was all it was
+    assert not limiter._state_file.exists()             # and never a slower start next time
+
+
 # ── Songs the source can't deliver: DRM, gone, blocked ────────────────
 
 def drm_error(tid: str = "3") -> DownloadError:

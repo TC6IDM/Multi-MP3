@@ -347,7 +347,9 @@ class YtDlpEngine:
         self._stop = _AnyEvent(self.cancel, self._halt)
         self._tls = threading.local()
         self._generation = 0
-        self._auth_refreshed = False
+        self._auth_lock = threading.Lock()
+        self._auth_ok: bool | None = None       # None: no fresh credential asked for yet
+        self._auth_at = 0.0
         self._lock = threading.Lock()
         self._params = self._build_params()
         self._task = ""
@@ -529,7 +531,7 @@ class YtDlpEngine:
                 f = classify(e)
                 if f.kind == "cancelled":
                     return None
-                limited = self._as_rate_limit(pl, f)
+                limited = self._as_rate_limit(pl, f, issued)
                 if limited is None:
                     continue
                 f = limited
@@ -875,7 +877,7 @@ class YtDlpEngine:
         if f.kind == "cancelled":
             queue.put(item, front=True)
             return
-        limited = self._as_rate_limit(pl, f)
+        limited = self._as_rate_limit(pl, f, issued)
         if limited is None:
             queue.put(item, front=True)
             return
@@ -984,16 +986,19 @@ class YtDlpEngine:
         self._emit(pl, "track_failed", {"index": item.index, "error": message[:200]})
         self._track_finished(pl)
 
-    def _as_rate_limit(self, pl: _Playlist, f: Failure) -> Failure | None:
+    def _as_rate_limit(self, pl: _Playlist, f: Failure, issued: float) -> Failure | None:
         """What a refusal means here. SoundCloud says 403 when it rate-limits, but
-        also when our client id has gone stale: None if a fresh one was fetched,
+        also when our client id has gone stale: None if there is a fresh one now,
         so just ask again. Anything else comes back as it was."""
         if f.kind != "forbidden" or not self.p.forbidden_is_rate_limit:
             return f
-        return None if self._try_refresh_auth(pl) else Failure("rate_limited", f.message)
+        return None if self._has_fresh_auth(pl, issued) else Failure("rate_limited", f.message)
 
     def _rate_limited(self, pl: _Playlist, f: Failure, issued: float) -> None:
-        if not self.p.limiter.on_rate_limited(f.retry_after, issued_at=issued, reason=f.message):
+        # Without a working client id everything is refused, however slow we go:
+        # that says nothing about the speed the next run should start at.
+        if not self.p.limiter.on_rate_limited(f.retry_after, issued_at=issued, reason=f.message,
+                                              remember=self._auth_ok is not False):
             return   # another worker already started this cooldown
         snap = self.p.limiter.snapshot()
         msg = (f"⏳ {self.p.label} is rate-limiting — pausing all {self.p.label} downloads for "
@@ -1007,22 +1012,29 @@ class YtDlpEngine:
                 f"Everything not downloaded yet is recorded as still to do; re-run later to "
                 f"continue from exactly here.")
 
-    def _try_refresh_auth(self, pl: _Playlist) -> bool:
-        """One fresh credential per run: a 403 is often just a stale client id."""
-        with self._lock:
-            if self._auth_refreshed or not self.p.refresh_auth:
-                return False
-            self._auth_refreshed = True
-        self._log(pl, f"🔑 403 from {self.p.label} — retrying with a fresh client id")
-        try:
-            ok = bool(self.p.refresh_auth(self))
-        except Exception as e:
-            self.logger.warning(f"{self.p.label} credential refresh failed: {e}")
-            ok = False
-        if ok:
-            with self._lock:
+    def _has_fresh_auth(self, pl: _Playlist, issued: float) -> bool:
+        """True if there is a newer credential than the one a request sent at
+        `issued` used. A 403 is often just a stale client id; one is fetched per run.
+
+        A stale id hits every worker at once. Only the first used to wait for the
+        fresh one: the others called it a rate limit, which cost a pause of
+        minutes and a halved speed that the next runs started from (#66).
+        """
+        if not self.p.refresh_auth:
+            return False
+        with self._auth_lock:       # the others wait here for the answer
+            if self._auth_ok is not None:
+                return self._auth_ok and issued <= self._auth_at
+            self._log(pl, f"🔑 403 from {self.p.label} — retrying with a fresh client id")
+            try:
+                self._auth_ok = bool(self.p.refresh_auth(self))
+            except Exception as e:
+                self.logger.warning(f"{self.p.label} credential refresh failed: {e}")
+                self._auth_ok = False
+            if self._auth_ok:
                 self._generation += 1
-        return ok
+            self._auth_at = self.p.limiter.stamp()
+            return self._auth_ok
 
     # ── Completion ───────────────────────────────────────────────────
 
