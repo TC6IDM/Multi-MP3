@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from mutagen.id3 import ID3, TIT2, TPE1
 
+from src import tidy
 from src.state import DONE, PENDING, StateStore
 from src.tidy import (
     Finisher,
@@ -132,6 +133,19 @@ def test_match_files_by_number_then_title(tmp_path):
     assert found["1"].name.startswith("0001")
     assert "2" not in found                                     # #2's file is another song
     assert found["3"].name == "0002 L - Artist - Song 3.mp3"    # found by title
+
+
+def test_each_name_is_worked_out_once(tmp_path, monkeypatch):
+    # Per pair it was 40 x 40 times: seconds for a big playlist in a new order.
+    for i in range(1, 41):
+        _mp3(tmp_path / "S" / f"({i % 40 + 1:04d}) Song number {i:02d}.mp3")
+    tracks = [{"key": str(i), "index": i, "title": f"Song number {i:02d}"} for i in range(1, 41)]
+    counted = []
+    stem_key = tidy._stem_key
+    monkeypatch.setattr(tidy, "_stem_key", lambda p: counted.append(p) or stem_key(p))
+    found = match_files(tmp_path / "S", tracks)
+    assert {k: p.stem[-2:] for k, p in found.items()} == {str(i): f"{i:02d}" for i in range(1, 41)}
+    assert len(counted) == 40
 
 
 def test_tidy_renames_done_files_and_swaps_safely(tmp_path):

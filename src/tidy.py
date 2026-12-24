@@ -446,6 +446,10 @@ def match_files(folder: Path, tracks: list[dict[str, Any]], number_key: str = "i
     were left alone, but tidying would now retitle that file as the wrong song.
     """
     files = [p for p in numbered_files(folder) if not exclude or p not in exclude]
+    # Once per file and per title, not once per pair: 500 songs in a new order
+    # took 5 seconds, several times per run, while spotdl waited (#106).
+    stems = {p: _stem_key(p) for p in files}
+    titles = {str(t["key"]): _title_keys(str(t.get("title") or "")) for t in tracks}
     by_number: dict[int, list[Path]] = {}
     for p in files:
         m = NUMBER_PREFIX.match(p.name)
@@ -458,16 +462,16 @@ def match_files(folder: Path, tracks: list[dict[str, Any]], number_key: str = "i
         if n is None:
             continue
         fits = [p for p in by_number.get(int(n), []) if p not in claimed
-                and name_matches(p, str(t.get("title") or ""))]
+                and _fits(stems[p], titles[str(t["key"])])]
         if fits:
             best = max(fits, key=_mtime)
             found[str(t["key"])] = best
             claimed.add(best)
     for t in tracks:
-        key, title = str(t["key"]), str(t.get("title") or "")
-        if key in found or t.get(number_key) is None or not _norm(title):
+        key = str(t["key"])
+        if key in found or t.get(number_key) is None or not _norm(str(t.get("title") or "")):
             continue
-        fits = [p for p in files if p not in claimed and name_matches(p, title)]
+        fits = [p for p in files if p not in claimed and _fits(stems[p], titles[key])]
         if len(fits) == 1:
             found[key] = fits[0]
             claimed.add(fits[0])
