@@ -20,10 +20,19 @@ if ($Parallel) {
     $extraArgs += "--parallel"
 }
 
-docker run --rm `
+# .env is optional, and Docker makes a folder in the place of a file that isn't there.
+if (-not (Test-Path $linksPath -PathType Leaf)) {
+    Write-Error "There is no $InputFile here. Make one with a playlist link on each line."
+    exit 1
+}
+$envMount = @()
+if (Test-Path "./.env" -PathType Leaf) {
+    $envMount = @("-v", "${projectPath}/.env:/app/.env:ro")
+}
+
+docker run --rm @envMount `
   -v "${projectPath}/.spotdl:/root/.config/spotdl" `
   -v "${linksPath}:/app/input_links.txt:ro" `
   -v "${downloads}:/app/music" `
-  -v "${projectPath}/.env:/app/.env:ro" `
   $ImageName `
   "input_links.txt" "/app/music" $extraArgs

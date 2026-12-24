@@ -12,10 +12,16 @@ services:
       - ./.spotdl:/root/.config/spotdl
       - ./links.txt:/app/links.txt
       - ./downloads:/app/downloads
-      - ./.env:/app/.env:ro
+    # Not a mount: where there is no .env, Docker made a folder of that name, and
+    # copying .env-example to it then failed (#166). Needs Compose 2.24 or later.
+    env_file: &settings
+      - path: .env
+        required: false
+    # These win over .env, which can hold the paths of a run without Docker.
     environment:
       - OUTPUT_DIR=/app/downloads
       - LINKS_FILE=/app/links.txt
+      - SPOTDL_BIN=/opt/spotdl/bin/spotdl
     restart: unless-stopped
 
   cli:
@@ -27,7 +33,9 @@ services:
       - ./.spotdl:/root/.config/spotdl
       - ./links.txt:/app/input_links.txt:ro
       - ./downloads:/app/music
-      - ./.env:/app/.env:ro
+    env_file: *settings
+    environment:
+      - SPOTDL_BIN=/opt/spotdl/bin/spotdl
     profiles:
       - cli
     command: ["input_links.txt", "/app/music"]

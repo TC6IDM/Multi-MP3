@@ -16,10 +16,19 @@ INPUT_FILE="${1:-links.txt}"
 shift 2>/dev/null || true
 EXTRA_ARGS=("$@")
 
-docker run --rm \
+# .env is optional, and Docker makes a folder in the place of a file that isn't there.
+if [ ! -f "$INPUT_FILE" ]; then
+  echo "There is no $INPUT_FILE here. Make one with a playlist link on each line." >&2
+  exit 1
+fi
+ENV_MOUNT=()
+if [ -f .env ]; then
+  ENV_MOUNT=(-v "$(pwd)/.env:/app/.env:ro")
+fi
+
+docker run --rm ${ENV_MOUNT[@]+"${ENV_MOUNT[@]}"} \
   -v "$(pwd)/.spotdl:/root/.config/spotdl" \
   -v "$(pwd)/$INPUT_FILE:/app/input_links.txt:ro" \
   -v "$(pwd)/downloads:/app/music" \
-  -v "$(pwd)/.env:/app/.env:ro" \
   "$IMAGE_NAME" \
   "input_links.txt" "/app/music" "${EXTRA_ARGS[@]}"

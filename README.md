@@ -37,7 +37,7 @@ No accounts or API keys are needed: spotdl reads Spotify without a developer app
 ## 🌐 Running the Web UI
 
 ```bash
-docker compose up -d --build web     # then open http://localhost:8080
+docker compose up -d --build web     # then open http://localhost:8080 (needs Compose 2.24 or later)
 docker compose logs -f web           # follow the server log
 docker compose down                  # stop
 ```
