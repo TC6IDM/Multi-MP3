@@ -7,6 +7,8 @@ import pytest
 
 import web_app
 from src import links
+from src.state import playlist_key
+from src.utils import clean_url, provider_for
 
 LOG = logging.getLogger("test-links")
 
@@ -69,6 +71,26 @@ def test_a_link_shown_as_off_is_never_downloaded(tmp_path, line):
     path = tmp_path / "some.txt"
     path.write_text(text, encoding="utf-8")
     assert links.read_links(path, LOG) == {"spotify": [on], "youtube": [], "soundcloud": []}
+
+
+@pytest.mark.parametrize("shared, link, provider", [
+    ("https://music.youtube.com/playlist?list=PL1&si=x", "https://www.youtube.com/playlist?list=PL1&si=x", "youtube"),
+    ("https://m.youtube.com/watch?v=a&list=PL1", "https://www.youtube.com/watch?v=a&list=PL1", "youtube"),
+    ("http://m.soundcloud.com/a/sets/b", "http://soundcloud.com/a/sets/b", "soundcloud"),
+    ("[Gym](https://m.soundcloud.com/a/sets/b)", "https://soundcloud.com/a/sets/b", "soundcloud"),
+    ("this one: https://soundcloud.com/a/sets/b.", "https://soundcloud.com/a/sets/b", "soundcloud"),
+    ("https://open.spotify.com/playlist/1?si=2,", "https://open.spotify.com/playlist/1?si=2", "spotify"),
+])
+def test_links_as_a_phone_shares_them(shared, link, provider):
+    assert clean_url(shared) == link and provider_for(link) == provider
+    # One playlist, whichever way it was shared
+    assert playlist_key(provider, link) == playlist_key(provider, link.replace("https://www.", "https://"))
+
+
+@pytest.mark.parametrize("line", ["https://notyoutube.com/x", "https://m.example.com/youtube.com/x",
+                                  "https://music.soundcloud.com/x", "https://evil-soundcloud.com/a"])
+def test_other_addresses_are_still_no_links(line):
+    assert clean_url(line) == ""
 
 
 def test_a_first_line_behind_a_byte_order_mark_is_still_a_link():

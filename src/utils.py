@@ -134,6 +134,15 @@ def write_safely(path: Path, data: bytes) -> None:
         raise
 
 
+# The hosts of each provider, and the one that a phone's address becomes. The apps'
+# Share buttons give the m. and music. ones, which were ignored without a word (#119).
+_LINK_HOSTS = (
+    (r"(?:www\.|m\.|music\.)?youtube\.com|(?:www\.)?youtu\.be", "www.youtube.com"),
+    (r"(?:www\.|m\.)?soundcloud\.com", "soundcloud.com"),
+    (r"(?:open\.)?spotify\.com", "open.spotify.com"),
+)
+
+
 def clean_url(line: str) -> str:
     """Extract a Spotify, SoundCloud, or YouTube URL from a plain or markdown line."""
     # Stripped first: an indented "#", or one behind the mark an older Notepad puts
@@ -142,31 +151,13 @@ def clean_url(line: str) -> str:
     if not line or line.startswith("#"):
         return ""
 
-    # YouTube markdown [text](youtube_url)
-    m_yt_md = re.search(r"\((https?://(?:www\.)?(?:youtube\.com|youtu\.be)/[^\s\)\]]+)\)", line)
-    if m_yt_md:
-        return m_yt_md.group(1)
-
-    # YouTube plain URLs
-    m_yt = re.search(r"https?://(?:www\.)?(?:youtube\.com|youtu\.be)/[^\s\)\]]+", line)
-    if m_yt:
-        return m_yt.group(0)
-
-    # SoundCloud
-    m_sc = re.search(r"https?://(?:www\.)?soundcloud\.com/[^\s\)\]]+", line)
-    if m_sc:
-        return m_sc.group(0)
-
-    # Spotify markdown [text](song_url)
-    m_sp_md = re.search(r"\((https?://(?:open\.)?spotify\.com/[^\s\)\]]+)\)", line)
-    if m_sp_md:
-        return m_sp_md.group(1)
-
-    # Spotify plain URLs
-    m_sp_plain = re.search(r"https?://(?:open\.)?spotify\.com/[^\s\)\]]+", line)
-    if m_sp_plain:
-        return m_sp_plain.group(0)
-
+    for hosts, canonical in _LINK_HOSTS:
+        address = rf"https?://(?:{hosts})/[^\s\)\]]+"
+        # The address of a markdown [text](address) before one in its text.
+        m = re.search(rf"\(({address})\)", line) or re.search(rf"({address})", line)
+        if m:
+            url = m.group(1).rstrip(".,;")          # "…, and https://….": the sentence's, not the link's
+            return re.sub(r"(?<=://)(?:m|music)\.[^/]+", canonical, url, count=1)
     return ""
 
 
