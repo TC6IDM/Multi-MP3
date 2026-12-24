@@ -116,7 +116,8 @@ class YouTubeMatcher:
         return found, closest
 
     def download(self, url: str, folder: Path, stem: str) -> Path | None:
-        """Download `url` as `folder/stem.mp3`; the file, or None if none appeared."""
+        """Download `url` as `folder/stem` plus the format's suffix; the file, or
+        None if none appeared."""
         folder.mkdir(parents=True, exist_ok=True)
         params = {**self._params, "paths": {"home": str(folder)},
                   "outtmpl": {"default": f"{stem}.%(ext)s"}}

@@ -17,6 +17,9 @@ import shutil
 import threading
 from pathlib import Path
 
+from mutagen import MutagenError
+
+from src.songfile import is_song, write_tags
 from src.state import DONE, StateStore
 
 
@@ -68,14 +71,17 @@ def copy_track(src: Path, dst: Path, tags: dict[str, str] | None = None) -> Path
     Written to a temporary name and swapped in, so an existing (stale) file at
     the destination is only replaced by a complete copy.
     """
-    from src.tidy import write_tags
-
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_name(f".{dst.name}.copying")
     shutil.copy2(src, tmp)
     try:
-        if src.suffix.lower() == ".mp3" and tags:
-            write_tags(tmp, tags)
+        if is_song(src) and tags:
+            try:
+                write_tags(tmp, tags)
+            except MutagenError as e:
+                # A damaged source. The callers skip a copy that fails with an
+                # OSError and download the song instead.
+                raise OSError(f"couldn't tag the copy: {e}") from e
         os.replace(tmp, dst)
     finally:
         tmp.unlink(missing_ok=True)

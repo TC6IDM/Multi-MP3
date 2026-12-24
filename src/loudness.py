@@ -26,6 +26,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from src.songfile import read_tag
+
 GAIN_TAG = "MULTIMP3_GAIN"
 STEP_DB = 20 * math.log10(2 ** 0.25)          # one global_gain step: 1.505 dB
 DEFAULT_TARGET_LUFS = -14.0                   # what Spotify and YouTube aim for
@@ -66,6 +68,11 @@ def measure(path: Path, timeout: int = 900) -> Loudness | None:
     if not math.isfinite(loudness.lufs) or loudness.lufs < -60:
         return None
     return loudness
+
+
+def can_level(path: Path) -> bool:
+    """MP3 only: an .m4a is AAC, which needs its own way of doing this (#219)."""
+    return path.suffix.lower() == ".mp3"
 
 
 def plan_steps(loudness: Loudness, target_lufs: float = DEFAULT_TARGET_LUFS) -> int:
@@ -256,20 +263,8 @@ def shift_gain(buf: bytearray, steps: int) -> int:
 
 def read_gain(path: Path) -> int | None:
     """Steps already applied to this file, or None if it was never levelled."""
-    from mutagen.id3 import ID3, ID3NoHeaderError
-
-    try:
-        frames = ID3(path, translate=False).getall(f"TXXX:{GAIN_TAG}")
-    except (ID3NoHeaderError, OSError, ValueError):
-        return None
-    except Exception:
-        return None
-    for f in frames:
-        text = str(f.text[0]) if f.text else ""
-        m = re.match(r"\s*([+-]?\d+)", text)
-        if m:
-            return int(m.group(1))
-    return None
+    m = re.match(r"\s*([+-]?\d+)", read_tag(path, f"TXXX:{GAIN_TAG}"))
+    return int(m.group(1)) if m else None
 
 
 def gain_text(steps: int, loudness: Loudness | None) -> str:

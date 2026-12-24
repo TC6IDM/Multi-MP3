@@ -105,7 +105,8 @@ main.py / web_app.py
 | `src/dedupe.py` | Done-track index across all records; copy + retag into another playlist. |
 | `src/tidy.py` | Clean titles, `(0001) Song.mp3` names, tags (`plan_for`), folder tidying + `_removed/`, background `Finisher`. |
 | `src/folders.py` | Which folder a playlist gets when another has its name (`claim_folder`). |
-| `src/loudness.py` | Lossless levelling: ffmpeg ebur128 measure, MP3 global_gain shift (mp3gain's method). |
+| `src/songfile.py` | Which files count as songs (`.mp3`, `.m4a`), and reading/writing their tags in either container. |
+| `src/loudness.py` | Lossless levelling (MP3 only so far): ffmpeg ebur128 measure, MP3 global_gain shift (mp3gain's method). |
 | `src/match.py` | Pure scoring of YouTube search results against a wanted song (title, length, artist, version words); `ACCEPT` threshold. |
 | `src/health.py` | Per-provider failure history in `.cache/health.json` → "update yt-dlp" advice. |
 | `src/links.py` | links.txt ⇄ entries (label, on/off, markdown) preserving raw lines. |
@@ -218,6 +219,10 @@ earlier versions are renamed the first time their playlist runs.
   `(0001) Song`, engine providers also TALB = playlist, TPE2 = playlist
   uploader, TRCK = position. Spotify keeps spotdl's album/track tags. The plan's
   `sig` is stored on the track (`tagged`) so unchanged tracks cost nothing.
+- **Tags are named by ID3 frame everywhere** (plans, records); `src/songfile.py` maps them
+  to MP4 atoms for an .m4a (TSOT is `sonm`, the gain marker a freeform atom). It tells the
+  two apart by content, because tags are written to temp files whose suffix says nothing.
+  Ask `is_song()`, never `suffix == ".mp3"`.
 - **Tags stay ID3v2.3** (what the library and iTunes use). mutagen's v2.3
   conversion deletes TSOT, so `write_tags` loads with `translate=False` and
   saves in the tag's own version. Never use `update_to_v23()`.
@@ -340,16 +345,18 @@ until its replacement is complete. This bit us once:
 | `SOUNDCLOUD_WORKERS` / `_RATE` / `_MAX_RATE` | 3 / 20 / 40 | Same for SoundCloud |
 | `SOUNDCLOUD_MAX_ATTEMPTS` / `YOUTUBE_MAX_ATTEMPTS` | 3 | Tries per track before failed |
 | `SOUNDCLOUD_CLIENT_ID` / `_TIMEOUT` / `_AUTH_TOKEN` | — / 90 / — | client-id override, lookup timeout, OAuth |
-| `AUDIO_QUALITY` / `AUDIO_FORMAT` | standard / mp3 | `small`, `standard`, `best`; the map is `_QUALITY` in `src/settings.py`. Format: mp3 only until #218 |
+| `AUDIO_QUALITY` / `AUDIO_FORMAT` | standard / mp3 | `small`, `standard`, `best`; the map is `_QUALITY` in `src/settings.py`. Format: `mp3` or `m4a`, see below |
 | `LEVEL_VOLUME` / `LEVEL_TARGET_LUFS` / `LEVEL_WORKERS` | 1 / −14 / ≤4 | Lossless volume levelling on/off, target, parallel ffmpeg |
 
-**Format:** MP3 only for now, but AAC/.m4a is coming. The owner tested AAC .m4a
-(and Apple Lossless) through CopyTrans → Apple Music on 2026-12-19: plays, clean
-title, artist, album, cover, and the sort title (`sonm`) keeps playlist order
-(#16). AAC is SoundCloud's and YouTube's native codec, so keeping it skips the
-lossy MP3 re-encode and is ~35-45% smaller. The build is #218 (engine + tags),
-#219 (levelling AAC) and #220 (spotdl) under #29; MP3 stays the default until
-they land, existing MP3s are never converted.
+**Format:** MP3 by default; `AUDIO_FORMAT=m4a` keeps the source's AAC (#218). The owner
+tested AAC .m4a (and Apple Lossless) through CopyTrans → Apple Music on 2026-12-19:
+plays, clean title, artist, album, cover, and the sort title (`sonm`) keeps playlist
+order (#16). AAC is SoundCloud's (160 kbps) and YouTube's (128 kbps) native codec, so
+keeping it skips the lossy MP3 re-encode and is ~35-45% smaller. Still to come:
+#219 (levelling AAC) and #220 (spotdl), both under #29; MP3 stays the default until
+they land. Existing MP3s are never converted, and a playlist can hold both. A source
+with no AAC is encoded to it (never Opus: Apple Music can't play it), except an
+MP3-only SoundCloud track, which stays an MP3.
 
 ## Windows notes
 

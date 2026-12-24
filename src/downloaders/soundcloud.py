@@ -47,8 +47,9 @@ class SoundCloudDownloader:
         args = [
             # SoundCloud has been retiring its mp3 transcodings. scdl's
             # --onlymp3 failed outright on tracks without one; prefer mp3 (no
-            # re-encode) and fall back to the AAC stream, converted below.
-            "-f", "ba[format_id*=mp3]/ba",
+            # re-encode) and fall back to the AAC stream, converted below. For
+            # m4a, Audio asks for the AAC stream itself.
+            *(["-f", "ba[format_id*=mp3]/ba"] if self.audio.format == "mp3" else []),
             "--extractor-args", "soundcloud:formats=*_aac,*_mp3",
             *self.audio.ytdlp_args,
             "--embed-metadata", "--embed-thumbnail",

@@ -106,7 +106,7 @@ Speed tuning is covered under [Speed and rate limiting](#speed-and-rate-limiting
 | `POST` | `/api/state/retry` | Give failed and unavailable tracks another go |
 | `GET` | `/api/report/failed`, `/api/report/failed.txt` | Everything that couldn't be downloaded, with search links |
 | `GET` / `POST` | `/api/system`, `/api/system/update-ytdlp`, `/api/system/cleanup`, `/api/system/test-notification` | Maintenance |
-| `GET` | `/api/files`, `/api/files/{path}/download`, `/api/covers/{name}` | File browser, MP3 streaming, cover art |
+| `GET` | `/api/files`, `/api/files/{path}/download`, `/api/covers/{name}` | File browser, song streaming, cover art |
 
 Interactive docs are served at `/docs`.
 
@@ -175,7 +175,7 @@ New downloads arrive finished. Files already on disk are renamed the next time t
 
 Songs already on your iPhone keep their old tags. To get the clean titles and the order there, remove the playlist on the phone and add the folder again.
 
-**Format:** everything is MP3, because that's what's known to work with CopyTrans and Apple Music. AAC (`.m4a`) would be better quality for the same size, since SoundCloud and YouTube both serve AAC natively and MP3 means converting it. It could be offered later once it's been tested end to end on the phone.
+**Format:** MP3 by default. `AUDIO_FORMAT=m4a` in `.env` keeps the AAC that YouTube and SoundCloud already serve instead of converting it: no quality is lost and files are about a third smaller. It isn't finished: `.m4a` files are tagged but **not volume-levelled** yet, and Spotify songs still come out as MP3. Changing the format only affects new downloads. Songs you have are never converted or fetched again, and one playlist can hold both. Resetting a playlist re-downloads it in the current format.
 
 ### Songs removed from a playlist
 
@@ -228,7 +228,7 @@ One setting for every download, whichever service it comes from: `--quality` on 
 | `standard` (default) | about 225–250 kbps | 128 kbps |
 | `best` | about 245–285 kbps | about 245 kbps |
 
-Where it says "about", the rate varies with the song. The setting only applies to new downloads: songs you already have stay as they are until you reset them. A SoundCloud track that is already an MP3 at the source is kept as it is at every setting. The setting replaces a `bitrate` in spotdl's own `config.json`.
+Where it says "about", the rate varies with the song. `.m4a` files (see Format above) keep the source's own rate, about 128–160 kbps, whichever quality is set. The setting only applies to new downloads: songs you already have stay as they are until you reset them. A SoundCloud track that is already an MP3 at the source is kept as it is at every setting. The setting replaces a `bitrate` in spotdl's own `config.json`.
 
 ---
 

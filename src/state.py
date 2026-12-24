@@ -24,6 +24,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from src.songfile import is_song
+
 PENDING = "pending"
 DONE = "done"
 FAILED = "failed"
@@ -82,7 +84,7 @@ def read_legacy_archive(path: Path) -> set[str]:
 
 
 def index_files(folder: Path) -> dict[int, Path]:
-    """Map each leading track number in a playlist folder to its MP3.
+    """Map each leading track number in a playlist folder to its song file.
 
     Every provider names files "<position> …", so the number is how existing
     downloads are matched to playlist entries when there is no record yet. Two
@@ -95,7 +97,7 @@ def index_files(folder: Path) -> dict[int, Path]:
     except OSError:
         return {}
     for p in entries:
-        if p.suffix.lower() != ".mp3" or p.name.startswith("."):
+        if not is_song(p) or p.name.startswith("."):
             continue
         m = _INDEX_RE.match(p.name)
         if not m:
@@ -352,7 +354,7 @@ class PlaylistState:
         """Send done tracks whose file has since been deleted back to pending.
 
         Replaces the old advice to delete an .archive/ file by hand: deleting
-        the MP3 is now enough to have it fetched again.
+        the file is now enough to have it fetched again.
         """
         healed = 0
         with self._lock:

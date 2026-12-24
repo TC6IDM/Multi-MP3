@@ -17,7 +17,7 @@ Per playlist:
   2. reconcile — the state record says which tracks are done; those cost nothing
   3. queue     — everything else goes to the provider's workers
   4. record    — each finished track is written to the record immediately
-  5. finish    — named "(0001) Title.mp3", tagged and levelled (src/tidy.py)
+  5. finish    — named "(0001) Title.mp3" (or .m4a), tagged and levelled (src/tidy.py)
 """
 
 from __future__ import annotations
@@ -737,7 +737,7 @@ class YtDlpEngine:
         pl = item.pl
         assert pl.state is not None
         st = pl.state
-        plan = plan_for(st, st.track(item.key) or {})
+        plan = plan_for(st, st.track(item.key) or {}, suffix=staged.suffix)
         finished = None
         try:
             # Tagged and levelled while still in staging, so the file that
@@ -790,7 +790,7 @@ class YtDlpEngine:
         src = self.done_index.find(self.provider, item.entry.get("id"), not_in=target_dir)
         if src is None:
             return False
-        plan = plan_for(pl.state, known)
+        plan = plan_for(pl.state, known, suffix=src.suffix)      # copied in the format it has
         try:
             path = copy_track(src, target_dir / (plan.name or src.name), plan.tags)
         except OSError as e:

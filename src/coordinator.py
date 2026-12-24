@@ -261,7 +261,7 @@ class Coordinator:
             src = self.done_index.find("spotify", t["id"], not_in=target_dir)
             if src is None:
                 continue
-            plan = plan_for(st, t)
+            plan = plan_for(st, t, suffix=src.suffix)      # copied in the format it has
             try:
                 dst = copy_track(src, target_dir / (plan.name or src.name), plan.tags)
             except OSError as e:

@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 
 from src import tidy
 from src.downloaders.base import BaseDownloader
+from src.songfile import is_song
 from src.state import DONE, FAILED, PENDING, UNAVAILABLE, PlaylistState, StateStore
 from src.utils import spotdl_command, spotdl_python
 
@@ -206,7 +207,7 @@ class SpotifyDownloader(BaseDownloader):
         by_name: dict[str, Path] = {}
         try:
             for p in directory.iterdir():
-                if p.suffix.lower() == ".mp3" and p.is_file():
+                if is_song(p) and p.is_file():
                     by_name.setdefault(_norm(_LEADING_NUMBER.sub("", p.stem)), p)
         except OSError:
             return {}
@@ -318,12 +319,13 @@ class SpotifyDownloader(BaseDownloader):
 
     @staticmethod
     def _looks_truncated(path: Path, duration_ms: int) -> bool:
-        """True for an MP3 cut off mid-write (spotdl killed during conversion)."""
+        """True for a file cut off mid-write (spotdl killed during conversion)."""
         if not duration_ms:
             return False
         try:
             from mutagen.mp3 import MP3
-            info: Any = MP3(path).info
+            from mutagen.mp4 import MP4
+            info: Any = (MP4 if path.suffix.lower() == ".m4a" else MP3)(path).info
             length = float(info.length)
         except Exception:
             return True   # unreadable — not something to call done

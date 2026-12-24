@@ -14,6 +14,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from src.songfile import is_song
 from src.utils import deno_path, spotdl_command, spotdl_python
 
 # yt-dlp's extractors break whenever a site changes, and a fix usually ships
@@ -150,7 +151,7 @@ def cleanup(output_dir: Path, busy: bool = False, error_age_days: int = 30) -> d
         # spotdl killed mid-song leaves its download (.webm) and cover art
         # (.webp) beside the MP3s, and never comes back for them. A day old,
         # so a spotdl run still going in another process keeps its files.
-        # Only those two extensions, only in playlist folders: never an MP3.
+        # Only those two extensions, only in playlist folders: never a song.
         day_ago = time.time() - 86400
         for pattern in ("*/*.webm", "*/*.webp"):
             for p in output_dir.glob(pattern):
@@ -171,11 +172,11 @@ def cleanup(output_dir: Path, busy: bool = False, error_age_days: int = 30) -> d
 
 
 def folder_stats(folder: Path) -> tuple[int, int]:
-    """(mp3 count, total bytes) for one playlist folder."""
+    """(song count, total bytes) for one playlist folder."""
     count = size = 0
     try:
         for p in folder.iterdir():
-            if p.suffix.lower() == ".mp3":
+            if is_song(p):
                 try:
                     size += p.stat().st_size
                     count += 1

@@ -55,9 +55,10 @@ _QUALITY = {
 }
 QUALITIES = tuple(_QUALITY)
 DEFAULT_QUALITY = "standard"
-# What every download path can produce. "m4a" joins once the engine and spotdl
-# can keep a source's AAC as it is (#218, #220).
-FORMATS = ("mp3",)
+# "m4a" keeps the AAC that YouTube and SoundCloud serve, so nothing is encoded
+# a second time and files are about a third smaller. MP3 stays the default until
+# AAC can be levelled (#219) and spotdl can keep it too (#220).
+FORMATS = ("mp3", "m4a")
 DEFAULT_FORMAT = "mp3"
 
 
@@ -69,12 +70,23 @@ class Audio:
     format: str = DEFAULT_FORMAT
 
     @property
+    def suffix(self) -> str:
+        return f".{self.format}"
+
+    @property
     def ytdlp_args(self) -> list[str]:
-        return ["-x", "--audio-format", self.format, "--audio-quality", _QUALITY[self.quality][0]]
+        quality = ["--audio-quality", _QUALITY[self.quality][0]]
+        if self.format == "m4a":
+            # AAC as the source has it: yt-dlp only copies it into the .m4a, and
+            # the quality plays no part. A source with no AAC is encoded to it
+            # (never kept as Opus, which Apple Music can't play), except an
+            # MP3-only SoundCloud track: that stays the MP3 it is.
+            return ["-f", "ba[acodec^=mp4a]/ba/b", "-x", "--audio-format", "mp3>mp3/m4a", *quality]
+        return ["-x", "--audio-format", self.format, *quality]
 
     @property
     def spotdl_args(self) -> list[str]:
-        return ["--format", self.format, "--bitrate", _QUALITY[self.quality][1]]
+        return ["--format", "mp3", "--bitrate", _QUALITY[self.quality][1]]      # m4a: #220
 
 
 def _env_choice(name: str, choices: tuple[str, ...], default: str,

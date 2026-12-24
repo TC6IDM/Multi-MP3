@@ -291,12 +291,12 @@ class BaseDownloader(ABC):
 
         out_dir = self.output_dir / playlist_dir
         out_dir.mkdir(parents=True, exist_ok=True)
-        target = out_dir / f"{stem}.mp3"
+        target = out_dir / f"{stem}{self.audio.suffix}"
         # Downloaded under a temporary name and moved into place only when
         # complete, so neither a stale copy nor a half-written file can pass
         # for a recovered track.
         temp_stem = f".{stem}.recovering"
-        temp = out_dir / f"{temp_stem}.mp3"
+        temp = out_dir / f"{temp_stem}{self.audio.suffix}"
 
         # Retry chatter belongs to the playlist that owns the track, not the
         # global log, so it goes through on_log when one is supplied.

@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from src import loudness
+from src.songfile import is_song, read_tag, song_suffix, tags_differ, write_tags
 from src.state import DONE, PENDING, PlaylistState
 
 WIDTH = 4
@@ -147,15 +148,15 @@ def sort_title(number: int, title: str) -> str:
     return f"({number:0{WIDTH}d}) {title}"
 
 
-def file_name(number: int, title: str) -> str:
-    return f"({number:0{WIDTH}d}) {safe_filename(title) or 'Track'}.mp3"
+def file_name(number: int, title: str, suffix: str = ".mp3") -> str:
+    return f"({number:0{WIDTH}d}) {safe_filename(title) or 'Track'}{suffix}"
 
 
 @dataclass
 class Plan:
     """The name and tags one track's file should have."""
     name: str | None                  # file name, or None to keep the one it has
-    tags: dict[str, str] = field(default_factory=dict)   # ID3 frame → text
+    tags: dict[str, str] = field(default_factory=dict)   # ID3 frame → text (songfile.py maps it to .m4a)
 
     @property
     def sig(self) -> str:
@@ -190,8 +191,13 @@ def song_for(provider: str, t: dict[str, Any]) -> tuple[str, str | None]:
     return title, artist
 
 
-def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "") -> Plan:
+def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
+             suffix: str | None = None) -> Plan:
+    """The name and tags for a track. The name keeps the format of the file the
+    record has; `suffix` says it for a file that isn't on record yet, which
+    after a reset can differ from the old copy the record still points at."""
     provider = st.provider
+    suffix = song_suffix(f"x{suffix}" if suffix else t.get("file"))
     # Spotify albums are numbered by track number; artist pages and single
     # tracks have no number at all (file_index None): their order means
     # nothing, so they are named after the song alone (see below).
@@ -217,7 +223,7 @@ def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "") -> 
     name = None
     if number and title:
         tags["TSOT"] = sort_title(int(number), title)
-        name = file_name(int(number), title)
+        name = file_name(int(number), title, suffix)
     elif provider == "spotify" and title:
         # They used to keep spotdl's "Song - Artist.mp3". "Song.mp3" now, like
         # every other file, unless another song in the record has the same
@@ -226,7 +232,7 @@ def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "") -> 
         same = sum(1 for o in st.ordered() if _norm(str(o.get("title") or "")) == _norm(title))
         artists = ", ".join(a for a in (t.get("artists") or []) if a)
         label = f"{title} - {artists}" if same > 1 and artists else title
-        name = f"{safe_filename(label) or 'Track'}.mp3"
+        name = f"{safe_filename(label) or 'Track'}{suffix}"
     return Plan(name, tags)
 
 
@@ -255,62 +261,6 @@ def _could_be(mangled: str, title: str) -> bool:
     return re.fullmatch(".*".join(pieces), _norm(title)) is not None
 
 
-def _frame_text(frame: Any) -> str:
-    return "/".join(str(x) for x in getattr(frame, "text", []) or [])
-
-
-def read_tag(path: Path, frame_id: str) -> str:
-    from mutagen.id3 import ID3
-
-    try:
-        frames = ID3(path, translate=False).getall(frame_id)
-    except Exception:
-        return ""
-    return _frame_text(frames[0]) if frames else ""
-
-
-def tags_differ(path: Path, tags: dict[str, str]) -> bool:
-    from mutagen.id3 import ID3
-
-    try:
-        id3 = ID3(path, translate=False)
-    except Exception:
-        return bool(tags)
-    for frame_id, value in tags.items():
-        frames = id3.getall(frame_id)
-        if (_frame_text(frames[0]) if frames else "") != value:
-            return True
-    return False
-
-
-def write_tags(path: Path, tags: dict[str, str]) -> None:
-    """Set these frames, leaving every other tag (artwork included) alone.
-
-    Saved in the tag's own version. The library is ID3v2.3, which is what
-    iTunes writes, and iTunes puts its sort title (TSOT) in v2.3 tags too —
-    but mutagen's v2.3 conversion strips TSOT as v2.4-only, so tags are read
-    untranslated and written back as they came.
-    """
-    from mutagen.id3 import ID3, TXXX, Frames, ID3NoHeaderError
-
-    try:
-        id3 = ID3(path, translate=False)
-        version = 4 if id3.version >= (2, 4, 0) else 3
-        if id3.version < (2, 3, 0):
-            id3, version = ID3(path), 4      # v2.2 frames can't be written as v2.3
-    except ID3NoHeaderError:
-        id3, version = ID3(), 3
-    for frame_id, value in tags.items():
-        id3.delall(frame_id)
-        if not value:
-            continue
-        if frame_id.startswith("TXXX:"):
-            id3.add(TXXX(encoding=3, desc=frame_id[5:], text=[value]))
-        else:
-            id3.add(Frames[frame_id](encoding=3, text=[value]))
-    id3.save(path, v2_version=version)
-
-
 @dataclass
 class Finished:
     gain: int | None        # 1.5 dB steps applied (None: volume not looked at)
@@ -319,14 +269,16 @@ class Finished:
 
 def finish_file(path: Path, tags: dict[str, str], *, level: bool,
                 target: float = loudness.DEFAULT_TARGET_LUFS) -> Finished:
-    """Bring one MP3's tags and volume up to date in a single atomic rewrite.
+    """Bring one song's tags and volume up to date in a single atomic rewrite.
 
     The new version is built next to the file and swapped in only when it is
     complete — and, if the volume changed, only once ffmpeg confirms it
-    decodes exactly as much louder or quieter as intended.
+    decodes exactly as much louder or quieter as intended. A file loudness.py
+    can't level yet (.m4a, #219) is tagged and left without a gain, so it is
+    still seen as not levelled once that works.
     """
     gain = loudness.read_gain(path)
-    need_level = level and gain is None
+    need_level = level and gain is None and loudness.can_level(path)
     if not need_level and not tags_differ(path, tags):
         return Finished(gain, False)
 
@@ -406,10 +358,10 @@ _NUMBER_PREFIX = re.compile(r"^\s*\(?(\d+)\)?\s")
 
 
 def numbered_files(folder: Path) -> list[Path]:
-    """Every "(0001) …" / "0001 …" MP3 in a folder (not just one per number)."""
+    """Every "(0001) …" / "0001 …" song in a folder (not just one per number)."""
     try:
         return sorted(p for p in folder.iterdir()
-                      if p.suffix.lower() == ".mp3" and not p.name.startswith(".")
+                      if is_song(p) and not p.name.startswith(".")
                       and _NUMBER_PREFIX.match(p.name))
     except OSError:
         return []
@@ -520,7 +472,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
         when tracks move position);
       - songs that left the source playlist move to _removed/<folder>/, and
         come back if they're added again;
-      - numbered MP3s no track owns — songs removed before this existed — join
+      - numbered songs no track owns — songs removed before this existed — join
         them, so the folder holds exactly the playlist. Skipped for a folder
         another playlist shares, and never touches a file written since
         `since` (this run's own downloads).
@@ -630,7 +582,8 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
     for key, src, dst in moves:
         if dst.exists() and dst.resolve() in sources:
             try:
-                spot = _move(src, src.with_name(f".tidy-{hashlib.sha1(key.encode()).hexdigest()[:10]}.mp3"))
+                spot = _move(src, src.with_name(
+                    f".tidy-{hashlib.sha1(key.encode()).hexdigest()[:10]}{src.suffix}"))
             except OSError as e:
                 warn(f"⚠️ Couldn't rename {src.name}: {e}")
                 continue
@@ -748,7 +701,7 @@ class Finisher:
     def needs(self, st: PlaylistState, t: dict[str, Any]) -> bool:
         if t.get("status") != DONE or not t.get("file"):
             return False
-        if self.level and t.get("gain") is None:
+        if self.level and t.get("gain") is None and loudness.can_level(Path(t["file"])):
             return True
         return t.get("tagged") != plan_for_file(st, t).sig
 

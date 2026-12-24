@@ -80,9 +80,9 @@ def test_a_chosen_quality_beats_the_environment(monkeypatch):
 
 def test_a_typo_in_the_environment_falls_back_and_says_so(monkeypatch, caplog):
     monkeypatch.setenv("AUDIO_QUALITY", "huge")
-    monkeypatch.setenv("AUDIO_FORMAT", "m4a")      # not until #218
+    monkeypatch.setenv("AUDIO_FORMAT", "opus")      # Apple Music can't play it
     assert audio(logger=LOG) == Audio("standard", "mp3")
-    assert "AUDIO_QUALITY=huge" in caplog.text and "AUDIO_FORMAT=m4a" in caplog.text
+    assert "AUDIO_QUALITY=huge" in caplog.text and "AUDIO_FORMAT=opus" in caplog.text
 
 
 @pytest.mark.parametrize("quality,ytdlp,spotdl", [("small", "5", "96k"), ("standard", "1", "128k"), ("best", "0", "0")])

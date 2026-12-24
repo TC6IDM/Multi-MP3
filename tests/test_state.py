@@ -181,9 +181,9 @@ def test_read_legacy_archive(tmp_path):
     assert read_legacy_archive(tmp_path / "missing.txt") == set()
 
 
-def test_index_files_maps_leading_numbers_to_mp3s(tmp_path):
-    for name in ("0001 A - x.mp3", "002 B - y.mp3", "notes.txt", "C - no number.mp3", "0003 x.m4a"):
+def test_index_files_maps_leading_numbers_to_songs(tmp_path):
+    for name in ("0001 A - x.mp3", "002 B - y.mp3", "notes.txt", "C - no number.mp3", "0003 x.m4a", "0004 x.webm"):
         (tmp_path / name).write_bytes(b"x")
     found = index_files(tmp_path)
-    assert sorted(found) == [1, 2]
+    assert sorted(found) == [1, 2, 3]
     assert found[2].name == "002 B - y.mp3"

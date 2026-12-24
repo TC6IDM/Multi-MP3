@@ -28,6 +28,7 @@ from src.event_bus import EventBus
 from src.job_manager import Job, JobManager
 from src.notify import notify, run_summary
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio
+from src.songfile import MEDIA_TYPES, is_song
 from src.state import FAILED, PENDING, UNAVAILABLE, StateStore
 from src.tidy import REMOVED_DIR
 from src.utils import clean_url, deno_path, get_spotify_creds, provider_for, spotdl_command
@@ -270,7 +271,7 @@ def playlist_page(name: str):
     tracks: list[dict[str, Any]] = []
     if playlist_dir.is_dir():
         for f in sorted(playlist_dir.iterdir()):
-            if f.suffix.lower() == ".mp3":
+            if is_song(f):
                 tracks.append({
                     "name": f.stem,
                     "path": f.relative_to(DEFAULT_OUTPUT).as_posix(),
@@ -624,7 +625,9 @@ def api_library():
                       "cover": _cover_for(name, name)})
     items.sort(key=lambda s: (s.get("name") or "").lower())
     removed_files = removed_bytes = 0
-    for f in (DEFAULT_OUTPUT / REMOVED_DIR).rglob("*.mp3"):
+    for f in (DEFAULT_OUTPUT / REMOVED_DIR).rglob("*"):
+        if not is_song(f):
+            continue
         try:
             removed_bytes += f.stat().st_size
             removed_files += 1
@@ -697,20 +700,21 @@ def api_list_files(path: str = ""):
             "is_dir": entry.is_dir(),
             "size_mb": round(entry.stat().st_size / (1024 * 1024), 1) if entry.is_file() else 0,
             "path": entry.relative_to(DEFAULT_OUTPUT).as_posix(),
-            "mp3_count": len(list(entry.glob("*.mp3"))) if entry.is_dir() else 0,
+            # Every song, .m4a too; the name is from when they were all MP3s.
+            "mp3_count": sum(map(is_song, entry.iterdir())) if entry.is_dir() else 0,
         })
     return items
 
 
 @app.get("/api/files/{path:path}/download")
 def api_download_file(path: str):
-    """Stream an MP3 file for playback/download."""
+    """Stream a song for playback/download."""
     file_path = _safe_path(path)
     if not file_path.is_file():
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(
         str(file_path),
-        media_type="audio/mpeg",
+        media_type=MEDIA_TYPES.get(file_path.suffix.lower(), "audio/mpeg"),
         filename=file_path.name,
         content_disposition_type="inline",
     )
