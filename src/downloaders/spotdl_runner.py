@@ -49,7 +49,8 @@ MARKER = "@@MULTIMP3_SONGS@@"
 GONE_MARKER = "@@MULTIMP3_GONE@@"
 ABORTED = 3     # the exit code when there was no answer to go on
 FIELDS = ("url", "song_id", "name", "artists", "duration", "album_name", "track_number",
-          "disc_number", "list_name", "list_url", "list_position", "list_length", "cover_url", "explicit")
+          "disc_number", "list_name", "list_url", "list_position", "list_length", "cover_url", "explicit",
+          "isrc", "year")
 
 
 def in_folder(template: str, folder: str) -> str:

@@ -388,9 +388,10 @@ class PlaylistState:
                 # Provider extras: the source URL (Spotify's skip list is by
                 # URL), the expected length (spots files cut off mid-write),
                 # the number in the filename when it isn't the playlist
-                # position (albums use the album track number), and whether
-                # the song swears (a recovered one mustn't be the clean cut).
-                for extra in ("url", "duration_ms", "file_index", "explicit"):
+                # position (albums use the album track number), whether the
+                # song swears (a recovered one mustn't be the clean cut), and
+                # what else Spotify says that names the recording.
+                for extra in ("url", "duration_ms", "file_index", "explicit", "disc", "isrc", "year"):
                     if e.get(extra) is not None:
                         t[extra] = e[extra]
                 fresh[key] = t

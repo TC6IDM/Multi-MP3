@@ -17,7 +17,7 @@ from src.downloaders.spotify import SpotifyDownloader, link_kind, spotdl_folder_
 from src.lanes import ui_tracks
 from src.models import CODE_FAILED, CODE_OK, CODE_PARTIAL, LinkResult
 from src.state import DONE, FAILED, PENDING, StateStore
-from src.tidy import Finisher
+from src.tidy import Finisher, tidy_playlist
 from src.tui import DownloadProgress
 
 LINK = "https://open.spotify.com/playlist/0SeWUhJeF037ZDWZeBxEZl?si=x"
@@ -732,3 +732,43 @@ def test_old_files_go_back_even_when_the_lane_crashes(tmp_path, monkeypatch):
     assert lane.run_link(LINK, 1, 1).code == CODE_FAILED
     coord.finisher.close()
     assert seen == [[]] and sorted(p.name for p in (tmp_path / "PL").iterdir()) == names
+
+
+def test_the_second_disc_of_an_album_counts_on(tmp_path):
+    album = songs(5, "Album")
+    for s, (disc, number, name) in zip(album, [(1, 1, "Intro"), (1, 3, "Home"), (2, 1, "Intro Again"),
+                                               (2, 2, "Away"), (3, 1, "Outro")], strict=True):
+        s.update(disc_number=disc, track_number=number, name=name, isrc=f"X{number}", year=2024)
+    link = "https://open.spotify.com/album/abc"
+    d = SpotifyDownloader(tmp_path, LOG)
+
+    # As it was: two songs with number 1, on record as done
+    st = StateStore(tmp_path).open("spotify", link)
+    st.update_meta(name="Album", folder="Album", url=link)
+    st.sync_tracks([{**t, "file_index": s["track_number"]}
+                    for t, s in zip(d.tracks_from_songs(album, "album"), album, strict=True)])
+    for t in st.ordered():
+        name = f"({t['file_index']:04d}) {t['title']}.mp3"
+        st.mark(t["key"], DONE, file=old_file(tmp_path / "Album", name))
+
+    tracks = d.tracks_from_songs(album, "album")
+    assert [t["file_index"] for t in tracks] == [1, 3, 4, 5, 6]
+    assert [t["file_index"] for t in d.tracks_from_songs(album, "playlist")] == [1, 2, 3, 4, 5]
+    st = d.prepare_state(StateStore(tmp_path), link, "Album", "Album", tracks)
+    assert d.to_skip(st, tracks) == [0, 1, 2, 3, 4]             # nothing is downloaded again
+    tidy_playlist(st, since=time.time())
+    assert sorted(p.name for p in (tmp_path / "Album").iterdir()) == [
+        "(0001) Intro.mp3", "(0003) Home.mp3", "(0004) Intro Again.mp3", "(0005) Away.mp3", "(0006) Outro.mp3"]
+    assert {k: st.track("id3")[k] for k in ("disc", "isrc", "year")} == {"disc": 2, "isrc": "X1", "year": 2024}
+
+
+def test_spotdls_own_file_of_a_second_disc_is_found(tmp_path):
+    album = songs(4, "Album")
+    for s, (disc, number) in zip(album, [(1, 1), (1, 2), (2, 1), (2, 2)], strict=True):
+        s.update(disc_number=disc, track_number=number)
+        old_file(tmp_path / "Album", f"{number:02d} {s['name']} - A.m4a")
+    d = SpotifyDownloader(tmp_path, LOG)
+    found = d.match_files("Album", d.tracks_from_songs(album, "album"))
+    assert {k: p.name for k, p in found.items()} == {
+        "id1": "01 Song 1 - A.m4a", "id2": "02 Song 2 - A.m4a",
+        "id3": "01 Song 3 - A.m4a", "id4": "02 Song 4 - A.m4a"}

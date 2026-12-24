@@ -146,10 +146,18 @@ class SpotifyDownloader(BaseDownloader):
         """spotdl's song list → the record's track entries."""
         out: list[dict[str, Any]] = []
         seen: set[str] = set()
+        # Every disc of an album starts at 1 again, which gave two songs the same
+        # number. The second disc counts on from where the first one ends (#114).
+        ends: dict[int, int] = {}
+        for s in songs if kind == "album" else ():
+            disc = int(s.get("disc_number") or 1)
+            ends[disc] = max(ends.get(disc, 0), int(s.get("track_number") or 0))
         for i, s in enumerate(songs, 1):
             pos = int(s.get("list_position") or i)
             key = key_for(str(s.get("song_id") or s.get("url") or f"pos-{pos}"), seen)
-            file_index = (int(s["track_number"]) if kind == "album" and s.get("track_number")
+            disc = int(s.get("disc_number") or 1)
+            before = sum(end for d, end in ends.items() if d < disc)
+            file_index = (before + int(s["track_number"]) if kind == "album" and s.get("track_number")
                           else pos if kind == "playlist" else None)
             out.append({
                 "key": key, "index": pos, "num": pos, "id": str(s.get("song_id") or ""),
@@ -157,6 +165,7 @@ class SpotifyDownloader(BaseDownloader):
                 "artists": [a for a in (s.get("artists") or []) if a],
                 "duration_ms": int(float(s.get("duration") or 0) * 1000),
                 "file_index": file_index, "explicit": bool(s.get("explicit")),
+                "disc": disc, "isrc": s.get("isrc") or None, "year": s.get("year") or None,
             })
         return out
 
