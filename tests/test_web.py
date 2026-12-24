@@ -168,10 +168,27 @@ def test_links_entries_and_structured_save(client):
     entries = data["entries"]
     entries[0]["label"] = "new label"
     entries[1]["enabled"] = True
-    saved = client.put("/api/links", json={"entries": entries}).json()
+    saved = client.put("/api/links", json={"entries": entries, "version": data["version"]}).json()
     assert saved["text"] == ("# mixes\nhttps://soundcloud.com/a/sets/b new label\n"
                              "https://open.spotify.com/playlist/X\n")
     assert saved["parsed"]["total"] == 2
+    assert saved["version"] == client.get("/api/links").json()["version"] != data["version"]
+
+
+@pytest.mark.parametrize("save", ["entries", "text"])
+def test_a_save_from_an_older_page_changes_nothing(client, save):
+    path = web_app.DEFAULT_LINKS
+    path.write_text("https://soundcloud.com/a/sets/b\nhttps://soundcloud.com/a/sets/c\n", encoding="utf-8")
+    page = client.get("/api/links").json()
+    by_hand = "# a note\nhttps://soundcloud.com/a/sets/new\n" + path.read_text(encoding="utf-8")
+    path.write_text(by_hand, encoding="utf-8")
+    for version in ({"version": page["version"]}, {}):
+        r = client.put("/api/links", json={save: page[save], **version})
+        assert r.status_code == 409 and "somewhere else" in r.json()["detail"]
+        assert r.json()["text"] == by_hand and len(r.json()["entries"]) == 3
+        assert path.read_text(encoding="utf-8") == by_hand
+    assert client.put("/api/links", json={save: r.json()[save], "version": r.json()["version"]}).status_code == 200
+    assert path.read_text(encoding="utf-8") == by_hand
 
 
 # ── Library, covers, failed-tracks report ─────────────────────────────

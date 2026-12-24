@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import hashlib
 import json
 import logging
 import os
@@ -18,7 +19,7 @@ from urllib.parse import quote, quote_plus
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from src import events, health, loudness, maintenance
@@ -323,6 +324,16 @@ def _read_links() -> str:
     return DEFAULT_LINKS.read_text(encoding="utf-8") if DEFAULT_LINKS.is_file() else ""
 
 
+def _links_version(text: str) -> str:
+    """Changes whenever links.txt does. A save names the version it was made on."""
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _links_data(text: str) -> dict[str, Any]:
+    return {"text": text, "version": _links_version(text), "parsed": parse_link_counts(text),
+            "entries": _link_entries(text)}
+
+
 def _link_entries(text: str) -> list[dict[str, Any]]:
     """The Dashboard's link list, each with its playlist's sync state."""
     store = StateStore(DEFAULT_OUTPUT)
@@ -338,8 +349,7 @@ def _link_entries(text: str) -> list[dict[str, Any]]:
 
 @app.get("/api/links")
 def api_get_links():
-    text = _read_links()
-    return {"text": text, "parsed": parse_link_counts(text), "entries": _link_entries(text)}
+    return _links_data(_read_links())
 
 
 @app.post("/api/links/parse")
@@ -354,9 +364,17 @@ async def api_parse_links(data: dict[str, str]):
 
 @app.put("/api/links")
 def api_put_links(data: dict[str, Any]):
-    """Save links.txt — raw text, or the Dashboard's list of entries."""
+    """Save links.txt — raw text, or the Dashboard's list of entries.
+
+    Only if the file is still the one the page saw (`version`, from the GET).
+    Its entries are told apart by line number: after a line was added by hand,
+    a save from an older page deleted one playlist and doubled another (#116).
+    """
+    current = _read_links()
+    if data.get("version") != _links_version(current):
+        return JSONResponse(status_code=409, content={
+            "detail": "links.txt was changed somewhere else since this page read it.", **_links_data(current)})
     if "entries" in data:
-        current = _read_links()
         entries = data.get("entries")
         if not isinstance(entries, list):
             raise HTTPException(status_code=400, detail="entries must be a list")
@@ -364,8 +382,7 @@ def api_put_links(data: dict[str, Any]):
     else:
         text = str(data.get("text", ""))
     links_file.save(DEFAULT_LINKS, text)
-    return {"saved": True, "text": text, "parsed": parse_link_counts(text),
-            "entries": _link_entries(text)}
+    return {"saved": True, **_links_data(text)}
 
 
 # ── Jobs ─────────────────────────────────────────────────────────────

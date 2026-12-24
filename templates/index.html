@@ -209,6 +209,7 @@ async function api(path, opts = {}) {
   if (!r.ok) {
     const err = new Error((data && data.detail) || `Request failed (${r.status})`);
     err.status = r.status;
+    err.data = data;
     throw err;
   }
   return data;
@@ -452,9 +453,14 @@ function renderQueue(queue) {
 let linkEntries = [];
 let lastParsed = { total: 0, spotify: 0, soundcloud: 0, youtube: 0 };
 
+// Which links.txt the list and the text box were made from. A save names it, and
+// the server refuses one made from an older file.
+let linksVersion = '';
+let rawVersion = '';
 function applyLinksData(d) {
   linkEntries = d.entries || [];
-  if (!rawDirty) $('links-input').value = d.text || '';
+  linksVersion = d.version;
+  if (!rawDirty) { $('links-input').value = d.text || ''; rawVersion = d.version; }
   lastParsed = d.parsed || lastParsed;
   renderParsePreview();
   renderChips();
@@ -468,23 +474,40 @@ async function loadLinks() {
 
 let saveSeq = 0;
 let rerenderOnSave = false;
-async function saveEntries({ rerender } = {}) {
+let saving = Promise.resolve();
+function saveEntries({ rerender } = {}) {
   // The chips and the start button follow a switch or a removal at once,
   // not a server round trip later.
   renderChips();
   renderStartButton();
   const seq = ++saveSeq;
   rerenderOnSave = rerenderOnSave || !!rerender;
-  try {
-    const d = await api('/api/links', { method: 'PUT', body: {
-      entries: linkEntries.map(e => ({ line: e.line, url: e.url, label: e.label, enabled: e.enabled, markdown: e.markdown })),
-    } });
-    // A quicker second click is already on its way with this edit in it too;
-    // applying this older answer would undo that click on screen.
-    if (seq !== saveSeq) return;
-    applyLinksData(d);
-    if (rerenderOnSave) { rerenderOnSave = false; renderLinks(); }
-  } catch (e) { toast('Couldn’t save links: ' + e.message, 'bad'); }
+  // One at a time: each save is checked against the file the last one left.
+  saving = saving.then(async () => {
+    if (seq !== saveSeq) return;     // a later click sends this edit too
+    const sent = linkEntries.slice();
+    try {
+      const d = await api('/api/links', { method: 'PUT', body: { version: linksVersion,
+        entries: sent.map(e => ({ line: e.line, url: e.url, label: e.label, enabled: e.enabled, markdown: e.markdown })),
+      } });
+      if (seq !== saveSeq) {
+        // Clicked again meanwhile: showing this answer would undo that click.
+        // Only the file's new line numbers count, for the save that follows.
+        linksVersion = d.version;
+        let i = 0;
+        for (const e of sent) if (d.entries[i] && e.url.includes(d.entries[i].url)) e.line = d.entries[i++].line;
+        return;
+      }
+      applyLinksData(d);
+      if (rerenderOnSave) { rerenderOnSave = false; renderLinks(); }
+    } catch (e) {
+      if (e.status !== 409) { toast('Couldn’t save links: ' + e.message, 'bad'); return; }
+      applyLinksData(e.data);
+      renderLinks();
+      toast('links.txt was changed somewhere else, so nothing was saved. The list now shows that file: make your change again.', 'bad');
+    }
+  });
+  return saving;
 }
 
 function syncBadge(rec) {
@@ -584,10 +607,17 @@ $('raw-save').addEventListener('click', saveRaw);
 async function saveRaw() {
   try {
     rawDirty = false;
-    applyLinksData(await api('/api/links', { method: 'PUT', body: { text: $('links-input').value } }));
+    applyLinksData(await api('/api/links', { method: 'PUT', body: { version: rawVersion, text: $('links-input').value } }));
     renderLinks();
     toast('Saved links.txt');
-  } catch (e) { rawDirty = true; toast('Couldn’t save: ' + e.message, 'bad'); }
+  } catch (e) {
+    rawDirty = true;                 // the typed text stays, whatever the file says
+    if (e.status !== 409) { toast('Couldn’t save: ' + e.message, 'bad'); return; }
+    applyLinksData(e.data);
+    renderLinks();
+    rawVersion = e.data.version;
+    toast('links.txt was changed since you opened this text, so it wasn’t saved. Save again to replace the file with your text, or reload the page to start from the file.', 'bad');
+  }
 }
 async function refreshParsePreview() {
   const seq = ++parseSeq;

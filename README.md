@@ -95,7 +95,7 @@ Speed tuning is covered under [Speed and rate limiting](#speed-and-rate-limiting
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
 | `GET` | `/api/status` | Running job, queue, tooling checks |
-| `GET` / `PUT` | `/api/links` | links.txt as text and as entries (with each playlist's sync state). `PUT` takes `{text}` or `{entries}` |
+| `GET` / `PUT` | `/api/links` | links.txt as text and as entries (with each playlist's sync state). `PUT` takes `{text}` or `{entries}`, plus the `version` that `GET` gave: 409 if the file has changed since |
 | `POST` | `/api/links/parse` | Count the links in unsaved text |
 | `POST` | `/api/jobs` | Start (or queue) a run: `{links, providers, speed, quality}` |
 | `GET` | `/api/jobs`, `/api/jobs/{id}` | History / one run |
