@@ -278,6 +278,19 @@ def test_basic_auth_middleware():
     assert c.get("/x", headers={"Authorization": f"Basic {good}"}).json() == {"ok": True}
 
 
+@pytest.mark.parametrize("user, password", [("me", "pässword"), ("zoë", "пароль"), ("me", "a:b")])
+def test_a_login_can_have_any_letters(user, password):
+    from base64 import b64encode
+
+    auth = web_app.BasicAuth(None, user, password)
+
+    def ok(text):
+        return auth._ok("Basic " + b64encode(text.encode()).decode())
+
+    assert ok(f"{user}:{password}")
+    assert not ok(f"é{user}:{password}") and not ok(f"{user}:é") and not ok("é:é") and not ok(user)
+
+
 # ── Notifications ─────────────────────────────────────────────────────
 
 def test_notify_formats_discord_and_ntfy(monkeypatch):

@@ -77,7 +77,12 @@ class BasicAuth:
             user, _, pw = base64.b64decode(header[6:]).decode("utf-8").partition(":")
         except (binascii.Error, UnicodeDecodeError):
             return False
-        return secrets.compare_digest(user, self.username) and secrets.compare_digest(pw, self.password)
+        # As bytes: compare_digest refuses text with an accent in it, so a password
+        # like "pässword" could never sign in (#144). Both every time: stopping at a
+        # wrong name would tell a stranger, by the time taken, which one was wrong.
+        right_user = secrets.compare_digest(user.encode(), self.username.encode())
+        right_password = secrets.compare_digest(pw.encode(), self.password.encode())
+        return right_user and right_password
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] != "http":
