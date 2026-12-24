@@ -291,6 +291,19 @@ def test_a_login_can_have_any_letters(user, password):
     assert not ok(f"é{user}:{password}") and not ok(f"{user}:é") and not ok("é:é") and not ok(user)
 
 
+def test_half_a_login_doesnt_start(monkeypatch):
+    def login(user, password):
+        monkeypatch.setenv("WEB_USERNAME", user)
+        monkeypatch.setenv("WEB_PASSWORD", password)
+        return web_app._login()
+
+    assert login("me", "pw") == ("me", "pw") and login("", "") is None
+    with pytest.raises(SystemExit, match="WEB_USERNAME isn't"):
+        login("", "pw")
+    with pytest.raises(SystemExit, match="WEB_PASSWORD isn't"):
+        login("me", "")
+
+
 # ── Notifications ─────────────────────────────────────────────────────
 
 def test_notify_formats_discord_and_ntfy(monkeypatch):

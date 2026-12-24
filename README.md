@@ -83,7 +83,7 @@ The app finds `.venv-spotdl` by itself; set `SPOTDL_BIN` if spotdl lives elsewhe
 | `OUTPUT_DIR` | `downloads` | Where songs are written |
 | `LINKS_FILE` | `links.txt` | The links file the Links tab edits |
 | `NOTIFY_URL` | — | ntfy topic or Discord webhook for "run finished" pings |
-| `WEB_USERNAME` / `WEB_PASSWORD` | — | Require a login. The server listens on your whole network |
+| `WEB_USERNAME` / `WEB_PASSWORD` | — | Require a login. The server listens on your whole network. Set both or neither: with only one, it doesn't start |
 | `ALLOWED_HOSTS` | — | Extra names the page may be opened under, separated by commas (`music.example.com`). `localhost`, IP addresses, plain computer names and `.local` names always work |
 | `SPOTDL_BIN` / `SPOTDL_PYTHON` | auto | Where spotdl and its environment's Python are |
 | `CLIENTID` / `CLIENTSECRET` | — | Optional Spotify developer app, passed to spotdl (its owner needs Premium) |

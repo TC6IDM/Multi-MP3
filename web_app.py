@@ -51,6 +51,10 @@ BUS_GRACE_SECONDS = 15 * 60
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     # Housekeeping that's always safe at startup: no job can be running yet.
     maintenance.cleanup(DEFAULT_OUTPUT)
+    if _login() is None:
+        logging.getLogger("uvicorn.error").info(
+            "🔓 No login: anyone who can reach this port can use the page. "
+            "Set WEB_USERNAME and WEB_PASSWORD to change that.")
     yield
 
 
@@ -98,8 +102,22 @@ class BasicAuth:
         await send({"type": "http.response.body", "body": b"Login required"})
 
 
-if os.getenv("WEB_USERNAME") and os.getenv("WEB_PASSWORD"):
-    app.add_middleware(BasicAuth, username=os.environ["WEB_USERNAME"], password=os.environ["WEB_PASSWORD"])
+def _login() -> tuple[str, str] | None:
+    """The user name and password to ask for, or None for no login."""
+    user, password = os.getenv("WEB_USERNAME", ""), os.getenv("WEB_PASSWORD", "")
+    if user and password:
+        return user, password
+    if user or password:
+        # A typo in one of the two names used to mean no login at all, and not a
+        # word about it (#143). SystemExit, so it ends in this line and no traceback.
+        there, missing = ("WEB_USERNAME", "WEB_PASSWORD") if user else ("WEB_PASSWORD", "WEB_USERNAME")
+        raise SystemExit(f"🛑 Not starting: {there} is set but {missing} isn't, so the page would be open to "
+                         f"everyone. Set {missing} too, or clear both for no login.")
+    return None
+
+
+if login := _login():
+    app.add_middleware(BasicAuth, username=login[0], password=login[1])
 app.add_middleware(SiteGuard)       # added last, so it looks at a request first
 
 # ── Static files & templates ─────────────────────────────────────────
