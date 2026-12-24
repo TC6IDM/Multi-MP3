@@ -16,15 +16,20 @@
 
 <main id="main" class="has-player">
   <div class="pl-page-head">
-    {% if cover %}
+    {% if missing %}
+    {% elif cover %}
     <img class="cover" src="{{ cover }}" alt="">
     {% else %}
     <div class="cover"><svg class="icon" aria-hidden="true" style="width:40px;height:40px"><use href="#i-disc"/></svg></div>
     {% endif %}
     <div>
       <a class="back" href="/#library"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>Library</a>
-      <h1>{{ name }}</h1>
+      <h1>{{ "That playlist isn’t here" if missing else name }}</h1>
+      {% if missing %}
+      <p class="meta">Its folder may have been renamed or removed. The Library has the ones that are here.</p>
+      {% else %}
       <p class="meta"><span class="num">{{ tracks|length }}</span> tracks · <span class="num">{{ total_mb }}</span> MB</p>
+      {% endif %}
       {% if tracks %}
       <div class="actions">
         <button class="btn btn-primary" type="button" id="play-all"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Play all</button>
@@ -41,16 +46,18 @@
       <button class="icon-btn" type="button" aria-label="Play {{ track.name }}"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button>
       <span class="song-num num">{{ loop.index }}</span>
       <span class="song-title">{{ track.name }}</span>
+      <span class="song-note" hidden>Won’t play</span>
       <span class="song-size num">{{ track.size_mb }} MB</span>
     </li>
     {% endfor %}
   </ol>
-  {% else %}
+  {% elif not missing %}
   <p class="empty">No tracks in this folder yet.</p>
   {% endif %}
 </main>
 
 {% if tracks %}
+<div id="toasts" class="toasts" aria-live="polite"></div>
 <div class="player" id="player" hidden>
   <div class="player-inner">
     <button class="icon-btn" type="button" id="prev" aria-label="Previous track"><svg class="icon" aria-hidden="true"><use href="#i-prev"/></svg></button>
@@ -72,6 +79,8 @@ const nowPlaying = document.getElementById('now-playing');
 const shuffleBtn = document.getElementById('shuffle');
 let order = songs.map((_, i) => i);
 let pos = -1;
+let failures = 0;       // in a row
+const MAX_FAILURES = 3;
 
 function shuffled() {
   const a = songs.map((_, i) => i);
@@ -94,9 +103,18 @@ function playAt(p) {
   });
   player.hidden = false;
   audio.src = song.dataset.src;
-  nowPlaying.textContent = song.querySelector('.song-title').textContent;
+  nowPlaying.textContent = titleOf(song);
+  if ('mediaSession' in navigator) {
+    const cover = document.querySelector('.pl-page-head img.cover');
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: titleOf(song).replace(/^\(\d+\)\s*/, ''),
+      album: document.querySelector('h1').textContent,
+      artwork: cover ? [{ src: cover.src }] : [],
+    });
+  }
   audio.play().catch(() => {});
 }
+function titleOf(song) { return song.querySelector('.song-title').textContent; }
 function playSong(index) { playAt(order.indexOf(index)); }
 
 songs.forEach((s, i) => s.querySelector('button').addEventListener('click', () => {
@@ -108,6 +126,44 @@ shuffleBtn.addEventListener('click', () => setShuffle(shuffleBtn.getAttribute('a
 document.getElementById('next').addEventListener('click', () => playAt(pos + 1));
 document.getElementById('prev').addEventListener('click', () => audio.currentTime > 3 ? (audio.currentTime = 0) : playAt(pos - 1));
 audio.addEventListener('ended', () => playAt(pos + 1));
+// A file that was renamed since, or one the browser can't play: the player used to
+// sit there silent, with the song marked as playing. After a few in a row it is the
+// server or the network, and going on would only mark the whole list.
+audio.addEventListener('error', () => {
+  if (pos < 0) return;
+  const song = songs[order[pos]];
+  failures += 1;
+  song.querySelector('.song-note').hidden = false;
+  if (failures < MAX_FAILURES && pos + 1 < order.length) {
+    toast(`“${titleOf(song)}” won’t play, so it was skipped.`);
+    playAt(pos + 1);
+    return;
+  }
+  toast(failures < MAX_FAILURES ? `“${titleOf(song)}” won’t play.`
+    : `${failures} songs in a row won’t play, so this stopped. Is Multi-MP3 still running?`);
+  failures = 0;
+  audio.pause();
+  syncIcons();
+});
+audio.addEventListener('playing', () => {
+  failures = 0;
+  songs[order[pos]].querySelector('.song-note').hidden = true;
+});
+function toast(message) {
+  const el = document.createElement('div');
+  el.className = 'toast bad';
+  el.textContent = message;
+  document.getElementById('toasts').replaceChildren(el);     // one at a time: each row keeps its own mark
+  setTimeout(() => el.remove(), 8000);
+}
+// The lock screen's buttons, and a headset's.
+if ('mediaSession' in navigator) {
+  const on = { play: () => audio.play(), pause: () => audio.pause(),
+    previoustrack: () => playAt(pos - 1), nexttrack: () => playAt(pos + 1) };
+  for (const [action, handler] of Object.entries(on)) {
+    try { navigator.mediaSession.setActionHandler(action, handler); } catch (_) { /* this browser has no such button */ }
+  }
+}
 audio.addEventListener('play', () => syncIcons());
 audio.addEventListener('pause', () => syncIcons());
 function syncIcons() {

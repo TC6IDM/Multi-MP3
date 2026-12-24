@@ -494,7 +494,7 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
 .pl-page-head .meta { color: var(--text-3); margin-top: 6px; }
 .pl-page-head .actions { display: flex; gap: 8px; margin-top: 14px; }
 .song {
-  display: grid; grid-template-columns: 40px 36px minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  display: grid; grid-template-columns: 40px 36px minmax(0, 1fr) auto auto; align-items: center; gap: 10px;
   padding: 6px 4px; border-bottom: 1px solid var(--line); border-radius: 4px;
 }
 .song:hover { background: var(--surface); }
@@ -502,7 +502,9 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
 .song.playing .song-title { color: var(--accent); font-weight: 600; }
 .song-num { color: var(--text-3); text-align: right; }
 .song-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.song-size { color: var(--text-3); }
+.song-note { color: var(--bad); font-size: 0.85rem; }
+.song-size { grid-column: 5; color: var(--text-3); }
+.has-player ~ .toasts { bottom: var(--player-room); }
 main.has-player { padding-bottom: var(--player-room); }
 .player {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-player);

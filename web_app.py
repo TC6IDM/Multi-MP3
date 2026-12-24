@@ -361,16 +361,26 @@ async def index():
 
 @app.get("/playlist/{name:path}", response_class=HTMLResponse)
 def playlist_page(name: str):
-    playlist_dir = _library_path(name)
+    try:
+        playlist_dir = _library_path(name)
+        if playlist_dir == DEFAULT_OUTPUT:
+            raise FileNotFoundError(name)
+        # Listed, not asked is_dir() first: Windows says no to a folder whose
+        # name ends in a space, and lists it all the same.
+        files = sorted(playlist_dir.iterdir())
+    except (HTTPException, OSError):
+        # It used to be an empty playlist by whatever name the address had (#162)
+        page = render_template("playlist.html", missing=True, name="Playlist not found", tracks=[])
+        page.status_code = 404
+        return page
     tracks: list[dict[str, Any]] = []
-    if playlist_dir.is_dir():
-        for f in sorted(playlist_dir.iterdir()):
-            if is_song(f):
-                tracks.append({
-                    "name": f.stem,
-                    "path": f.relative_to(DEFAULT_OUTPUT).as_posix(),
-                    "size_mb": round(f.stat().st_size / (1024 * 1024), 1),
-                })
+    for f in files:
+        if is_song(f):
+            tracks.append({
+                "name": f.stem,
+                "path": f.relative_to(DEFAULT_OUTPUT).as_posix(),
+                "size_mb": round(f.stat().st_size / (1024 * 1024), 1),
+            })
     total_mb = round(sum(t["size_mb"] for t in tracks), 1)
     return render_template("playlist.html", name=name, tracks=tracks, total_mb=total_mb,
                            cover=_cover_for(name, name))

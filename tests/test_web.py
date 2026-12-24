@@ -53,6 +53,14 @@ def test_playlist_page_cannot_escape_the_output_dir(client):
     assert client.get("/playlist/..%2F..").status_code == 404
 
 
+@pytest.mark.parametrize("name", ["No such one", "My%20Playlist/01%20A%20-%20Song.mp3", ".state", "", "."])
+def test_a_playlist_that_isnt_here_is_a_404_page(client, name):
+    r = client.get(f"/playlist/{name}")
+    assert r.status_code == 404
+    assert "That playlist isn’t here" in r.text and 'href="/#library"' in r.text
+    assert "No such one" not in r.text and "<audio" not in r.text
+
+
 def test_playlist_page_renders(client):
     # Was a TypeError on every request: render_template's own `name` parameter
     # collided with the page's `name=` context variable.
