@@ -140,7 +140,9 @@ python main.py [input] [output] [options]
 | `-p`, `--parallel` | — | Does nothing; kept so that old scripts still start |
 | `--max-workers N` | per speed | Tracks (SoundCloud/YouTube) or playlists (Spotify) each provider works on at once |
 | `--providers ...` | `all` | Any of `spotify`, `youtube`, `soundcloud`, `all` |
-| `--tui` | off | Rich progress bars in the terminal |
+| `--tui` | off | Rich progress bars in the terminal, with the song and pace of each provider |
+| `--status` | — | Show what every playlist has and still needs, and stop. Asks nobody online |
+| `--reset KEY\|URL` | — | Have the next run download that playlist again, and stop. A link, or the key that `--status` shows |
 
 Ctrl-C stops cleanly: finished tracks are saved and the rest stay to do.
 

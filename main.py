@@ -1,6 +1,7 @@
 """Multi-MP3: Download playlists from Spotify, YouTube, and SoundCloud."""
 
 import argparse
+import io
 import sys
 from pathlib import Path
 
@@ -8,11 +9,13 @@ from dotenv import load_dotenv
 
 from src import links
 from src.coordinator import Coordinator
+from src.in_use import is_in_use
 from src.job_manager import job_status
-from src.models import PROVIDERS
+from src.models import PROVIDER_LABELS, PROVIDERS
 from src.notify import ping, run_end
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS
-from src.utils import get_spotify_creds, setup_logging
+from src.state import StateStore, playlist_key
+from src.utils import clean_url, get_spotify_creds, provider_for, setup_logging
 
 
 def parse_args() -> argparse.Namespace:
@@ -70,6 +73,16 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Enable rich-based progress display"
     )
+    records = parser.add_mutually_exclusive_group()
+    records.add_argument(
+        "--status", action="store_true",
+        help="Show what every playlist has and still needs, and stop. Asks nobody online"
+    )
+    records.add_argument(
+        "--reset", metavar="KEY|URL", action="append",
+        help="Have the next run download this playlist again, and stop. A link, or the key "
+             "that --status shows. Can be given more than once"
+    )
     parsed = parser.parse_args()
 
     # Allow -i/-o to override positional args
@@ -81,10 +94,58 @@ def parse_args() -> argparse.Namespace:
     return parsed
 
 
+def show_status(output: Path) -> int:
+    """Every playlist on record: what it has, and what is still to do."""
+    found = sorted(StateStore(output).summaries(), key=lambda s: (s["provider"], str(s["name"]).lower()))
+    if not found:
+        print(f"No playlists on record in {output} yet.")
+    for s in found:
+        parts = [f"{s['done']}/{s['total']} done"]
+        parts += [f"{s[k]} {word}" for k, word in (
+            ("failed", "failed"), ("pending", "still to do"), ("unavailable", "unavailable")) if s[k]]
+        if s["gone_at"]:
+            parts.append("gone at the source")
+        print(f"{PROVIDER_LABELS[s['provider']]}: {s['name'] or s['url']} — {' · '.join(parts)}  [{s['key']}]")
+    return 0
+
+
+def reset_playlists(output: Path, wanted: list[str]) -> int:
+    """Forget the progress of these playlists. Nothing changes if one isn't known."""
+    if is_in_use(output):
+        # It has its own copy of the records, and would write that over this
+        print("A run is going on in this folder. Wait for it to finish first.", file=sys.stderr)
+        return 1
+    store = StateStore(output)
+    known = {(s["provider"], s["key"]): s for s in store.summaries()}
+    targets: dict[tuple[str, str], None] = {}       # a dict for its order: each one once
+    for text in wanted:
+        url = clean_url(text)
+        provider = provider_for(url)
+        hits = [k for k in known if (k == (provider, playlist_key(provider, url)) if url and provider
+                                     else k[1] == text)]
+        if not hits:
+            print(f"There is no playlist on record for {text}. --status lists them.", file=sys.stderr)
+            return 1
+        targets.update(dict.fromkeys(hits))
+    store.reset(list(targets))
+    for target in targets:
+        s = known[target]
+        print(f"{PROVIDER_LABELS[s['provider']]}: {s['name'] or s['url']} — the next run downloads all "
+              f"{s['total']} songs again. The files stay until each new one is there.")
+    return 0
+
+
 def main() -> None:
     args = parse_args()
 
     load_dotenv()
+
+    if args.status or args.reset:
+        # Song names on a Windows pipe: see setup_logging
+        for stream in (sys.stdout, sys.stderr):
+            if isinstance(stream, io.TextIOWrapper):
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        sys.exit(show_status(args.output) if args.status else reset_playlists(args.output, args.reset))
 
     logger = setup_logging(args.output)
 
