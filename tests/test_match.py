@@ -17,19 +17,19 @@ DARKO = [
 
 
 def test_finds_the_song_when_the_uploader_was_only_its_producer():
-    found, _ = best(Want("Darko", ["Ryan C."], 110), DARKO)
+    found, _ = best(Want("Darko", ["Ryan C."], 110, by_uploader=True), DARKO)
     assert found is not None and "Darko" in found.candidate.title
     assert found.candidate.url in ("u1", "u2", "u4")
 
 
 def test_length_rules_out_a_cut_and_a_same_named_song():
-    want = Want("Darko", ["Ryan C."], 110)
+    want = Want("Darko", ["Ryan C."], 110, by_uploader=True)
     assert score(want, DARKO[3]).score < ACCEPT     # 19 s short
     assert score(want, DARKO[4]).score < ACCEPT     # another song called Darko
 
 
 def test_without_a_length_a_short_title_needs_the_artist_too():
-    want = Want("Darko", ["Ryan C."], None)
+    want = Want("Darko", ["Ryan C."], None, by_uploader=True)
     assert score(want, DARKO[0]).score < ACCEPT     # right song, but nothing confirms it
     assert score(want, DARKO[4]).score < ACCEPT
     assert score(want, DARKO[1]).score >= ACCEPT    # credits the producer
@@ -55,6 +55,29 @@ def test_credits_and_remaster_tags_dont_count_against_a_match():
     feat = Want("Stay (with Justin Bieber)", ["The Kid LAROI", "Justin Bieber"], 141)
     audio = Candidate("x", "The Kid LAROI, Justin Bieber - STAY (Official Audio)", "TKL", 142)
     assert score(feat, audio).score >= ACCEPT
+
+
+def test_the_same_title_by_someone_else_is_not_the_song():
+    want = Want("Love", ["Artist"], 200)
+    for title in ("Other Guy - Love", "Other Guy - Love (Official Video)", "Love - Other Guy"):
+        assert score(want, Candidate("x", title, "Other Guy", 200, 50_000_000)).score < ACCEPT, title
+    # Named in any way at all, or not named: nothing against it.
+    for title, channel in (("Artist & Other Guy - Love", "x"), ("Other Guy - Love (feat. Artist)", "x"),
+                           ("Other Guy - Love", "Artist"), ("Artists - Love", "x"), ("Love", "x"),
+                           ("Love - Official Audio", "x")):
+        assert score(want, Candidate("x", title, channel, 200)).score >= ACCEPT, title
+
+
+def test_a_name_in_another_alphabet_isnt_someone_else():
+    want = Want("First Love", ["宇多田ヒカル"], 257)
+    assert score(want, Candidate("x", "Utada Hikaru - First Love", "x", 257)).score >= ACCEPT
+
+
+def test_an_uploader_who_isnt_the_artist_is_no_surprise_on_soundcloud():
+    want = Want("Darko", ["Ryan C."], 110, by_uploader=True)
+    assert score(want, DARKO[0]).score >= ACCEPT                    # on the artist's own channel
+    reupload = Candidate("x", "Freddie Dredd - Darko", "some channel", 110)
+    assert score(want, reupload).score < ACCEPT                     # nobody vouches for this one
 
 
 def test_song_and_artist_the_other_way_round():

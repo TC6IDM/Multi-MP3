@@ -39,6 +39,10 @@ from src.tidy import clean_title, uploader_name
 # a same-titled song by someone else at 0.5–0.65 (its length gives it away).
 ACCEPT = 0.70
 
+# Off for a title that names some other artist: "Other Guy - Love" has the right
+# words, and among songs of three or four minutes often the right length (#97).
+_OTHER_ARTIST = 0.25
+
 # Words that say nothing about which song it is.
 _STOP = {"the", "a", "an", "and", "of", "x", "feat", "ft", "featuring", "with", "prod",
          "produced", "by", "vs"}
@@ -150,6 +154,9 @@ class Want:
     title: str
     artists: list[str] = field(default_factory=list)
     duration: float | None = None      # seconds
+    # All we know is who uploaded it, on SoundCloud often the producer or a
+    # label: someone else being named as the artist is no surprise then.
+    by_uploader: bool = False
 
     @property
     def query(self) -> str:
@@ -195,9 +202,11 @@ def score(want: Want, cand: Candidate) -> Scored:
     c_song, c_featured = _credits(c_song)
     explained |= {w for n in c_featured for w in tokens(n)}
     title, _ = _title_score(required, c_song, explained)
+    by = c_artist or ""
     if c_artist:
         swapped, _ = _title_score(required, c_artist, explained | set(tokens(c_song)))
-        title = max(title, swapped * 0.9)
+        if swapped * 0.9 > title:
+            title, by = swapped * 0.9, c_song
     if title < 0.5:
         return Scored(cand, title * 0.5, "title differs")
 
@@ -222,6 +231,15 @@ def score(want: Want, cand: Candidate) -> Scored:
         why.append("artist" if artist_hit else "artist not named")
 
     total = sum(s * w for s, w in parts) / sum(w for _, w in parts)
+
+    # The same title by someone else.
+    others = {w for w in tokens(by) if w not in _STOP and w not in _NOISE and w not in _VERSIONS}
+    known_as = artist_words | (set(tokens(channel)) if want.by_uploader else set())
+    # (A name in another alphabet can't be compared: "宇多田ヒカル" is Utada Hikaru.)
+    comparable = all(w.isascii() for w in others) == all(w.isascii() for w in artist_words)
+    if named and not artist_hit and others and comparable and not any(_same(w, k) for w in others for k in known_as):
+        total -= _OTHER_ARTIST
+        why.append(f"by {by}")
 
     # A different recording of the same song.
     song_words = set(tokens(want.title))

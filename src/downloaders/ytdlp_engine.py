@@ -1056,7 +1056,7 @@ class YtDlpEngine:
         uploaders = [str(a) for a in t.get("artists") or [] if a]
         ms = t.get("duration_ms")
         want = Want(title, list(dict.fromkeys(a for a in [artist, *uploaders] if a)),
-                    ms / 1000 if ms else None)
+                    ms / 1000 if ms else None, by_uploader=artist is None)
         why = (f"is encrypted on {self.p.label} (DRM)" if f.kind == "drm"
                else f"isn't available on {self.p.label}")
         self._emit(pl, "track_retry", {"index": item.index})
