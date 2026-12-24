@@ -589,6 +589,18 @@ test('record: an entry finished before the PR existed takes the PR number on res
 });
 
 // The board's Ready and Awaiting decision columns (PTrainr #1372).
+import { outsideWhy } from '../skills/mmp-issues/ready-rules.mjs';
+
+test("only the owner's own issues count in a public repo, until the owner says yes", () => {
+  assert.equal(outsideWhy({ author: 'Owner', owner: 'owner' }), null, 'logins ignore case');
+  assert.match(outsideWhy({ author: 'stranger', owner: 'owner' }), /@stranger, not by the owner/);
+  assert.match(outsideWhy({ author: null, owner: 'owner' }), /deleted account/);
+  assert.ok(outsideWhy({ author: 'stranger', owner: 'owner', isPrivate: undefined }), 'unknown counts as public');
+  assert.equal(outsideWhy({ author: 'mate', owner: 'owner', isPrivate: true }), null);
+  assert.equal(outsideWhy({ author: 'stranger', owner: 'owner', approved: true }), null);
+  assert.equal(isReady({ labels: ['who:claude'], outside: true }, 'Todo'), false, 'never on Ready');
+});
+
 import { isReady, awaitsDecision, readyMoves, isDecided, answeredLabels, parentReviewMoves, columnFor, READY, AWAITING } from '../skills/mmp-issues/ready-rules.mjs';
 
 test('Ready holds exactly what a keep-going sprint would take', () => {

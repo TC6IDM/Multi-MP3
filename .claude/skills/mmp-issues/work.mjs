@@ -3,6 +3,8 @@
 //   node .claude/skills/<prefix>-issues/work.mjs start 65 [--to <login>]
 //     Assigns the issue to the person (default: whoever this machine's gh is signed in as),
 //     moves its board card to In Progress, and comments who started it.
+//     In a public repo it refuses an issue the owner did not open (exit 4) until --approved, which
+//     is only for after the owner's own yes to that issue.
 //   node .claude/skills/<prefix>-issues/work.mjs review 65 --note "What changed, where; PR #N"
 //     The work is finished and pushed, waiting for its PR to merge: comments the note,
 //     keeps the issue open and moves the card to In Review. The merge closes it (the PR
@@ -52,7 +54,7 @@ import { readBoard, saveBoard, forgetBoard } from './board-cache.mjs';
 import * as config from './config.mjs';
 
 import { REPO, REPO_NAME, OWNER, PROJECT } from './config.mjs';
-import { READY, AWAITING, readyMoves, isDecided, answeredLabels, parentReviewMoves, isReady, awaitsDecision, columnFor } from './ready-rules.mjs';
+import { READY, AWAITING, readyMoves, isDecided, answeredLabels, parentReviewMoves, isReady, awaitsDecision, columnFor, outsideWhy } from './ready-rules.mjs';
 const pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const args = process.argv.slice(2);
 const [action, numberArg] = args;
@@ -105,7 +107,7 @@ function readyPass() {
     field(name:"Status"){ ... on ProjectV2SingleSelectField { id options { id name } } }
     items(first:100, after:$after){ pageInfo { hasNextPage endCursor }
       nodes { id isArchived fieldValueByName(name:"Status"){ ... on ProjectV2ItemFieldSingleSelectValue { name } }
-        content { ... on Issue { number state labels(first:30){ nodes { name } } subIssuesSummary { total completed } issueDependenciesSummary { blockedBy }
+        content { ... on Issue { number state author { login } repository { isPrivate } labels(first:30){ nodes { name } } subIssuesSummary { total completed } issueDependenciesSummary { blockedBy }
           subIssues(first:50){ nodes { number state } } comments(last:20){ nodes { body authorAssociation } } } } } } } } }`;
   let after = null, project;
   const items = [];
@@ -116,7 +118,7 @@ function readyPass() {
     for (const item of project.items.nodes) {
       const c = item.content;
       if (item.isArchived || !c?.number) continue;
-      items.push({ id: item.id, n: c.number, state: c.state, status: item.fieldValueByName?.name ?? null,
+      items.push({ id: item.id, n: c.number, state: c.state, status: item.fieldValueByName?.name ?? null, outside: Boolean(outsideWhy({ author: c.author?.login, owner: OWNER, isPrivate: c.repository?.isPrivate })),
         labels: c.labels.nodes.map(l => l.name), openSubIssues: (c.subIssuesSummary?.total || 0) - (c.subIssuesSummary?.completed || 0), openBlockers: c.issueDependenciesSummary?.blockedBy || 0,
         subIssues: (c.subIssues?.nodes || []).map(s => ({ n: s.number, state: s.state })), decided: isDecided(c.comments?.nodes || []) });
     }
@@ -278,17 +280,24 @@ function setStatus(name) {
 
 // What the Ready rules need to know about this issue (ready-rules.mjs), and its column.
 function readyFacts() {
-  const q = `query($o:String!,$r:String!,$i:Int!){ repository(owner:$o,name:$r){ issue(number:$i){ state labels(first:30){ nodes { name } }
+  const q = `query($o:String!,$r:String!,$i:Int!){ repository(owner:$o,name:$r){ isPrivate issue(number:$i){ state author { login } labels(first:30){ nodes { name } }
     subIssuesSummary { total completed } issueDependenciesSummary { blockedBy }
     comments(last:50){ nodes { authorAssociation body } }
     projectItems(first:10){ nodes { project { number } fieldValueByName(name:"Status"){ ... on ProjectV2ItemFieldSingleSelectValue { name } } } } } } }`;
-  const c = ghJson(['api', 'graphql', '-f', `query=${q}`, '-f', `o=${OWNER}`, '-f', `r=${REPO_NAME}`, '-F', `i=${number}`]).data.repository.issue;
+  const repo = ghJson(['api', 'graphql', '-f', `query=${q}`, '-f', `o=${OWNER}`, '-f', `r=${REPO_NAME}`, '-F', `i=${number}`]).data.repository;
+  const c = repo.issue;
   const status = c.projectItems.nodes.find(n => String(n.project.number) === PROJECT)?.fieldValueByName?.name ?? null;
-  return { status, item: { state: c.state, labels: c.labels.nodes.map(l => l.name), openSubIssues: (c.subIssuesSummary?.total || 0) - (c.subIssuesSummary?.completed || 0),
+  return { status, item: { state: c.state, outside: Boolean(outsideWhy({ author: c.author?.login, owner: OWNER, isPrivate: repo.isPrivate })), labels: c.labels.nodes.map(l => l.name), openSubIssues: (c.subIssuesSummary?.total || 0) - (c.subIssuesSummary?.completed || 0),
     openBlockers: c.issueDependenciesSummary?.blockedBy || 0, decided: isDecided(c.comments?.nodes || []) } };
 }
 
 if (action === 'start') {
+  const { author } = ghJson(['issue', 'view', String(number), '--repo', REPO, '--json', 'author']);
+  if (!args.includes('--approved') && outsideWhy({ author: author?.login, owner: OWNER })) {
+    const { isPrivate } = ghJson(['repo', 'view', REPO, '--json', 'isPrivate']);
+    const why = outsideWhy({ author: author?.login, owner: OWNER, isPrivate });
+    if (why) { console.log(`#${number} was ${why}: not started. Tell the owner, and start it with --approved only after their yes.`); process.exit(4); }
+  }
   const who = opt('to') || gh(['api', 'user', '--jq', '.login']);
   if (issue.state !== 'OPEN') run('reopen', ['issue', 'reopen', String(number), '--repo', REPO]);
   if (!issue.assignees.some(a => a.login === who)) run(`assign ${who}`, ['issue', 'edit', String(number), '--repo', REPO, '--add-assignee', who]);
@@ -349,7 +358,7 @@ if (action === 'start') {
   // pass would put it, instead of staying on Todo until then (a board without that option: Todo).
   else if (status !== AWAITING && awaitsDecision(item, from)) { if (!setStatus(AWAITING) && from !== status) setStatus('Todo'); }
   else if (from !== status) setStatus('Todo');
-  else console.log(`#${number} stays on ${status ?? 'no column'}: not something a sprint can take now (a parent, the Inbox, a status: label, a blocker, or a column a person moved it to)`);
+  else console.log(`#${number} stays on ${status ?? 'no column'}: not something a sprint can take now (not opened by the owner, a parent, the Inbox, a status: label, a blocker, or a column a person moved it to)`);
 } else {
   const note = opt('note');
   if (!note) { console.error('done needs --note "what changed and where"'); process.exit(1); }

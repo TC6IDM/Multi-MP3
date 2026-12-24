@@ -680,7 +680,7 @@ export function nothingLeft(reasons) {
 // end of the body sprint.mjs already owns, rewritten with it every time.
 
 /** What a sprint keeps across a restart; the flags (queue, lines, keep-going…) are the new start's. */
-export const RECORD_KEYS = ['startedAt', 'title', 'intro', 'done', 'skipped', 'handedOff', 'leftForWatched', 'questions', 'answersSeen', 'approvals', 'permissionAsks', 'resets', 'compactions', 'rules', 'pr', 'ended'];
+export const RECORD_KEYS = ['startedAt', 'title', 'intro', 'done', 'skipped', 'handedOff', 'leftForWatched', 'questions', 'answersSeen', 'approvals', 'outsideOk', 'permissionAsks', 'resets', 'compactions', 'rules', 'pr', 'ended'];
 const RECORD_RE = /<!-- sprint-record ([A-Za-z0-9+/=]+) -->/;
 
 /** The readings worth keeping: the first, each checkpoint and the last (the usage section's lines). */
