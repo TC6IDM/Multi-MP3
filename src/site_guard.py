@@ -43,6 +43,36 @@ def _split(netloc: str) -> tuple[str, str] | None:
     return name, f"{name}:{port or ''}"
 
 
+class SafeHeaders:
+    """Headers that tell a browser what no other site may do with a page of ours.
+
+    Shown inside another site's page, ours could have its Stop and Reset buttons
+    clicked by somebody who thinks they click something else (#158). The two pages
+    bring their own Content-Security-Policy (web_app.render_template).
+    """
+    HEADERS = (
+        (b"x-frame-options", b"DENY"),
+        (b"content-security-policy", b"frame-ancestors 'none'"),
+        (b"x-content-type-options", b"nosniff"),
+        # Nothing for the sites the page links to. Not no-referrer: with that, some
+        # requests of our own page say Origin: null, which SiteGuard refuses.
+        (b"referrer-policy", b"same-origin"),
+    )
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        async def with_headers(message: Any) -> None:
+            if message["type"] == "http.response.start":
+                has = {name.lower() for name, _ in message.get("headers", [])}
+                message = {**message, "headers": [
+                    *message.get("headers", []), *(h for h in self.HEADERS if h[0] not in has)]}
+            await send(message)
+
+        await self.app(scope, receive, with_headers if scope["type"] == "http" else send)
+
+
 class SiteGuard:
     """Pure ASGI, like BasicAuth: @app.middleware would stall the event stream."""
 

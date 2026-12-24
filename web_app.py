@@ -33,7 +33,7 @@ from src.match import Want
 from src.models import CODE_FAILED, PROVIDERS
 from src.notify import configured, notify, ping, run_end
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio
-from src.site_guard import SiteGuard
+from src.site_guard import SafeHeaders, SiteGuard
 from src.songfile import MEDIA_TYPES, is_song
 from src.state import FAILED, PENDING, UNAVAILABLE, StateStore
 from src.unlevel import Unleveller, levelled
@@ -167,7 +167,8 @@ app.add_exception_handler(RequestValidationError, say_what_is_wrong)
 app.add_middleware(BodyLimit)
 if login := _login():
     app.add_middleware(BasicAuth, username=login[0], password=login[1])
-app.add_middleware(SiteGuard)       # added last, so it looks at a request first
+app.add_middleware(SiteGuard)       # after the others, so it looks at a request before they do
+app.add_middleware(SafeHeaders)     # last: on every answer, the refusals too
 
 # ── Static files & templates ─────────────────────────────────────────
 static_dir = Path(__file__).parent / "static"
@@ -194,7 +195,12 @@ def render_template(template: str, **kwargs: Any) -> HTMLResponse:
     if env is None:
         return HTMLResponse("<h1>Jinja2 not installed</h1>", status_code=500)
     tmpl = env.get_template(template)
-    return HTMLResponse(tmpl.render(**kwargs))
+    # Only the page's own script runs, so a song title that got into the HTML as
+    # markup would do nothing. The style="" attributes need 'unsafe-inline'.
+    nonce = secrets.token_urlsafe(16)
+    return HTMLResponse(tmpl.render(**kwargs, nonce=nonce), headers={"Content-Security-Policy": (
+        f"default-src 'self'; script-src 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")})
 
 
 def _safe_path(rel: str, root: Path | None = None) -> Path:

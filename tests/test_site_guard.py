@@ -1,5 +1,7 @@
 """Requests from other websites are refused; the app's own, and scripts, are not."""
 
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -56,3 +58,27 @@ def test_another_site_cant_reset_the_library(monkeypatch):
     assert r.status_code == 403 and "another website" in r.text and reset == []
     r = client.get("/api/links", headers={"Host": "evil.example:8080"})
     assert r.status_code == 403 and "ALLOWED_HOSTS=evil.example" in r.text
+
+
+def test_every_answer_has_the_safe_headers():
+    client = TestClient(web_app.app, base_url="http://localhost:8080")
+    for path, host in (("/", ""), ("/api/status", ""), ("/static/style.css", ""), ("/docs", ""), ("/nothing", ""),
+                       ("/", "evil.example")):
+        r = client.get(path, headers={"Host": host} if host else {})
+        assert r.headers["x-frame-options"] == "DENY" and r.headers["x-content-type-options"] == "nosniff", path
+        assert r.headers["referrer-policy"] == "same-origin"
+        assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+
+
+def test_only_the_pages_own_script_may_run():
+    client = TestClient(web_app.app, base_url="http://localhost:8080")
+    used = set()
+    for path in ("/", "/", "/playlist/none"):
+        r = client.get(path)
+        policy = r.headers["content-security-policy"]
+        nonce = re.search(r"script-src 'nonce-([\w-]+)'", policy)
+        assert nonce and "script-src 'nonce-" in policy and len(r.headers.get_list("content-security-policy")) == 1
+        assert set(re.findall(r"<script([^>]*)>", r.text)) <= {f' nonce="{nonce[1]}"'}
+        assert not re.search(r"<[^>]* on[a-z]+=", r.text)       # the policy blocks those, without a word
+        used.add(nonce[1])
+    assert len(used) == 3
