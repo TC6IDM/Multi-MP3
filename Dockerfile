@@ -40,7 +40,7 @@ COPY pyproject.toml uv.lock /app/
 
 FROM base AS web
 
-RUN uv sync --frozen --no-install-project --no-dev --extra web --no-cache
+RUN uv sync --locked --no-install-project --no-dev --extra web --no-cache
 
 COPY main.py web_app.py /app/
 COPY src/ /app/src/
@@ -56,7 +56,7 @@ ENTRYPOINT ["uvicorn", "web_app:app", "--host", "0.0.0.0", "--port", "8080", "--
 
 FROM base AS cli
 
-RUN uv sync --frozen --no-install-project --no-dev --no-cache
+RUN uv sync --locked --no-install-project --no-dev --no-cache
 
 COPY main.py /app/main.py
 COPY src/ /app/src/

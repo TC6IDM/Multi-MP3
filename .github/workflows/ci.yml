@@ -30,8 +30,12 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - name: Install ffmpeg (the loudness tests encode real MP3s)
         run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
-      - name: Install (exactly what uv.lock pins)
-        run: uv sync --frozen --extra web --extra dev --python 3.13
+      - name: Install (exactly what uv.lock pins, and that must fit pyproject.toml)
+        run: uv sync --locked --extra web --extra dev --python 3.13
+      - name: requirements-spotdl.txt is what requirements-spotdl.in asks for
+        run: |
+          uv pip compile requirements-spotdl.in --universal --python-version 3.12 -o requirements-spotdl.txt --quiet
+          git diff --exit-code requirements-spotdl.txt
       - name: Lint
         run: uv run ruff check src/ main.py web_app.py tests/
       - name: Type check
@@ -54,8 +58,8 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - name: Install ffmpeg (the loudness tests encode real MP3s)
         run: choco install ffmpeg -y --no-progress
-      - name: Install (exactly what uv.lock pins)
-        run: uv sync --frozen --extra web --extra dev --python 3.13
+      - name: Install (exactly what uv.lock pins, and that must fit pyproject.toml)
+        run: uv sync --locked --extra web --extra dev --python 3.13
       - name: Tests
         env:
           REQUIRE_FFMPEG: "1"
@@ -71,10 +75,10 @@ jobs:
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           version: ${{ env.UV_VERSION }}
-      - name: Install (exactly what uv.lock pins)
-        run: uv sync --frozen --extra web --extra browser --python 3.13
+      - name: Install (exactly what uv.lock pins, and that must fit pyproject.toml)
+        run: uv sync --locked --extra web --extra browser --python 3.13
       - name: Every tab opens and works
-        run: uv run --frozen --extra web --extra browser python tests/browser_smoke.py
+        run: uv run --locked --extra web --extra browser python tests/browser_smoke.py
       - name: The Impeccable detector finds nothing
         run: |
           sh .claude/skills/impeccable/scripts/impeccable detect --json \
