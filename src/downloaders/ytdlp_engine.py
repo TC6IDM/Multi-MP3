@@ -39,8 +39,10 @@ from yt_dlp.networking.exceptions import HTTPError
 from yt_dlp.utils import DownloadCancelled
 
 from src import health
+from src.covers import save_cover
 from src.dedupe import DoneIndex, copy_track
 from src.folders import claim_folder
+from src.layout import metadata_for, staging, ytdlp_cache
 from src.match import Want
 from src.models import (
     CODE_CANCELLED,
@@ -250,6 +252,7 @@ class _Playlist:
     total: int = 0
     extra: dict[str, Any] = field(default_factory=dict)
     info: dict[str, Any] = field(default_factory=dict)
+    cover_url: str | None = None
     remaining: int = 0
     enqueued_all: bool = False
     started: bool = False
@@ -326,10 +329,10 @@ class YtDlpEngine:
         # finished by the worker before they're moved into place).
         self.finisher = finisher
         self.output_dir = output_dir.resolve()
-        self.cachedir = self.output_dir / ".cache" / "yt-dlp"
+        self.cachedir = ytdlp_cache(self.output_dir)
         # Workers download here and only move finished files into place (see
         # _promote) — never straight over an existing copy.
-        self.staging = self.output_dir / ".partial" / profile.provider
+        self.staging = staging(self.output_dir, profile.provider)
         self.logger = logger
         self.store = store
         self.progress = progress
@@ -493,6 +496,9 @@ class YtDlpEngine:
                     finish_now = pl.remaining <= 0
                 if finish_now:
                     self._finish(pl)
+                # Only now: it used to be fetched before the songs were queued,
+                # and a slow picture kept the workers waiting for them.
+                save_cover(self.output_dir, pl.folder, pl.cover_url, self.logger, self.cancel)
         finally:
             queue.close()
 
@@ -571,6 +577,8 @@ class YtDlpEngine:
         pl.extra = yt_dlp.YoutubeDL._playlist_infodict(info, n_entries=len(entries))
         pl.name = str(info.get("title") or info.get("id") or pl.link)
         pl.total = len(entries)
+        thumbs = [t for t in (info.get("thumbnails") or []) if isinstance(t, dict) and t.get("url")]
+        pl.cover_url = info.get("thumbnail") or (thumbs[-1]["url"] if thumbs else None)
         pl.info = {k: v for k, v in info.items()
                    if k not in ("entries", "requested_entries", "thumbnails") and not k.startswith("_")}
 
@@ -623,7 +631,6 @@ class YtDlpEngine:
                                    logger=self.logger, foreign=claim.foreign, came_from=claim.came_from)
             healed = st.heal()
             st.save()
-        self._save_cover(info, pl.folder)
 
         by_key = {t["key"]: t for t in tracks}
         ui_tracks, items = [], []
@@ -821,25 +828,6 @@ class YtDlpEngine:
         self._emit(pl, "track_complete", {"index": item.index, "title": path.stem, "copied": True})
         self._track_finished(pl)
         return True
-
-    def _save_cover(self, info: dict[str, Any], folder: str) -> None:
-        """The playlist's artwork, for the Library. One CDN request, not an API call."""
-        if not folder:
-            return
-        target = self.output_dir / ".icons" / f"{Path(folder).name}.jpg"
-        if target.exists():
-            return
-        thumbs = [t for t in (info.get("thumbnails") or []) if isinstance(t, dict) and t.get("url")]
-        url = info.get("thumbnail") or (thumbs[-1]["url"] if thumbs else None)
-        if not url:
-            return
-        try:
-            from urllib.request import Request, urlopen
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with urlopen(Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=15) as resp:
-                target.write_bytes(resp.read())
-        except Exception as e:
-            self.logger.debug(f"Cover fetch failed: {e}")
 
     def _promote(self, staged: Path, target: Path | None = None) -> Path:
         """Move a finished file from staging over its real location.
@@ -1059,11 +1047,10 @@ class YtDlpEngine:
         name = Path(pl.folder).name if pl.folder else pl.name
         if not name:
             return
-        meta_dir = self.output_dir / ".metadata"
+        path = metadata_for(self.output_dir, name)
         try:
-            meta_dir.mkdir(parents=True, exist_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             data = _jsonable({**pl.info, "tracks": pl.state.ordered()})
-            (meta_dir / f"{name}.json").write_text(
-                json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+            path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         except (OSError, ValueError) as e:
             self.logger.debug(f"Could not write metadata for {name}: {e}")

@@ -7,14 +7,14 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from urllib.request import Request, urlopen
 
 from src import tidy
 from src.downloaders.base import BaseDownloader
+from src.layout import set_aside
 from src.settings import Audio, lane
 from src.songfile import is_song
 from src.state import DONE, FAILED, PENDING, SETTLED, PlaylistState, StateStore
-from src.utils import BROWSER_UA, spotdl_command, spotdl_python
+from src.utils import spotdl_command, spotdl_python
 
 SPOTDL_RUNNER = Path(__file__).with_name("spotdl_runner.py")
 
@@ -257,7 +257,7 @@ class SpotifyDownloader(BaseDownloader):
     # ── Old copies of tracks being re-downloaded ─────────────────────
 
     def _set_aside_dir(self, st: PlaylistState) -> Path:
-        return self.output_dir / ".partial" / "spotify-set-aside" / st.key
+        return set_aside(self.output_dir, st.key)
 
     def set_aside_stale(self, st: PlaylistState, folder: str, tracks: list[dict[str, Any]]) -> int:
         """Move old copies of tracks about to be re-downloaded out of the way.
@@ -373,21 +373,3 @@ class SpotifyDownloader(BaseDownloader):
             else:
                 st.mark(t["key"], PENDING, save=False)   # cancelled before reaching it
         st.save()
-
-    def save_cover(self, url: str | None, folder: str) -> None:
-        """The first song's artwork as the playlist's cover in the Library."""
-        if not url or not folder:
-            return
-        target = self.output_dir / ".icons" / f"{Path(folder).name}.jpg"
-        if target.exists():
-            return
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with urlopen(Request(url, headers={"User-Agent": BROWSER_UA}), timeout=15) as resp:
-                data = resp.read()
-            # In one step: half a picture from a cut write would be kept for good.
-            tmp = target.with_name(target.name + ".tmp")
-            tmp.write_bytes(data)
-            tmp.replace(target)
-        except Exception as e:
-            self.logger.debug(f"Cover fetch failed: {e}")

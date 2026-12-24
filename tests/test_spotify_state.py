@@ -7,7 +7,7 @@ import sys
 import time
 
 from src.coordinator import Coordinator
-from src.downloaders import base, spotify
+from src.downloaders import base
 from src.downloaders.base import BaseDownloader
 from src.downloaders.spotify import SpotifyDownloader, link_kind, spotdl_folder_name
 from src.models import CODE_OK, CODE_PARTIAL
@@ -306,19 +306,3 @@ def test_an_error_while_spotdl_runs_doesnt_leave_it_running(tmp_path, monkeypatc
     code, _ = SpotifyDownloader(tmp_path, LOG)._download(
         "spotdl", "https://x", [sys.executable, "-c", "import time; time.sleep(60)"])
     assert code == 1 and started[0].wait(timeout=5) is not None
-
-
-def test_a_cut_cover_download_leaves_no_picture(tmp_path, monkeypatch):
-    class Cut:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            pass
-
-        def read(self):
-            raise OSError("connection reset")
-
-    monkeypatch.setattr(spotify, "urlopen", lambda *args, **kwargs: Cut())
-    SpotifyDownloader(tmp_path, LOG).save_cover("https://x/y.jpg", "Folder")
-    assert list((tmp_path / ".icons").iterdir()) == []

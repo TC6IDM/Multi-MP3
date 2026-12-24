@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from src.layout import ARCHIVE_DIR, STATE_DIR
 from src.models import PROVIDERS
 from src.songfile import NUMBER_PREFIX, is_song
 
@@ -412,7 +413,7 @@ class StateStore:
 
     def __init__(self, output_dir: Path) -> None:
         self.root = output_dir.resolve()
-        self.dir = self.root / ".state"
+        self.dir = self.root / STATE_DIR
         self._open: dict[tuple[str, str], PlaylistState] = {}
         self._lock = threading.Lock()
         # Which folder each playlist was given in this run (src/folders.py).
@@ -424,7 +425,7 @@ class StateStore:
 
     def legacy_archive(self, key: str) -> Path:
         """Where the pre-records SoundCloud archive for this key lived."""
-        return self.root / ".archive" / f"{key}.txt"
+        return self.root / ARCHIVE_DIR / f"{key}.txt"
 
     def open(self, provider: str, link: str) -> PlaylistState:
         """The record for a link, shared by everything in this run that asks."""

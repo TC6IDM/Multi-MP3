@@ -10,6 +10,7 @@ from typing import Any
 import yt_dlp
 
 from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine
+from src.layout import cache_file
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import Audio, Lane, env_int
 from src.utils import BROWSER_UA
@@ -168,7 +169,7 @@ class SoundCloudDownloader:
         if env_id:
             return env_id
 
-        cache = self.output_dir / ".cache" / "soundcloud-client-id.txt"
+        cache = cache_file(self.output_dir, "soundcloud-client-id.txt")
         if refresh:
             # The cached id is the prime suspect after a 403.
             cache.unlink(missing_ok=True)

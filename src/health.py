@@ -24,6 +24,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from src.layout import cache_file
 from src.models import ENGINE_PROVIDERS, PROVIDER_LABELS
 
 HISTORY = 20            # runs kept per provider
@@ -42,7 +43,7 @@ _lock = threading.Lock()
 
 
 def _path(output_dir: Path) -> Path:
-    return output_dir / ".cache" / "health.json"
+    return cache_file(output_dir, "health.json")
 
 
 def _load(output_dir: Path) -> dict[str, list[dict[str, Any]]]:

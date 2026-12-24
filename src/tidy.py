@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from src import aac, loudness
+from src.layout import REMOVED_DIR
 from src.songfile import (
     COPYING,
     FINISHING,
@@ -51,7 +52,6 @@ from src.songfile import (
 from src.state import DONE, PENDING, PlaylistState
 
 WIDTH = 4
-REMOVED_DIR = "_removed"
 
 # ── Clean titles ────────────────────────────────────────────────────────
 

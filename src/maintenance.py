@@ -14,6 +14,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from src.layout import ERRORS_DIR, PARTIAL_DIR, SET_ASIDE, WEB_DIR
 from src.songfile import is_song, temp_files
 from src.utils import deno_path, spotdl_command, spotdl_python
 
@@ -134,9 +135,9 @@ def cleanup(output_dir: Path, busy: bool = False, error_age_days: int = 30) -> d
 
     cutoff = time.time() - error_age_days * 86400
     if not busy:
-        for p in (output_dir / ".web").glob("input_*.txt"):
+        for p in (output_dir / WEB_DIR).glob("input_*.txt"):
             rm(p)
-    for p in (output_dir / ".errors").glob("*"):
+    for p in (output_dir / ERRORS_DIR).glob("*"):
         try:
             if p.is_file() and p.stat().st_mtime < cutoff:
                 rm(p)
@@ -160,12 +161,12 @@ def cleanup(output_dir: Path, busy: bool = False, error_age_days: int = 30) -> d
                         rm(p)
                 except OSError:
                     pass
-    partial = output_dir / ".partial"
+    partial = output_dir / PARTIAL_DIR
     if not busy and partial.is_dir():
         for p in list(partial.rglob("*")):
             # Set-aside Spotify copies are the only copy of a file until their
             # playlist next runs — never deleted here.
-            if p.is_file() and "spotify-set-aside" not in p.parts:
+            if p.is_file() and SET_ASIDE not in p.parts:
                 rm(p)
     return {"removed": removed, "freed_bytes": freed}
 

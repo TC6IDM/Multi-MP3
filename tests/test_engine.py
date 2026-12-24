@@ -7,6 +7,7 @@ whether SoundCloud is up.
 
 import io
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from yt_dlp.networking.common import Response
 from yt_dlp.networking.exceptions import HTTPError
 from yt_dlp.utils import DownloadCancelled, DownloadError, ExtractorError
 
+from src.downloaders import ytdlp_engine
 from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine, classify
 from src.models import CODE_CANCELLED, CODE_OK, CODE_PARTIAL
 from src.ratelimit import AdaptiveRateLimiter
@@ -122,6 +124,24 @@ def test_downloads_everything_and_records_it(tmp_path):
     s = store.open("soundcloud", LINK).summary()
     assert (s["done"], s["total"]) == (5, 5)
     assert (tmp_path / "Test Set" / "(0003) T3.mp3").is_file()
+
+
+def test_a_slow_cover_doesnt_hold_up_the_songs(tmp_path, monkeypatch):
+    fake = FakeYdl(tmp_path, {})
+    engine, store = make_engine(tmp_path, fake)
+    engine._resolve = lambda pl: ({**playlist_info(5), "thumbnails": [  # type: ignore[method-assign]
+        {"url": "https://x/small.jpg"}, {"url": "https://x/big.jpg"}]}, "Test Set")
+    done_meanwhile = []
+
+    def slow_cover(output_dir, folder, url, logger, cancel):
+        deadline = time.monotonic() + 5
+        while store.open("soundcloud", LINK).summary()["done"] < 5 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        done_meanwhile.append((folder, url, store.open("soundcloud", LINK).summary()["done"]))
+
+    monkeypatch.setattr(ytdlp_engine, "save_cover", slow_cover)
+    engine.run([LINK])
+    assert done_meanwhile == [("Test Set", "https://x/big.jpg", 5)]
 
 
 def test_rate_limited_track_is_retried_not_failed(tmp_path):

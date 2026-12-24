@@ -15,6 +15,7 @@ from typing import Any
 import psutil
 
 from src.downloaders.youtube import YouTubeMatcher
+from src.layout import ERRORS_DIR
 from src.match import Scored, Want
 from src.settings import Audio
 from src.songfile import RECOVERING
@@ -55,7 +56,7 @@ class BaseDownloader(ABC):
                  cancel: threading.Event | None = None, audio: Audio | None = None):
         self.output_dir = output_dir
         self.logger = logger
-        self.errors_dir = output_dir / ".errors"
+        self.errors_dir = output_dir / ERRORS_DIR
         self.errors_dir.mkdir(parents=True, exist_ok=True)
         # The run's own event, so Cancel reaches running tools.
         self.cancel = cancel or threading.Event()

@@ -7,6 +7,7 @@ import yt_dlp
 from yt_dlp.utils import DownloadCancelled
 
 from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine
+from src.layout import ytdlp_cache
 from src.match import Candidate, Scored, Want, best
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import Audio, Lane, env_int
@@ -82,7 +83,7 @@ class YouTubeMatcher:
         args = youtube_args(audio or Audio()) + ["--no-playlist"]
         self._params: dict[str, Any] = dict(yt_dlp.parse_options(args).ydl_opts)
         self._params.update({
-            "cachedir": str(output_dir.resolve() / ".cache" / "yt-dlp"),
+            "cachedir": ytdlp_cache(output_dir),
             "logger": _Quiet(), "quiet": True, "no_warnings": True, "noprogress": True,
             "ignoreerrors": False, "overwrites": True, "outtmpl_na_placeholder": "",
             "progress_hooks": [self._progress_hook],

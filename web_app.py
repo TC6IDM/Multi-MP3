@@ -26,13 +26,13 @@ from src import links as links_file
 from src.coordinator import Coordinator
 from src.event_bus import EventBus
 from src.job_manager import Job, JobManager, job_status
+from src.layout import ICONS_DIR, REMOVED_DIR, web_file
 from src.match import Want
 from src.models import CODE_FAILED, PROVIDERS
 from src.notify import configured, notify, ping, run_end
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio
 from src.songfile import MEDIA_TYPES, is_song
 from src.state import FAILED, PENDING, UNAVAILABLE, StateStore
-from src.tidy import REMOVED_DIR
 from src.utils import clean_url, deno_path, get_spotify_creds, provider_for, spotdl_command
 from src.web_handler import SSELogHandler
 from src.web_progress import WebProgress
@@ -183,7 +183,7 @@ def _buses() -> dict[str, EventBus]:
 
 def _cover_for(folder: str, name: str) -> str | None:
     """URL of a playlist's cover image, if one was saved."""
-    icons = DEFAULT_OUTPUT / ".icons"
+    icons = DEFAULT_OUTPUT / ICONS_DIR
     stems = [Path(folder).name if folder else "", name,
              # Older Spotify runs saved covers under an alphanumeric-only name.
              "".join(c for c in name if c.isalnum() or c in (" ", "-", "_")).rstrip()]
@@ -227,7 +227,7 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
     bus.push(events.JOB_STARTED, job_id=job_id, speed=job.speed,
              links=_group_links(job.links, job.providers))
 
-    input_file = output_dir / ".web" / f"input_{job_id}.txt"
+    input_file = web_file(output_dir, f"input_{job_id}.txt")
     input_file.parent.mkdir(parents=True, exist_ok=True)
     input_file.write_text("\n".join(job.links), encoding="utf-8")
 
@@ -385,7 +385,7 @@ async def api_create_job(data: dict[str, Any]):
             detail=f"No links for the selected provider(s): {', '.join(providers) or 'none'}",
         )
 
-    mgr.set_history_path(DEFAULT_OUTPUT / ".web" / "jobs.json")
+    mgr.set_history_path(web_file(DEFAULT_OUTPUT, "jobs.json"))
     job = mgr.create_job(links, providers, speed, quality, on_start=_open_bus)
     if job.status == "running":
         _launch(job)
@@ -403,7 +403,7 @@ async def api_create_job(data: dict[str, Any]):
 @app.get("/api/jobs")
 async def api_list_jobs():
     mgr = JobManager()
-    mgr.set_history_path(DEFAULT_OUTPUT / ".web" / "jobs.json")
+    mgr.set_history_path(web_file(DEFAULT_OUTPUT, "jobs.json"))
     return mgr.get_jobs()
 
 
@@ -649,7 +649,7 @@ def api_library():
 
 @app.get("/api/covers/{name}")
 def api_cover(name: str):
-    path = _safe_path(name, DEFAULT_OUTPUT / ".icons")
+    path = _safe_path(name, DEFAULT_OUTPUT / ICONS_DIR)
     if not path.is_file():
         raise HTTPException(status_code=404, detail="No cover")
     return FileResponse(str(path), headers={"Cache-Control": "max-age=86400"})

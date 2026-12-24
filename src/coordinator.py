@@ -6,12 +6,14 @@ from pathlib import Path
 from typing import Any
 
 from src import aac, health
+from src.covers import save_cover
 from src.dedupe import DoneIndex, copy_track
 from src.downloaders.soundcloud import SoundCloudDownloader
 from src.downloaders.spotify import SpotifyDownloader, link_kind
 from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher
 from src.downloaders.ytdlp_engine import YtDlpEngine
 from src.folders import claim_folder, foreign_files
+from src.layout import cache_file
 from src.models import (
     CODE_CANCELLED,
     CODE_FAILED,
@@ -89,7 +91,7 @@ class Coordinator:
         learned = f"ratelimit-{provider}{'-careful' if self.speed == 'careful' else ''}.json"
         return AdaptiveRateLimiter(
             provider, rate=cfg.rate, min_rate=cfg.min_rate, max_rate=cfg.max_rate,
-            state_file=self.output_dir / ".cache" / learned,
+            state_file=cache_file(self.output_dir, learned),
             # An explicitly configured rate beats the one learned last run.
             use_learned=env_rate_override(provider) is None,
             on_event=lambda kind, data: self.progress.provider_status(provider, kind, data),
@@ -183,7 +185,9 @@ class Coordinator:
             moved = downloader.set_aside_stale(st, folder, tracks)
             todo = [t["key"] for t in st.ordered() if t.get("status") not in SETTLED]
             ctx.update(st=st, folder=folder, tracks=tracks, name=name, todo=todo)
-            downloader.save_cover(songs[0].get("cover_url") if songs else None, folder)
+            # The first song's artwork stands for the playlist
+            save_cover(self.output_dir, folder, songs[0].get("cover_url") if songs else None,
+                       self.logger, self.cancel)
 
             s = st.summary()
             note = f" ({copied} copied from other playlists)" if copied else ""
