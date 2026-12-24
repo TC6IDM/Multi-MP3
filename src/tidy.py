@@ -38,6 +38,7 @@ from src import aac, loudness
 from src.songfile import (
     COPYING,
     FINISHING,
+    NUMBER_PREFIX,
     PARKED_PREFIX,
     is_song,
     read_tag,
@@ -386,21 +387,18 @@ def _move(src: Path, dst: Path) -> Path:
     return dst
 
 
-_NUMBER_PREFIX = re.compile(r"^\s*\(?(\d+)\)?\s")
-
-
 def numbered_files(folder: Path) -> list[Path]:
     """Every "(0001) …" / "0001 …" song in a folder (not just one per number)."""
     try:
         return sorted(p for p in folder.iterdir()
                       if is_song(p) and not p.name.startswith(".")
-                      and _NUMBER_PREFIX.match(p.name))
+                      and NUMBER_PREFIX.match(p.name))
     except OSError:
         return []
 
 
 def _stem_key(path: Path) -> str:
-    return _norm(_NUMBER_PREFIX.sub("", path.stem + " ", count=1))
+    return _norm(NUMBER_PREFIX.sub("", path.stem + " ", count=1))
 
 
 def _title_keys(title: str) -> tuple[str, str]:
@@ -444,7 +442,7 @@ def match_files(folder: Path, tracks: list[dict[str, Any]], number_key: str = "i
     files = [p for p in numbered_files(folder) if not exclude or p not in exclude]
     by_number: dict[int, list[Path]] = {}
     for p in files:
-        m = _NUMBER_PREFIX.match(p.name)
+        m = NUMBER_PREFIX.match(p.name)
         if m:
             by_number.setdefault(int(m.group(1)), []).append(p)
     claimed: set[Path] = set()

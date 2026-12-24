@@ -44,15 +44,15 @@ IDLE_TIMEOUT = 15 * 60
 class BaseDownloader(ABC):
     """Shared plumbing for downloaders that drive an external tool (spotdl)."""
 
-    def __init__(self, output_dir: Path, logger: Logger):
+    def __init__(self, output_dir: Path, logger: Logger,
+                 cancel: threading.Event | None = None, audio: Audio | None = None):
         self.output_dir = output_dir
         self.logger = logger
         self.errors_dir = output_dir / ".errors"
         self.errors_dir.mkdir(parents=True, exist_ok=True)
-        # Replaced by the coordinator's event so Cancel reaches running tools.
-        self.cancel = threading.Event()
-        # Also the coordinator's: the format and quality this run asks for.
-        self.audio = Audio()
+        # The run's own event, so Cancel reaches running tools.
+        self.cancel = cancel or threading.Event()
+        self.audio = audio or Audio()
 
     @abstractmethod
     def download(self, link: str,

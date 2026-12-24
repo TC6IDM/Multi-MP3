@@ -246,8 +246,10 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
     finished = mgr.complete_job(job_id, exit_code, counts)
     status = finished.status if finished else job_status(exit_code)
     title, message = run_summary(status, counts)
-    # "Update yt-dlp"-type suggestions ride along to the phone and the Live tab.
-    notify(title, "\n".join([message, *coord.advice]), logger)
+    # "Update yt-dlp"-type suggestions ride along to the phone and the Live tab,
+    # which has its own link to the button.
+    where = ["The button is on the web page's System tab."] if coord.advice else []
+    notify(title, "\n".join([message, *coord.advice, *where]), logger)
     bus.push(json.dumps({
         "type": f"job.{status}",
         "job_id": job_id, "exit_code": exit_code, "status": status,

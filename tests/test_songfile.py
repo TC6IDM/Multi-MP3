@@ -186,3 +186,9 @@ def test_m4a_asks_for_the_sources_own_aac(tmp_path):
             lane("soundcloud"), limiter)
         assert profile.ydl_args.count("-f") == 1
         assert profile.ydl_args[profile.ydl_args.index("-f") + 1] == wanted
+
+
+def test_a_title_that_starts_with_a_number_has_no_position(tmp_path):
+    for name in ("24K Magic.mp3", "(0002) 24K Magic.m4a", "0003 Bruno Mars - 24K Magic.mp3"):
+        (tmp_path / name).write_bytes(b"x")
+    assert sorted(index_files(tmp_path)) == [2, 3]

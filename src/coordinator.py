@@ -22,7 +22,7 @@ from src.models import (
     LinkResult,
 )
 from src.ratelimit import AdaptiveRateLimiter
-from src.settings import DEFAULT_SPEED, audio, env_rate_override, lane
+from src.settings import DEFAULT_SPEED, Lane, audio, env_rate_override, lane
 from src.state import DONE, FAILED, SETTLED, UNAVAILABLE, PlaylistState, StateStore
 from src.tidy import Finisher, plan_for, replace_superseded, tidy_playlist
 from src.tui import DownloadProgress
@@ -57,7 +57,7 @@ class Coordinator:
         self.speed = speed
         self.max_workers = max_workers
         self.audio = audio(quality, logger)
-        self.tui = progress or DownloadProgress(enabled=use_tui)
+        self.progress = progress or DownloadProgress(enabled=use_tui)
         self.cancel = cancel_event or threading.Event()
         self.store = StateStore(self.output_dir)
         # Every track already downloaded anywhere, so a song that's in several
@@ -75,35 +75,36 @@ class Coordinator:
     def _get_spotify(self) -> SpotifyDownloader:
         with self._spotify_lock:
             if self._spotify is None:
-                self._spotify = SpotifyDownloader(self.output_dir, self.logger,
-                                                  self.spotify_client_id, self.spotify_client_secret)
-                self._spotify.cancel = self.cancel
-                self._spotify.audio = self.audio
-                self._spotify.threads = lane("spotify", self.speed).threads or 6
+                self._spotify = SpotifyDownloader(
+                    self.output_dir, self.logger, self.spotify_client_id, self.spotify_client_secret,
+                    threads=lane("spotify", self.speed).threads or 6, cancel=self.cancel, audio=self.audio)
             return self._spotify
 
     # ── SoundCloud / YouTube ─────────────────────────────────────────
 
-    def _limiter(self, provider: str) -> AdaptiveRateLimiter:
-        cfg = lane(provider, self.speed, self.max_workers)
+    def _limiter(self, provider: str, cfg: Lane) -> AdaptiveRateLimiter:
+        # Careful remembers its own rate. It never goes near the real limit, so
+        # what it saves (9 a minute, say) says nothing about it, and the next
+        # balanced run would start there instead of at its usual 20.
+        learned = f"ratelimit-{provider}{'-careful' if self.speed == 'careful' else ''}.json"
         return AdaptiveRateLimiter(
             provider, rate=cfg.rate, min_rate=cfg.min_rate, max_rate=cfg.max_rate,
-            state_file=self.output_dir / ".cache" / f"ratelimit-{provider}.json",
+            state_file=self.output_dir / ".cache" / learned,
             # An explicitly configured rate beats the one learned last run.
             use_learned=env_rate_override(provider) is None,
-            on_event=lambda kind, data: self.tui.provider_status(provider, kind, data),
+            on_event=lambda kind, data: self.progress.provider_status(provider, kind, data),
         )
 
     def _run_engine_lane(self, provider: str, links: list[str]) -> list[LinkResult]:
         cfg = lane(provider, self.speed, self.max_workers)
-        limiter = self._limiter(provider)
+        limiter = self._limiter(provider, cfg)
         downloader = ENGINE_DOWNLOADERS[provider](self.output_dir, self.logger, self.audio)
         profile = downloader.profile(cfg, limiter)
         self.logger.info(f"🎯 {provider}: {len(links)} playlist(s) · {cfg.workers} workers · "
                          f"starting at {limiter.rate:.0f} tracks/min (max {cfg.max_rate:.0f})")
-        self.tui.provider_status(provider, "rate", {"rate": round(limiter.rate, 1),
+        self.progress.provider_status(provider, "rate", {"rate": round(limiter.rate, 1),
                                                     "workers": cfg.workers})
-        engine = YtDlpEngine(profile, self.output_dir, self.logger, self.store, self.tui, self.cancel,
+        engine = YtDlpEngine(profile, self.output_dir, self.logger, self.store, self.progress, self.cancel,
                              done_index=self.done_index, finisher=self.finisher,
                              matcher=YouTubeMatcher(self.output_dir, self.cancel, self.audio))
         return engine.run(links)
@@ -114,7 +115,7 @@ class Coordinator:
         cfg = lane("spotify", self.speed, self.max_workers)
         total = len(links)
         task_name = f"spotify ({total} links)"
-        self.tui.add_task(task_name, total=total)
+        self.progress.add_task(task_name, total=total)
         self.logger.info(f"🎯 spotify: {total} playlist(s) · {cfg.workers} at a time · "
                          f"{cfg.threads} spotdl threads")
         results: list[LinkResult] = []
@@ -129,7 +130,7 @@ class Coordinator:
                     link = futures[future]
                     self.logger.error(f"💥 spotify crashed on {link}: {e}")
                     results.append(LinkResult("spotify", link, link, CODE_FAILED))
-                self.tui.advance(task_name)
+                self.progress.advance(task_name)
         health.record(self.output_dir, "spotify", self._spotify_downloaded, self._spotify_failures)
         return results
 
@@ -148,15 +149,15 @@ class Coordinator:
         short = link.split("?")[0].rstrip("/").split("/")[-1] or link
 
         def forward(evt: str, data: dict) -> None:
-            self.tui.track_progress(provider, link, evt, data)
+            self.progress.track_progress(provider, link, evt, data)
 
         if self.cancel.is_set():
-            self.tui.link_complete(provider, link, short, CODE_CANCELLED)
+            self.progress.link_complete(provider, link, short, CODE_CANCELLED)
             return LinkResult(provider, link, short, CODE_CANCELLED, index, total)
 
         self.logger.info(f"\n{'=' * 60}")
         self.logger.info(f"[SPOTIFY {index}/{total}] {link.split('?')[0]}")
-        self.tui.link_started(provider, link, short, 0)
+        self.progress.link_started(provider, link, short, 0)
 
         ctx: dict[str, Any] = {}
         run_started = time.time()
@@ -193,8 +194,8 @@ class Coordinator:
             if moved:
                 self.logger.info(f"📦 Set aside {moved} old cop{'y' if moved == 1 else 'ies'} "
                                  f"until their re-downloads finish")
-            self.tui.link_started(provider, link, name, len(tracks))
-            self.tui.link_metadata(provider, link, self._ui_tracks(st))
+            self.progress.link_started(provider, link, name, len(tracks))
+            self.progress.link_metadata(provider, link, self._ui_tracks(st))
             return {"skip": downloader.skip_urls(st), **({"folder": folder} if folder != own_name else {})}
 
         code, errors_file = 1, None
@@ -250,9 +251,9 @@ class Coordinator:
                 self.logger.warning(f"⚠️ Spotify: {name} — {s['done']}/{s['total']} done · "
                                     f"{s['failed']} failed. Re-run to retry those.")
             # The record is exact now; let the track list show exactly that.
-            self.tui.link_metadata(provider, link, self._ui_tracks(st))
+            self.progress.link_metadata(provider, link, self._ui_tracks(st))
 
-        self.tui.link_complete(provider, link, name, final)
+        self.progress.link_complete(provider, link, name, final)
         return LinkResult(provider, link, name, final, index, total)
 
     def _copy_spotify_duplicates(self, st: PlaylistState, folder: str) -> int:
@@ -403,7 +404,7 @@ class Coordinator:
         self.logger.info(f"⚙️ Speed: {self.speed} · Quality: {self.audio.quality} · "
                          f"{len(self.done_index)} tracks already on disk")
         exit_code = 0
-        with self.tui:
+        with self.progress:
             with ThreadPoolExecutor(max_workers=len(active), thread_name_prefix="lane") as executor:
                 futures = {executor.submit(self._run_lane, p, links): p for p, links in active}
                 pending = set(futures)

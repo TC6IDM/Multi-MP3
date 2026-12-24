@@ -154,3 +154,16 @@ def test_every_provider_is_in_every_list(tmp_path):
     assert all(profile.provider == p and profile.label == PROVIDER_LABELS[p] for p, profile in profiles.items())
     assert set(settings._BALANCED) == set(settings._CAREFUL) == set(PROVIDERS) == {*ENGINE_PROVIDERS, "spotify"}
     assert set(read_links(tmp_path / "none.txt", LOG)) == set(PROVIDERS)
+
+
+def test_a_careful_run_keeps_its_slow_rate_to_itself(tmp_path):
+    def limiter(speed):
+        coord = Coordinator(tmp_path, LOG, speed=speed, progress=DownloadProgress(enabled=False))
+        return coord._limiter("soundcloud", lane("soundcloud", speed))
+
+    careful = limiter("careful")
+    for _ in range(10):
+        careful.on_success()
+    assert careful.rate == 9
+    assert limiter("balanced").rate == 20
+    assert limiter("careful").rate == pytest.approx(8.1)

@@ -25,7 +25,8 @@ def test_alert_when_failures_jump_well_above_usual(tmp_path):
     assert alert["provider"] == "youtube" and alert["failed"] == 20 and alert["total"] == 40
     assert "usually 2%" in alert["message"]
     assert "no longer understanding the site" in alert["message"]
-    assert "Update yt-dlp" in alert["message"]
+    assert "updating it usually fixes this" in alert["message"]
+    assert "System" not in alert["message"]      # the command line has no System tab
 
 
 def test_small_runs_say_nothing(tmp_path):

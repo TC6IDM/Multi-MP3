@@ -10,6 +10,7 @@ all came through CopyTrans into Apple Music).
 from __future__ import annotations
 
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,9 @@ from typing import Any
 # never converts or re-downloads what is already there.
 SONG_SUFFIXES = (".mp3", ".m4a")
 MEDIA_TYPES = {".mp3": "audio/mpeg", ".m4a": "audio/mp4"}
+# "(0001) Title.m4a" now; "0001 Uploader - Title.mp3" from earlier versions. The
+# space matters: without it "24K Magic.mp3" was song number 24.
+NUMBER_PREFIX = re.compile(r"^\s*\(?(\d+)\)?\s")
 
 _ATOMS = {
     "TIT2": "\xa9nam", "TPE1": "\xa9ART", "TALB": "\xa9alb", "TPE2": "aART",

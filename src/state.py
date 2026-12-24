@@ -25,7 +25,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from src.models import PROVIDERS
-from src.songfile import is_song
+from src.songfile import NUMBER_PREFIX, is_song
 
 PENDING = "pending"
 DONE = "done"
@@ -40,8 +40,6 @@ SETTLED = (DONE, UNAVAILABLE)
 STATUSES = (PENDING, DONE, FAILED, UNAVAILABLE)
 
 _VERSION = 1
-# "(0001) Title.mp3" now; "0001 Uploader - Title.mp3" from earlier versions.
-_INDEX_RE = re.compile(r"^\s*\(?(\d+)\)?")
 
 
 def playlist_key(provider: str, link: str) -> str:
@@ -103,7 +101,7 @@ def index_files(folder: Path) -> dict[int, Path]:
     for p in entries:
         if not is_song(p) or p.name.startswith("."):
             continue
-        m = _INDEX_RE.match(p.name)
+        m = NUMBER_PREFIX.match(p.name)
         if not m:
             continue
         try:
@@ -329,6 +327,7 @@ class PlaylistState:
                 t["error"] = error[:300]
             if title:
                 t["title"] = title
+            # After the pops above: these are the new file's own values.
             t.update(extra)
             now = time.time()
             t["updated_at"] = now
@@ -337,7 +336,7 @@ class PlaylistState:
                 self.save()
 
     def note(self, key: str, **fields: Any) -> None:
-        """Set bookkeeping fields on a track (no status change, not saved).
+        """Set bookkeeping fields on a track (no status change). The caller saves.
 
         `file=` re-points the track at a renamed or moved file.
         """
@@ -358,7 +357,7 @@ class PlaylistState:
         """Send done tracks whose file has since been deleted back to pending.
 
         Replaces the old advice to delete an .archive/ file by hand: deleting
-        the file is now enough to have it fetched again.
+        the file is now enough to have it fetched again. The caller saves.
         """
         healed = 0
         with self._lock:

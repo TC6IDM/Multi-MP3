@@ -51,6 +51,7 @@ from src.models import (
     LinkResult,
 )
 from src.ratelimit import AdaptiveRateLimiter
+from src.songfile import replace_file
 from src.state import DONE, FAILED, PENDING, UNAVAILABLE, PlaylistState, StateStore, read_legacy_archive
 from src.tidy import Finisher, finish_file, match_files, plan_for, replace_superseded, song_for, tidy_playlist
 from src.tui import DownloadProgress
@@ -856,14 +857,7 @@ class YtDlpEngine:
                 return staged   # already outside staging; leave it where it is
             target = self.output_dir / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        for attempt in range(5):
-            try:
-                staged.replace(target)
-                return target
-            except PermissionError:
-                if attempt == 4:
-                    raise
-                time.sleep(0.3 * (attempt + 1))
+        replace_file(staged, target)
         return target
 
     @staticmethod

@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import re
+import threading
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -10,6 +11,7 @@ from urllib.request import Request, urlopen
 
 from src import tidy
 from src.downloaders.base import BaseDownloader
+from src.settings import Audio
 from src.songfile import is_song
 from src.state import DONE, FAILED, PENDING, SETTLED, PlaylistState, StateStore
 from src.utils import spotdl_command, spotdl_python
@@ -57,11 +59,12 @@ class SpotifyDownloader(BaseDownloader):
     """
 
     def __init__(self, output_dir: Path, logger: logging.Logger,
-                 client_id: str = "", client_secret: str = ""):
-        super().__init__(output_dir, logger)
+                 client_id: str = "", client_secret: str = "", *, threads: int = 6,
+                 cancel: threading.Event | None = None, audio: Audio | None = None):
+        super().__init__(output_dir, logger, cancel, audio)
         self.client_id = client_id
         self.client_secret = client_secret
-        self.threads = 6
+        self.threads = threads
 
     # ── Running spotdl ───────────────────────────────────────────────
 

@@ -95,7 +95,11 @@ def version_age_days(version: str | None, today: date | None = None) -> int | No
 
 def assess(output_dir: Path, ytdlp: str | None = None, spotdl_ytdlp: str | None = None,
            providers: list[str] | None = None) -> list[dict[str, Any]]:
-    """Providers whose latest run failed far more than usual, with advice."""
+    """Providers whose latest run failed far more than usual, with advice.
+
+    What to do, not where: the page, a phone notification and the command line
+    each have their own way to it, and say so themselves.
+    """
     data = _load(output_dir)
     out: list[dict[str, Any]] = []
     for provider, runs in data.items():
@@ -122,9 +126,9 @@ def assess(output_dir: Path, ytdlp: str | None = None, spotdl_ytdlp: str | None 
         if int(last.get("breakage", 0)) * 2 >= failed:
             msg += " The errors look like yt-dlp no longer understanding the site."
         if version and age is not None and age > 14:
-            msg += f" yt-dlp {version} is {age} days old — updating it (System → Update yt-dlp) usually fixes this."
+            msg += f" yt-dlp {version} is {age} days old — updating it usually fixes this."
         else:
-            msg += " Updating yt-dlp (System → Update yt-dlp) usually fixes this."
+            msg += " Updating yt-dlp usually fixes this."
         out.append({"provider": provider, "rate": round(rate, 3),
                     "usual": round(usual, 3) if usual is not None else None,
                     "failed": failed, "total": total, "at": last.get("at"),

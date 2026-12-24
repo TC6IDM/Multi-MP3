@@ -188,7 +188,7 @@ downloads/
 ├── _removed/<Playlist>/                songs that left the source playlist
 ├── .state/<provider>/<slug>-<hash>.json  progress records
 ├── .archive/      legacy SoundCloud archives — imported into .state once
-├── .cache/        soundcloud-client-id.txt, ratelimit-<provider>.json, yt-dlp/
+├── .cache/        soundcloud-client-id.txt, ratelimit-<provider>[-careful].json, yt-dlp/
 ├── .partial/      engine staging (<provider>/) + spotify-set-aside/<key>/
 ├── .metadata/     playlist JSON
 ├── .icons/        cover art (Spotify: first song's art; engine: playlist thumbnail)

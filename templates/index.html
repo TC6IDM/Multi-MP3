@@ -1677,7 +1677,7 @@ async function loadSystem(check) {
   for (const h of v.health || []) {
     const n = mk('p', 'notice');
     n.appendChild(icon('alert'));
-    n.appendChild(mk('span', '', h.message.replace(' (System → Update yt-dlp)', '')));
+    n.appendChild(mk('span', '', h.message));
     health.appendChild(n);
   }
   renderNotifyButton();
