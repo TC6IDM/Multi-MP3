@@ -38,8 +38,8 @@ def deno_path() -> str | None:
 
 
 # Ours alone. The programs we start read things from the internet, and one that
-# prints its environment when it fails would print these (#140). spotdl gets its
-# Spotify pair as arguments.
+# prints its environment when it fails would print these (#140). spotdl's runner gets
+# its Spotify pair under other names, and takes them out first thing (#111).
 _SECRETS = {"WEB_USERNAME", "WEB_PASSWORD", "NOTIFY_URL", "NOTIFY_TOKEN", "SOUNDCLOUD_AUTH_TOKEN",
             "YOUTUBE_YTDLP_OPTS", "SOUNDCLOUD_YTDLP_OPTS", "CLIENTID", "CLIENTSECRET"}
 

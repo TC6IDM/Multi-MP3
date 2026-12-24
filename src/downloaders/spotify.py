@@ -111,8 +111,10 @@ class SpotifyDownloader(BaseDownloader):
         # recorded as "In�z", which tagging would then have written into the file.
         head = [python, "-I", "-X", "utf8", str(SPOTDL_RUNNER)] if python else [spotdl]
         args = ["--save-errors", str(errors_file)]
-        if self.client_id and self.client_secret:
-            args += ["--client-id", self.client_id, "--client-secret", self.client_secret]
+        # Not as --client-id and --client-secret: any program on this computer can
+        # read another's command line (#111). The runner hands them to spotdl.
+        own_app = {"MULTIMP3_CLIENT_ID": self.client_id, "MULTIMP3_CLIENT_SECRET": self.client_secret} \
+            if self.client_id and self.client_secret else {}
         args += [
             "--output", OUTPUT_TEMPLATES[link_kind(link)],
             *self.audio.spotdl_args,
@@ -131,9 +133,11 @@ class SpotifyDownloader(BaseDownloader):
         ]
         if on_songs and not python:
             self.logger.warning("⚠️ spotdl isn't in a virtualenv of its own, so this run can't keep "
-                                "a per-track record (set SPOTDL_PYTHON to its interpreter).")
+                                "a per-track record (set SPOTDL_PYTHON to its interpreter)."
+                                + (" CLIENTID and CLIENTSECRET aren't used either." if own_app else ""))
         return self._download("SpotDL", link, head + args, _errors_file=errors_file,
-                              on_progress=on_progress, on_songs=on_songs if python else None)
+                              on_progress=on_progress, on_songs=on_songs if python else None,
+                              env=own_app if python else None)
 
     # ── Track list ───────────────────────────────────────────────────
 

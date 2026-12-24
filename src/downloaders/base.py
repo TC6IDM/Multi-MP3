@@ -125,7 +125,7 @@ class BaseDownloader(ABC):
                   on_progress: Callable[[str, dict[str, Any]], None] | None = None,
                   stats_out: dict[str, Any] | None = None,
                   on_songs: Callable[[list[dict[str, Any]]], dict[str, Any]] | None = None,
-                  ) -> tuple[int, Path]:
+                  env: dict[str, str] | None = None) -> tuple[int, Path]:
         """Run a downloader subprocess, parsing its output for progress.
 
         `stats_out`, when given, IS the live stats dict the reader thread
@@ -193,7 +193,7 @@ class BaseDownloader(ABC):
         try:
             # deno's directory goes on PATH: spotdl's bundled yt-dlp looks it
             # up there for YouTube's JS challenge.
-            proc = subprocess.Popen(cmd, env=subprocess_env(), cwd=str(self.output_dir),
+            proc = subprocess.Popen(cmd, env={**subprocess_env(), **(env or {})}, cwd=str(self.output_dir),
                                     stdin=subprocess.PIPE if on_songs else subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     text=True, encoding="utf-8", errors="replace")

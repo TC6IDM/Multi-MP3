@@ -2,6 +2,7 @@
 
 import ast
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from src.downloaders import base
+from src.downloaders import base, spotify
 from src.downloaders.spotify import SpotifyDownloader
 from tests.test_spotify_state import FakeSpotdl, run_spotify, songs
 
@@ -84,6 +85,38 @@ def test_the_runner_downloads_only_on_a_proper_answer(tmp_path, answer, code, go
     assert json.loads(listed.removeprefix(base.SONGS_MARKER))[0]["folder"] == "My u1"
     assert r.returncode == code
     assert [line for line in rest if line.startswith("GOT")] == ([got] if got else [])
+
+
+def test_the_spotify_secret_is_on_no_command_line(tmp_path, monkeypatch):
+    _fake_spotdl(tmp_path)
+    entry = tmp_path / "spotdl" / "console" / "entry_point.py"
+    entry.write_text("import os, sys\n"
+                     "def console_entry_point():\n"
+                     "    print('ARGV', *sys.argv)\n"
+                     "    print('ENV', *[k for k in os.environ if 'CLIENT' in k.upper()])\n")
+    started = []
+
+    class Popen(subprocess.Popen):
+        def __init__(self, cmd, **kwargs):
+            started.append(cmd)
+            super().__init__(cmd, **{**kwargs, "env": {**kwargs["env"], "PYTHONPATH": str(tmp_path)}})
+
+    monkeypatch.setattr(base.subprocess, "Popen", Popen)
+    monkeypatch.setattr(spotify, "spotdl_command", lambda: "spotdl")
+    monkeypatch.setattr(spotify, "spotdl_python", lambda: sys.executable)
+    lines = []
+    d = SpotifyDownloader(tmp_path, logging.getLogger("t"), "my-id", "my-secret")
+    monkeypatch.setattr(d, "_download", _without_isolation(d._download))
+    code, _ = d.download("https://open.spotify.com/playlist/x", on_songs=lambda songs: {"skip": []},
+                         on_progress=lambda event, data: lines.append(data.get("line", "")))
+    assert code == 0 and not [a for cmd in started for a in cmd if "my-" in a]
+    assert lines[0].startswith("ARGV spotdl --client-id my-id --client-secret my-secret --save-errors")
+    assert lines[1].strip() == "ENV"
+
+
+def _without_isolation(download):
+    """-I would leave out PYTHONPATH, and with it the fake spotdl."""
+    return lambda name, link, cmd, **kwargs: download(name, link, [a for a in cmd if a != "-I"], **kwargs)
 
 
 def test_the_marker_is_the_one_the_app_looks_for():

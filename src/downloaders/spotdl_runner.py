@@ -126,10 +126,14 @@ def main() -> None:
             self.settings["output"] = in_folder(self.settings["output"], answer["folder"])
         return download_songs(self, songs)
 
+    # Out of the environment again, before spotdl starts any other program
+    own_app = [os.environ.pop(name, "") for name in ("MULTIMP3_CLIENT_ID", "MULTIMP3_CLIENT_SECRET")]
     download_module.get_simple_songs = get_simple_songs_and_ask
     download_module.Downloader.download_multiple_songs = download_into_folder
     tell_when_gone()
-    sys.argv = ["spotdl", *sys.argv[1:]]
+    # This list is spotdl's to read. The command line other programs see doesn't change.
+    sys.argv = ["spotdl", *(["--client-id", own_app[0], "--client-secret", own_app[1]] if all(own_app) else []),
+                *sys.argv[1:]]
     console_entry_point()
 
 
