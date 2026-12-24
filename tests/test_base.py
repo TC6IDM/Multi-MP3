@@ -44,6 +44,71 @@ def test_the_song_list_is_answered_even_if_the_page_cant_be_told(tmp_path):
     assert code == 1        # refused, not stuck waiting for its answer
 
 
+SAID = [
+    # (what spotdl prints, what the page is told)
+    ('Downloaded "Artist - Song": https://youtube.com/watch?v=x', ("track_complete", {"title": "Artist - Song"})),
+    ('Downloaded "Artist - The "Real" Song": https://youtube.com/watch?v=x',
+     ("track_complete", {"title": 'Artist - The "Real" Song'})),
+    ('Downloaded "Artist - Wrapped title    download.py:123', ("track_complete", {"title": "Artist - Wrapped title"})),
+    ("Skipping Artist - Song (file already exists)", ("track_complete", {"title": "Artist - Song"})),
+    ('"Artist - Song" is already downloaded', ("track_complete", {"title": "Artist - Song"})),
+    ("Artist - Song: Downloading", ("searching", {"query": "Artist - Song"})),
+    ("Artist - Song: Done", None),                          # "Downloaded" says it too
+    ("7/23 complete", ("tally", {"done": 7, "total": 23})),
+    ("https://open.spotify.com/track/abc123 - AudioProviderError: YT-DLP download error",
+     ("track_failed", {"track_id": "abc123", "error": "AudioProviderError: YT-DLP download error"})),
+    ("LookupError: No results found for song: SHAKING - CARBONE",
+     ("track_failed", {"title": "SHAKING - CARBONE", "error": "No match found on YouTube"})),
+    ("Processing query: https://open.spotify.com/track/abc123", None),
+]
+
+
+def test_what_spotdl_prints_becomes_progress(tmp_path):
+    noise = ["", "[download]  42.0% of 3MiB", "size=  1024kB time=00:01", "[debug] something"]
+    told = []
+    code = run_child(tmp_path, f"import sys\nfor s in {[*noise, *(s for s, _ in SAID)]!r}: print(s, flush=True)\n"
+                               "sys.exit(4)", on_progress=lambda event, data: told.append((event, data)))
+    assert code == 4
+    assert [d["line"] for e, d in told if e == "log"] == [s for s, _ in SAID]       # none of the noise
+    assert [t for t in told if t[0] != "log"] == [event for _, event in SAID if event]
+
+
+def test_a_handshake_that_goes_well(tmp_path):
+    asked = []
+    code = run_child(tmp_path, "import json, sys\n"
+                               "print('@@MULTIMP3_SONGS@@ [{\"url\": \"u1\", \"name\": \"ETA 3 [download] 5%\"}]')\n"
+                               "sys.stdout.flush()\n"
+                               "sys.exit(0 if json.loads(sys.stdin.readline()) == {'skip': [0]} else 9)",
+                     on_songs=lambda songs: asked.append(songs) or {"skip": [0]})
+    assert code == 0 and asked == [[{"url": "u1", "name": "ETA 3 [download] 5%"}]]
+
+
+def test_a_tool_that_says_nothing_is_stopped(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(base, "IDLE_TIMEOUT", 0.5)
+    told, began = [], time.monotonic()
+    assert run_child(tmp_path, "import time; time.sleep(60)", on_progress=lambda *a: told.append(a)) == 1
+    assert time.monotonic() - began < 20 and "printed nothing" in caplog.text
+    assert [event for event, _ in told] == ["error"]
+
+
+def test_a_tool_that_isnt_there(tmp_path, caplog):
+    told, d = [], SpotifyDownloader(tmp_path, LOG)
+    code, _ = d._download("spotdl", "https://x", [str(tmp_path / "no-such-tool")],
+                          on_progress=lambda *a: told.append(a))
+    assert code == 1 and told[0][0] == "error" and "spotdl error" in caplog.text
+
+
+def test_failures_are_read_from_spotdls_own_list(tmp_path):
+    errors = tmp_path / "errors.txt"
+    errors.write_text("2026-12-24-10-00-00\n"
+                      "https://open.spotify.com/track/abc - LookupError: No results\n"
+                      "https://open.spotify.com/track/def?si=1 - AudioProviderError: x\n"
+                      "https://open.spotify.com/track/abc - LookupError: again\n", encoding="utf-8")
+    assert SpotifyDownloader._parse_spotdl_error_lines(errors) == {
+        "abc": "LookupError: No results", "def": "AudioProviderError: x"}
+    assert SpotifyDownloader.failed_ids(tmp_path / "none.txt") == []
+
+
 def still_running(pids):
     # On Linux a process that was killed keeps its number until somebody clears it away.
     until = time.monotonic() + 5

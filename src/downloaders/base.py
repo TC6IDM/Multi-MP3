@@ -158,7 +158,8 @@ class BaseDownloader(ABC):
         # spotdl titles can still arrive without a closing quote if any TUI
         # wrapping occurs, so the closing quote is optional and a trailing
         # "  module.py:123" suffix (Rich's log location column) is trimmed.
-        re_spotdl_done = re.compile(r'Downloaded\s+"([^"]*?)(?:"|\s{2,}\S+\.py:\d+|$)')
+        # The title itself can have quotes in it: it ends at the one before the ":".
+        re_spotdl_done = re.compile(r'Downloaded\s+"(.+?)(?:"(?::|\s*$|\s{2,})|\s{2,}\S+\.py:\d+|$)')
         re_spotdl_skip = re.compile(
             r'"([^"]*?)"\s+(?:is\s+)?already\s+(?:downloaded|exists)'
             r'|Skipping\s+(.+?)\s+\(file already exists\)'
