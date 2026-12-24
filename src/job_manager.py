@@ -49,7 +49,6 @@ class Job:
     status: str     # "queued", "running", "cancelling", then one of OVER
     links: list[str] = field(default_factory=list)
     providers: list[str] = field(default_factory=list)
-    parallel: bool = False      # unread; goes with main.py's -p and the API's "parallel" (#163)
     speed: str = "balanced"
     quality: str = ""       # "" = not chosen: AUDIO_QUALITY, else standard
     created_at: float = 0.0
@@ -250,7 +249,6 @@ class JobManager:
                 status="queued",
                 links=links,
                 providers=providers,
-                parallel=speed != "careful",
                 speed=speed,
                 quality=quality,
                 created_at=time.time(),

@@ -6,6 +6,7 @@ import logging
 import re
 import time
 import weakref
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 import pytest
@@ -211,6 +212,22 @@ def test_the_same_run_is_never_started_twice(client):
     assert start(one, two)["existing"] is False
 
 
+def test_the_same_run_started_at_the_same_moment_is_one_run(client, monkeypatch):
+    # Start is answered in worker threads, so two of them can look for the run at once
+    look = JobManager.same_job
+
+    def slowly(self, *args):
+        found = look(self, *args)
+        time.sleep(0.02)
+        return found
+
+    monkeypatch.setattr(JobManager, "same_job", slowly)
+    with ThreadPoolExecutor(8) as pool:
+        answers = list(pool.map(lambda _: client.post("/api/jobs", json={"links": LINK}).json(), range(8)))
+    assert len({a["job_id"] for a in answers}) == 1
+    assert [a["existing"] for a in answers].count(False) == 1
+
+
 def test_the_queue_has_an_end(client):
     def start(n):
         return client.post("/api/jobs", json={"links": f"https://soundcloud.com/a/sets/{n}"})
@@ -257,7 +274,7 @@ def _bus_with(job_id, n):
     for i in range(n):
         bus.push("track.progress", i=i)
     bus.close()
-    web_app._buses()[job_id] = bus
+    web_app._buses[job_id] = bus
     return bus
 
 
@@ -386,6 +403,7 @@ def test_failed_report_and_retry(client):
     r = client.post("/api/state/retry", json={"targets": [{"provider": "soundcloud", "key": group["key"]}]})
     assert r.json()["tracks"] == 2
     assert client.get("/api/report/failed").json() == []
+    assert client.get("/api/report/failed.txt").text.endswith("Nothing failed.\n")
 
 
 # ── Optional login ────────────────────────────────────────────────────
@@ -464,7 +482,7 @@ def test_a_started_job_has_its_event_log_and_a_queued_one_waits(client):
     body = {"links": "https://soundcloud.com/a/sets/b", "providers": ["soundcloud"]}
     first = client.post("/api/jobs", json=body).json()["job_id"]
     second = client.post("/api/jobs", json={**body, "speed": "careful"}).json()["job_id"]
-    assert first in web_app._buses() and second not in web_app._buses()
+    assert first in web_app._buses and second not in web_app._buses
     assert '"reason": "no stream"' in client.get(f"/api/jobs/{second}/events").text
 
 
@@ -514,11 +532,11 @@ def _run(client, monkeypatch, code, totals, advice=()):
     pings = []
 
     def ping(title, message, logger):       # never the real one: NOTIFY_URL may be set here
-        assert web_app._buses()[job_id].closed and JobManager().current_job_id == queued
+        assert web_app._buses[job_id].closed and JobManager().current_job_id == queued
         pings.append((title, message))
 
     monkeypatch.setattr(notify, "notify", ping)
-    web_app.run_download_job(JobManager().get_job(job_id), web_app.DEFAULT_OUTPUT, web_app._buses()[job_id])
+    web_app.run_download_job(JobManager().get_job(job_id), web_app.DEFAULT_OUTPUT, web_app._buses[job_id])
     return _sse_data(client.get(f"/api/jobs/{job_id}/events").text), pings
 
 
@@ -571,7 +589,7 @@ def test_a_run_that_cant_start_ends_and_lets_the_next_one_go(client, monkeypatch
 
     if broken != "totals":
         monkeypatch.setattr(web_app, broken, full_disk)
-    web_app.run_download_job(JobManager().get_job(job_id), web_app.DEFAULT_OUTPUT, web_app._buses()[job_id])
+    web_app.run_download_job(JobManager().get_job(job_id), web_app.DEFAULT_OUTPUT, web_app._buses[job_id])
 
     assert JobManager().get_job(job_id).status == "failed"
     assert JobManager().current_job_id == queued

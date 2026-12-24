@@ -24,6 +24,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from src import events, health, loudness, maintenance
 from src import links as links_file
@@ -181,22 +182,16 @@ if static_dir.exists():
 
 # ── Helpers ──────────────────────────────────────────────────────────
 
-def _get_jinja2():
-    try:
-        from jinja2 import Environment, FileSystemLoader, select_autoescape
-        return Environment(loader=FileSystemLoader(str(templates_dir)),
-                           autoescape=select_autoescape(["html"]))
-    except ImportError:
-        return None
+# Made once: each request used to read and compile its whole template again. So a
+# change to a template needs a restart, like one to the code.
+_templates = Environment(loader=FileSystemLoader(str(templates_dir)), autoescape=select_autoescape(["html"]),
+                         auto_reload=False)
 
 
 def render_template(template: str, **kwargs: Any) -> HTMLResponse:
     # The parameter was called `name`, which collided with the playlist page's
     # own `name=` context variable — every playlist page was a TypeError.
-    env = _get_jinja2()
-    if env is None:
-        return HTMLResponse("<h1>Jinja2 not installed</h1>", status_code=500)
-    tmpl = env.get_template(template)
+    tmpl = _templates.get_template(template)
     # Only the page's own script runs, so a song title that got into the HTML as
     # markup would do nothing. The style="" attributes need 'unsafe-inline'.
     nonce = secrets.token_urlsafe(16)
@@ -262,12 +257,8 @@ def _group_links(links: list[str], providers: list[str]) -> dict[str, list[str]]
     return grouped
 
 
-def _buses() -> dict[str, EventBus]:
-    buses: dict[str, EventBus] | None = getattr(app.state, "buses", None)
-    if buses is None:
-        buses = {}
-        app.state.buses = buses
-    return buses
+# Each run's event log, until BUS_GRACE_SECONDS after its end
+_buses: dict[str, EventBus] = {}
 
 
 def _cover_for(folder: str, name: str) -> str | None:
@@ -290,13 +281,13 @@ def _cover_for(folder: str, name: str) -> str | None:
 def _open_bus(job: Job) -> None:
     """A fresh event log, there before the job says "running": a page that
     polled in between found no stream and took the run for finished."""
-    _buses()[job.job_id] = EventBus()
+    _buses[job.job_id] = EventBus()
 
 
 def _launch(job: Job) -> None:
     """Start a job's thread, on the event log _open_bus made for it."""
     global _job_thread
-    _job_thread = threading.Thread(target=run_download_job, args=(job, DEFAULT_OUTPUT, _buses()[job.job_id]),
+    _job_thread = threading.Thread(target=run_download_job, args=(job, DEFAULT_OUTPUT, _buses[job.job_id]),
                                    daemon=True, name=f"job-{job.job_id}")
     _job_thread.start()
 
@@ -355,7 +346,7 @@ def _end_job(job: Job, exit_code: int, totals: dict[str, int], advice: list[str]
     bus.push(events.JOB_ENDED[end.status], job_id=job_id, exit_code=exit_code, status=end.status,
              summary=end.summary, title=end.title, advice=end.advice)
     bus.close()
-    timer = threading.Timer(BUS_GRACE_SECONDS, lambda: _buses().pop(job_id, None))
+    timer = threading.Timer(BUS_GRACE_SECONDS, lambda: _buses.pop(job_id, None))
     timer.daemon = True
     timer.start()
 
@@ -375,7 +366,7 @@ def _end_job(job: Job, exit_code: int, totals: dict[str, int], advice: list[str]
 # ── Pages ────────────────────────────────────────────────────────────
 
 @app.get("/", response_class=HTMLResponse)
-async def index():
+def index():
     return render_template("index.html")
 
 
@@ -467,7 +458,7 @@ def api_get_links():
 
 
 @app.post("/api/links/parse")
-async def api_parse_links(data: LinksText):
+def api_parse_links(data: LinksText):
     """Count links in text the dashboard hasn't saved yet.
 
     The preview re-counts as the box is typed in, so it works on the posted
@@ -498,8 +489,12 @@ def api_put_links(data: LinksSave):
 
 # ── Jobs ─────────────────────────────────────────────────────────────
 
+# Two requests for one run mustn't both find that there is none yet
+_creating = threading.Lock()
+
+
 @app.post("/api/jobs")
-async def api_create_job(data: JobRequest):
+def api_create_job(data: JobRequest):
     _refuse_while_unlevelling()
     mgr = JobManager()
     links = parse_link_text(data.links or _read_links())
@@ -527,20 +522,20 @@ async def api_create_job(data: JobRequest):
             detail=f"No links for the selected provider(s): {', '.join(providers) or 'none'}",
         )
 
-    # Nothing here awaits, so two requests can't both find that there is none.
-    existing = mgr.same_job(links, providers, speed, quality)
-    if existing is None and len(mgr.queued()) >= QUEUE_LIMIT:
-        raise HTTPException(status_code=409, detail=f"{QUEUE_LIMIT} runs are already waiting. "
-                                                    "Start this one when some of them are done.")
-    if existing is None:
-        job = mgr.create_job(links, providers, speed, quality, on_start=_open_bus)
-        started = job if job.status == "running" else None
-    else:
-        job = existing
-        # Start pressed on a run that waits behind a Stop: that one goes first.
-        started = mgr.resume_queue(job.job_id, on_start=_open_bus) if mgr.queue_paused else None
-    if started is not None:
-        _launch(started)
+    with _creating:
+        existing = mgr.same_job(links, providers, speed, quality)
+        if existing is None and len(mgr.queued()) >= QUEUE_LIMIT:
+            raise HTTPException(status_code=409, detail=f"{QUEUE_LIMIT} runs are already waiting. "
+                                                        "Start this one when some of them are done.")
+        if existing is None:
+            job = mgr.create_job(links, providers, speed, quality, on_start=_open_bus)
+            started = job if job.status == "running" else None
+        else:
+            job = existing
+            # Start pressed on a run that waits behind a Stop: that one goes first.
+            started = mgr.resume_queue(job.job_id, on_start=_open_bus) if mgr.queue_paused else None
+        if started is not None:
+            _launch(started)
     return {
         "job_id": job.job_id,
         "existing": existing is not None,       # it was already running or queued: nothing new was made
@@ -554,12 +549,12 @@ async def api_create_job(data: JobRequest):
 
 
 @app.get("/api/jobs")
-async def api_list_jobs():
+def api_list_jobs():
     return JobManager().get_jobs()
 
 
 @app.post("/api/queue/resume")
-async def api_resume_queue():
+def api_resume_queue():
     """Go on with the runs that Stop left waiting."""
     _refuse_while_unlevelling()
     started = JobManager().resume_queue(on_start=_open_bus)
@@ -569,7 +564,7 @@ async def api_resume_queue():
 
 
 @app.get("/api/jobs/{job_id}")
-async def api_get_job(job_id: str):
+def api_get_job(job_id: str):
     job = JobManager().get_job(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -577,7 +572,7 @@ async def api_get_job(job_id: str):
 
 
 @app.delete("/api/jobs/{job_id}")
-async def api_cancel_job(job_id: str):
+def api_cancel_job(job_id: str):
     """Stop the running job and pause the queue, or take a queued one off it."""
     if not JobManager().cancel_job(job_id):
         raise HTTPException(status_code=400, detail="That job isn't running or queued")
@@ -599,7 +594,7 @@ async def api_job_events(job_id: str, request: Request) -> StreamingResponse:
     `id:`, and EventSource's automatic reconnect sends the last one back as
     Last-Event-ID, so a dropped connection resumes without duplicates.
     """
-    bus = _buses().get(job_id)
+    bus = _buses.get(job_id)
     if bus is None:
         async def gone() -> AsyncGenerator[str, None]:
             yield _done_event(job_id, reason="no stream")
@@ -758,7 +753,7 @@ def api_failed_report_text():
             lines.append(f"      SoundCloud  {t['soundcloud_url']}")
         lines.append("")
     if len(lines) == 2:
-        lines.append("Nothing failed. 🎉")
+        lines.append("Nothing failed.")
     return "\n".join(lines) + "\n"
 
 

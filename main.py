@@ -49,7 +49,7 @@ def parse_args() -> argparse.Namespace:
              "AUDIO_QUALITY): what earlier versions made. best: the highest quality, "
              "larger files. Only new downloads change"
     )
-    # Parsed so an old script doesn't fail, and never read (see Job.parallel).
+    # Parsed so an old script doesn't fail, and never read.
     parser.add_argument(
         "-p", "--parallel", action="store_true",
         help="Kept for old scripts — same as --speed balanced"

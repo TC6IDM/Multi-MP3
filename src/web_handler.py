@@ -1,4 +1,4 @@
-"""Custom logging handler that pushes records to a thread-safe bus for SSE streaming."""
+"""A run's log lines, sent to its EventBus for the page's Run log."""
 
 from __future__ import annotations
 

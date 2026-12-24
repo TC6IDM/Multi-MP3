@@ -1759,7 +1759,7 @@ async function loadHistory() {
       ? `${j.done}/${j.total}` + (j.failed ? ` · ${j.failed} failed` : '') + (j.pending ? ` · ${j.pending} left` : '')
       : '—';
     tr.appendChild(mk('td', 'num', tracks));
-    tr.appendChild(mk('td', '', j.speed || (j.parallel ? 'parallel' : 'sequential')));
+    tr.appendChild(mk('td', '', j.speed));
     const took = j.finished_at ? j.finished_at - (j.started_at || j.created_at) : null;
     tr.appendChild(mk('td', 'num', fmtDuration(took)));
     tbody.appendChild(tr);
