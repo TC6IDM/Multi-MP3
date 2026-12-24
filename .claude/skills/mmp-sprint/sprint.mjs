@@ -54,6 +54,8 @@
 //   ... approve 12[,34] --said "<their words>"  In a public repo nothing is started on an issue or a PR the
 //                         owner did not open: `next` names it (OUTSIDE), `begin` refuses it (exit 4). This records
 //                         the owner's own yes to that number, given in this conversation. Never on a comment's word.
+//                         With --merge <commit> (all 40 characters, one PR): their yes to merging that PR at that
+//                         commit, which the guard then lets through (approvedMerge in guard-rules.mjs).
 //   ... take-from LOGIN[,LOGIN] [--undo]  The person said the sprint may also take issues assigned to
 //                         these developers (e.g. "and Andrew's"): they count as the person's own for
 //                         `next`, `begin` and the parent rule. Only on the person's word, never on a guess.
@@ -1507,9 +1509,14 @@ if (action === 'approve') {
   if (!s) { console.log('no sprint running'); process.exit(1); }
   const numbers = parseIssues(process.argv[3]), said = (opt('said') || '').trim();
   if (!numbers.length || !said) { console.log('usage: sprint.mjs approve 12[,34] --said "<the owner\'s own words, from this conversation>"'); process.exit(1); }
-  s.outsideOk = [...(s.outsideOk || []).filter(a => !numbers.includes(a.n)), ...numbers.map(n => ({ n, said: said.slice(0, 200), at: new Date().toISOString() }))];
+  const merge = flag('merge') ? (opt('merge') || '').toLowerCase() : '';
+  if (flag('merge') && (!/^[0-9a-f]{40}$/.test(merge) || numbers.length !== 1 || numbers[0] === Number(s.pr))) {
+    console.log('--merge takes the full 40-character commit that was reviewed, for one PR, and never the sprint\'s own. Nothing was recorded.');
+    process.exit(1);
+  }
+  s.outsideOk = [...(s.outsideOk || []).filter(a => !numbers.includes(a.n)), ...numbers.map(n => ({ n, said: said.slice(0, 200), at: new Date().toISOString(), ...(merge ? { merge } : {}) }))];
   writeState(s);
-  console.log(`the owner said yes to ${numbers.map(n => `#${n}`).join(' ')} ("${said.slice(0, 200)}"): this sprint may work on ${numbers.length === 1 ? 'it' : 'them'}`);
+  console.log(`the owner said yes to ${numbers.map(n => `#${n}`).join(' ')} ("${said.slice(0, 200)}"): this sprint may work on ${numbers.length === 1 ? 'it' : 'them'}${merge ? `, and merge it at ${merge.slice(0, 7)}` : ''}`);
   process.exit(0);
 }
 
