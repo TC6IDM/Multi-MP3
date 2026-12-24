@@ -118,6 +118,11 @@ def test_every_download_path_uses_the_same_quality(tmp_path, monkeypatch, qualit
     assert _after(seen["recovery"], "--audio-quality") == ytdlp
 
 
+def test_spotdl_copies_the_aac_whatever_the_quality():
+    for quality in QUALITIES:      # any bitrate here would make spotdl encode it again
+        assert Audio(quality, "m4a").spotdl_args == ["--format", "m4a", "--bitrate", "disable"]
+
+
 def test_the_coordinator_hands_its_quality_to_spotify(tmp_path):
     coord = Coordinator(tmp_path, LOG, quality="best", progress=DownloadProgress(enabled=False))
     assert coord._get_spotify().audio == Audio("best")

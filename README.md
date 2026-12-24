@@ -175,7 +175,7 @@ New downloads arrive finished. Files already on disk are renamed the next time t
 
 Songs already on your iPhone keep their old tags. To get the clean titles and the order there, remove the playlist on the phone and add the folder again.
 
-**Format:** MP3 by default. `AUDIO_FORMAT=m4a` in `.env` keeps the AAC that YouTube and SoundCloud already serve instead of converting it: no quality is lost and files are about a third smaller. It isn't finished: `.m4a` files are tagged but **not volume-levelled** yet, and Spotify songs still come out as MP3. Changing the format only affects new downloads. Songs you have are never converted or fetched again, and one playlist can hold both. Resetting a playlist re-downloads it in the current format.
+**Format:** MP3 by default. `AUDIO_FORMAT=m4a` in `.env` keeps the AAC that YouTube and SoundCloud already serve instead of converting it: no quality is lost and files are about a third smaller. Spotify songs come from YouTube too, so they are kept the same way. It isn't finished: `.m4a` files are tagged but **not volume-levelled** yet. Changing the format only affects new downloads. Songs you have are never converted or fetched again, and one playlist can hold both. Resetting a playlist re-downloads it in the current format.
 
 ### Songs removed from a playlist
 

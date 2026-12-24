@@ -57,7 +57,7 @@ QUALITIES = tuple(_QUALITY)
 DEFAULT_QUALITY = "standard"
 # "m4a" keeps the AAC that YouTube and SoundCloud serve, so nothing is encoded
 # a second time and files are about a third smaller. MP3 stays the default until
-# AAC can be levelled (#219) and spotdl can keep it too (#220).
+# AAC can be levelled (#219).
 FORMATS = ("mp3", "m4a")
 DEFAULT_FORMAT = "mp3"
 
@@ -86,7 +86,11 @@ class Audio:
 
     @property
     def spotdl_args(self) -> list[str]:
-        return ["--format", "mp3", "--bitrate", _QUALITY[self.quality][1]]      # m4a: #220
+        if self.format == "m4a":
+            # "disable" is what makes spotdl copy the AAC across: with any
+            # bitrate set, its ffmpeg encodes it again.
+            return ["--format", "m4a", "--bitrate", "disable"]
+        return ["--format", self.format, "--bitrate", _QUALITY[self.quality][1]]
 
 
 def _env_choice(name: str, choices: tuple[str, ...], default: str,

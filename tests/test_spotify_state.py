@@ -155,8 +155,8 @@ def test_truncated_file_from_a_killed_run_is_not_done(tmp_path):
 class FakeSpotdl:
     """Plays spotdl_runner.py's part: list the songs, then 'download' the rest."""
 
-    def __init__(self, folder, listing, fail=()):
-        self.folder, self.listing, self.fail = folder, listing, set(fail)
+    def __init__(self, folder, listing, fail=(), suffix=".mp3"):
+        self.folder, self.listing, self.fail, self.suffix = folder, listing, set(fail), suffix
         self.downloaded = []
 
     def __call__(self, link, on_progress=None, on_songs=None):
@@ -168,7 +168,7 @@ class FakeSpotdl:
             if s["url"] in skip or s["song_id"] in self.fail:
                 continue
             self.folder.mkdir(parents=True, exist_ok=True)
-            (self.folder / f"{s['list_position']} {s['name']} - A.mp3").write_bytes(b"spotdl")
+            (self.folder / f"{s['list_position']} {s['name']} - A{self.suffix}").write_bytes(b"spotdl")
             self.downloaded.append(s["song_id"])
         return 0, self.folder.parent / ".errors" / "none.txt"
 
@@ -219,6 +219,21 @@ def test_reset_spotify_redownload_lands_under_the_same_name(tmp_path):
     assert again.downloaded == ["id1", "id2", "id3"]
     names = sorted(p.name for p in (tmp_path / "PL").glob("*.mp3"))
     assert names == ["(0001) Song 1.mp3", "(0002) Song 2.mp3", "(0003) Song 3.mp3"]
+
+
+def test_a_reset_in_m4a_replaces_each_mp3_only_once_its_m4a_is_there(tmp_path):
+    run_spotify(tmp_path, FakeSpotdl(tmp_path / "PL", songs()))
+    # Changing the format alone fetches nothing.
+    idle = FakeSpotdl(tmp_path / "PL", songs(), suffix=".m4a")
+    run_spotify(tmp_path, idle)
+    assert idle.downloaded == []
+    StateStore(tmp_path).reset()
+    result, coord = run_spotify(tmp_path, FakeSpotdl(tmp_path / "PL", songs(), fail={"id2"}, suffix=".m4a"))
+    assert result.code == CODE_PARTIAL
+    names = sorted(p.name for p in (tmp_path / "PL").iterdir())
+    assert names == ["(0001) Song 1.m4a", "(0002) Song 2.mp3", "(0003) Song 3.m4a"]      # 2 failed: still there
+    st = coord.store.open("spotify", LINK)
+    assert st.file_path(st.track("id3")).name == "(0003) Song 3.m4a"
 
 
 def test_second_spotify_run_skips_everything_it_has(tmp_path):

@@ -352,9 +352,9 @@ until its replacement is complete. This bit us once:
 tested AAC .m4a (and Apple Lossless) through CopyTrans → Apple Music on 2026-12-19:
 plays, clean title, artist, album, cover, and the sort title (`sonm`) keeps playlist
 order (#16). AAC is SoundCloud's (160 kbps) and YouTube's (128 kbps) native codec, so
-keeping it skips the lossy MP3 re-encode and is ~35-45% smaller. Still to come:
-#219 (levelling AAC) and #220 (spotdl), both under #29; MP3 stays the default until
-they land. Existing MP3s are never converted, and a playlist can hold both. A source
+keeping it skips the lossy MP3 re-encode and is ~35-45% smaller. spotdl gets `--format m4a
+--bitrate disable` (#220): any bitrate there makes it encode again. Still to come:
+#219 (levelling AAC), under #29; MP3 stays the default until it lands. Existing MP3s are never converted, and a playlist can hold both. A source
 with no AAC is encoded to it (never Opus: Apple Music can't play it), except an
 MP3-only SoundCloud track, which stays an MP3.
 
