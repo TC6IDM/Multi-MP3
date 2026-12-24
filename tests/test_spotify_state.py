@@ -547,6 +547,8 @@ def test_a_file_open_in_another_program_is_left_alone_until_the_next_run(tmp_pat
 
 
 class FakeYoutubeDL:
+    add_post_processor = staticmethod(lambda *a, **kw: None)
+
     """yt-dlp's part of a recovery: one search result, then a download."""
 
     outcome: Exception | None = None

@@ -130,6 +130,7 @@ main.py / web_app.py
 | `src/downloaders/spotdl_runner.py` | Runs inside spotdl's venv; must not import `src`. |
 | `src/downloaders/soundcloud.py` | client_id resolution/cache, title + length backfill, engine profile. |
 | `src/downloaders/youtube.py` | YouTube engine profile (`youtube_args`), and `YouTubeMatcher`: search → score → download, for the fallback and Spotify recovery. |
+| `src/downloaders/sponsorblock.py` | `open_ydl`: a YoutubeDL that asks SponsorBlock what to cut, and never fails because of it. |
 | `src/downloaders/base.py` | Subprocess runner (spotdl) with handshake, YouTube-search recovery, kill-tree. |
 | `web_app.py` | REST + SSE + pages. User paths go through `_safe_path()`. Optional `BasicAuth` (pure ASGI). |
 | `templates/index.html` / `static/style.css` | The SPA (vanilla JS) and its single token-based stylesheet. |
@@ -384,6 +385,7 @@ until its replacement is complete. This bit us once:
 | `SOUNDCLOUD_MIN_RATE` / `YOUTUBE_MIN_RATE` | 4 / 6 | The slowest the limiter backs off to, tracks/min |
 | `SOUNDCLOUD_MAX_ATTEMPTS` / `YOUTUBE_MAX_ATTEMPTS` | 3 | Tries per track before failed |
 | `SOUNDCLOUD_CLIENT_ID` / `_TIMEOUT` / `_AUTH_TOKEN` | — / 90 / — | client-id override, lookup timeout, OAuth |
+| `YOUTUBE_SPONSORBLOCK` | 1 | Cut the non-music parts out of music videos (#53). `sponsorblock.py` wraps yt-dlp's own step, which fails the song when the service is down |
 | `YOUTUBE_COOKIES` | — | A cookies.txt for age-restricted videos (#52), relative to the cwd or `downloads/`. Each yt-dlp instance gets a copy in memory: given the file, yt-dlp rewrites it |
 | `AUDIO_QUALITY` / `AUDIO_FORMAT` | standard / m4a | `small`, `standard`, `best` (MP3 only); the map is `_QUALITY` in `src/settings.py`. Format: `mp3` or `m4a`, see below |
 | `LEVEL_VOLUME` / `LEVEL_TARGET_LUFS` / `LEVEL_WORKERS` | 1 / −14 / half the cores, ≤4 | Lossless volume levelling on/off, target (−30 to −5), parallel ffmpeg (1 to 16) |

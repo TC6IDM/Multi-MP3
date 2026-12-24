@@ -10,6 +10,8 @@ from typing import Any
 import yt_dlp
 from yt_dlp.utils import DownloadCancelled
 
+from src.downloaders import sponsorblock
+from src.downloaders.sponsorblock import open_ydl
 from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine, classify, with_cookies
 from src.layout import ytdlp_cache
 from src.match import Candidate, Scored, Want, best
@@ -67,6 +69,7 @@ def youtube_args(audio: Audio, logger: logging.Logger | None = None) -> list[str
         "--js-runtimes", f"deno:{deno}" if deno else "deno",
         "--retries", "5",
         "--extractor-retries", "1",
+        *(sponsorblock.ARGS if read_env("YOUTUBE_SPONSORBLOCK") else []),
     ]
 
 
@@ -188,7 +191,7 @@ class YouTubeMatcher:
         folder.mkdir(parents=True, exist_ok=True)
         params = {**self._params, "paths": {"home": str(folder)},
                   "outtmpl": {"default": f"{stem.replace('%', '%%')}.%(ext)s"}}    # a song can be "100%"
-        with self.turn(), yt_dlp.YoutubeDL(with_cookies(params, self._cookies)) as ydl:
+        with self.turn(), open_ydl(with_cookies(params, self._cookies)) as ydl:
             info = ydl.extract_info(url, download=True)
         path = YtDlpEngine._final_path(info)
         return path if path is not None and path.is_file() else None

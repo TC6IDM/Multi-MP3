@@ -8,12 +8,13 @@ import yt_dlp
 from yt_dlp.utils import DownloadCancelled
 
 from src.coordinator import Coordinator
+from src.downloaders import sponsorblock
 from src.downloaders.soundcloud import SoundCloudDownloader
-from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher, youtube_cookies
+from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher, youtube_args, youtube_cookies
 from src.downloaders.ytdlp_engine import YtDlpEngine
 from src.match import Want
 from src.ratelimit import AdaptiveRateLimiter
-from src.settings import lane
+from src.settings import Audio, lane
 from src.state import StateStore
 from src.tui import DownloadProgress
 
@@ -141,3 +142,57 @@ def test_soundcloud_never_gets_the_youtube_session(tmp_path, cookies_file):
     profile = SoundCloudDownloader(tmp_path, logging.getLogger("t")).profile(
         lane("soundcloud", "balanced"), AdaptiveRateLimiter("soundcloud", rate=60, min_rate=1, max_rate=60))
     assert profile.cookies == ""
+
+
+# ── SponsorBlock ──────────────────────────────────────────────────────
+
+def _asked(monkeypatch, segments):
+    """The post-processor as a download gets it, and what it was asked."""
+    monkeypatch.setattr(sponsorblock, "_quiet_until", 0.0)
+    asked = []
+
+    def answer(self, video_id, service):
+        asked.append(video_id)
+        if isinstance(segments, Exception):
+            raise segments
+        return [{"segment": list(s), "category": "music_offtopic", "videoDuration": 200, "actionType": "skip",
+                 "description": ""} for s in segments]
+
+    monkeypatch.setattr(sponsorblock.SponsorBlockPP, "_get_sponsor_segments", answer)
+    params = dict(yt_dlp.parse_options(youtube_args(Audio())).ydl_opts)
+    with sponsorblock.open_ydl({**params, "quiet": True}) as ydl:
+        [pp] = [p for p in ydl._pps["after_filter"] if isinstance(p, sponsorblock.SongOnlyPP)]
+        assert not [p for p in ydl._pps["after_filter"] if type(p) is sponsorblock.SponsorBlockPP]
+        assert "ModifyChapters" in [p.pp_key() for p in ydl._pps["post_process"]]       # that does the cutting
+
+    def run():
+        info = {"id": "abc", "extractor_key": "Youtube", "duration": 200}
+        pp.run(info)
+        return [(c["start_time"], c["end_time"]) for c in info.get("sponsorblock_chapters") or []]
+
+    return run, asked
+
+
+def test_the_skit_of_a_music_video_is_cut(monkeypatch):
+    run, _ = _asked(monkeypatch, [(0, 30), (180, 200)])
+    assert run() == [(0, 30), (180, 200)]
+
+
+def test_most_of_a_video_is_never_cut(monkeypatch):
+    run, _ = _asked(monkeypatch, [(0, 150)])
+    assert run() == []
+
+
+def test_a_song_is_kept_whole_when_sponsorblock_doesnt_answer(monkeypatch):
+    # yt-dlp's own lets the download fail
+    run, asked = _asked(monkeypatch, yt_dlp.utils.PostProcessingError("Unable to communicate"))
+    assert [run(), run(), run()] == [[], [], []] and len(asked) == 1       # and isn't asked for every song
+
+
+def test_sponsorblock_can_be_switched_off(monkeypatch):
+    assert "music_offtopic" in youtube_args(Audio())
+    monkeypatch.setenv("YOUTUBE_SPONSORBLOCK", "0")
+    args = youtube_args(Audio())
+    assert "music_offtopic" not in args
+    with sponsorblock.open_ydl(dict(yt_dlp.parse_options(args).ydl_opts)) as ydl:
+        assert not ydl._pps["after_filter"]

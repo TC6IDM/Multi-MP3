@@ -131,7 +131,7 @@ for _name, _lane in _BALANCED.items():
         _NUMBERS[f"{_p}_MAX_RATE"] = _Number(_lane.max_rate, 0.1, 120, whole=False)
         _NUMBERS[f"{_p}_MAX_ATTEMPTS"] = _Number(3, 1, 10)
 _CHOICES = {"AUDIO_QUALITY": (QUALITIES, DEFAULT_QUALITY), "AUDIO_FORMAT": (FORMATS, DEFAULT_FORMAT)}
-_SWITCHES = {"LEVEL_VOLUME": True}
+_SWITCHES = {"LEVEL_VOLUME": True, "YOUTUBE_SPONSORBLOCK": True}
 _ON = ("1", "true", "yes", "y", "on", "enable", "enabled")
 _OFF = ("0", "false", "no", "n", "off", "disable", "disabled")
 

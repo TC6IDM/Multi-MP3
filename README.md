@@ -231,6 +231,10 @@ Fine-tune the balanced preset (`fast` is derived from it; `careful` ignores thes
 
 A value that makes no sense, like `SOUNDCLOUD_WORKERS=300`, is replaced by the default. The start of the run's log and *System* say so, and show what is in use.
 
+### The parts of a music video that aren't music
+
+A song that comes from a music video is saved without its skit or spoken credits, where viewers have marked them on [SponsorBlock](https://sponsor.ajay.app). The audio isn't encoded again. SponsorBlock is asked about each YouTube song with the first four characters of a scrambled video id, so it can't tell which video it was. If it doesn't answer, or more than half of the video is marked, the song stays whole. `YOUTUBE_SPONSORBLOCK=0` turns it off. Songs you already have don't change.
+
 ### Age-restricted YouTube videos
 
 YouTube only gives these to someone who is signed in. To download them, export your YouTube cookies to a `cookies.txt` ([how, by yt-dlp](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies)), save it as `downloads/.cache/youtube-cookies.txt` and set `YOUTUBE_COOKIES=.cache/youtube-cookies.txt` in `.env`. A full path works too, except in Docker.

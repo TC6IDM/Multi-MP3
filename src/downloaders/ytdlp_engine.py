@@ -42,6 +42,7 @@ from yt_dlp.utils import DownloadCancelled
 from src import health
 from src.covers import save_cover
 from src.dedupe import DoneIndex, copy_duplicate
+from src.downloaders.sponsorblock import open_ydl
 from src.folders import claim_folder, is_foreign
 from src.lanes import known_playlist, log_end, log_start, show_gone, ui_tracks
 from src.layout import metadata_for, staging, ytdlp_cache
@@ -470,7 +471,7 @@ class YtDlpEngine:
         tls = self._tls
         if getattr(tls, "generation", None) != self._generation:
             self._close_ydl()
-            tls.ydl = yt_dlp.YoutubeDL(with_cookies(self._download_params(), self.p.cookies))
+            tls.ydl = open_ydl(with_cookies(self._download_params(), self.p.cookies))
             tls.generation = self._generation
         ydl: yt_dlp.YoutubeDL = tls.ydl
         return ydl
