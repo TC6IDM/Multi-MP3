@@ -109,7 +109,7 @@ A request with something wrong in it gets an error status and `{"detail": "what 
 ```bash
 ./run.sh                        # Docker: builds the image, uses links.txt
 ./run.sh links.txt --speed fast
-./run.ps1 -InputFile "links.txt"
+./run.ps1 -InputFile "links.txt" --speed careful
 docker compose --profile cli run --rm cli
 python main.py links.txt downloads/        # without Docker (see setup above)
 ```
