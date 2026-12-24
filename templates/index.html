@@ -1658,9 +1658,16 @@ async function retryAndRun(items) {
 // Reset keeps the files: each one is replaced only once its re-download has
 // completely finished, so a rate-limited run never leaves fewer files.
 async function resetProgress(targets, name) {
+  const items = libItems.filter(i => i.key && (targets ? targets.some(t => t.provider === i.provider && t.key === i.key) : !i.gone_at));
+  const songs = items.reduce((s, i) => s + i.done, 0);
+  // Two links to one playlist share its folder, so a folder's size can be more than this one's songs.
+  const bytes = items.reduce((s, i) => s + (i.files ? i.size_bytes * Math.min(1, i.done / i.files) : 0), 0);
+  const cost = songs
+    ? `The next run downloads ${songs.toLocaleString()} ${songs === 1 ? 'song' : 'songs'} (about ${fmtBytes(bytes)}) again and replaces the files you have. Each file stays until its replacement has fully downloaded.`
+    : 'Nothing here is downloaded yet, so the next run only tries every song again.';
   const ok = await confirmDialog({
     title: targets ? `Reset “${name}”?` : 'Reset every playlist?',
-    body: 'The next run re-downloads every track and replaces the existing files. They stay where they are until each replacement has fully downloaded.',
+    body: cost,
     ok: 'Reset',
   });
   if (!ok) return;
