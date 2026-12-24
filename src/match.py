@@ -89,14 +89,27 @@ def fold(text: str) -> str:
     tidy._norm also folds titles, for file names: it drops everything but the
     letters and digits. Here the words have to survive, and "&" is one.
     """
-    text = unicodedata.normalize("NFKD", text or "")
-    text = "".join(c for c in text if not unicodedata.combining(c))
-    return text.lower().replace("&", " and ").replace("’", "'")
+    kept: list[str] = []
+    keep_marks = False
+    for c in unicodedata.normalize("NFKD", text or ""):
+        kind = unicodedata.category(c)
+        if kind[0] == "M":
+            # On a Hindi or Thai letter the mark is its vowel, not an accent: without
+            # them unrelated titles were the same few consonants (#100). Those
+            # scripts come after the ones from Latin to Arabic, which read without.
+            if keep_marks and "VARIATION SELECTOR" not in unicodedata.name(c, ""):
+                kept.append(c)
+        elif kind != "Cf":              # invisible joiners
+            keep_marks = c.isalnum() and ord(c) >= 0x0780
+            kept.append(c)
+    return "".join(kept).lower().replace("&", " and ").replace("’", "'")
 
 
 def tokens(text: str) -> list[str]:
     text = _REMASTER.sub("re", fold(text))
-    return [w.replace("'", "") for w in re.findall(r"[^\W_]+(?:'[^\W_]+)*", text)]
+    # Not \w: it leaves out the vowel signs that fold kept
+    text = "".join(c if c.isalnum() or c == "'" or unicodedata.category(c)[0] == "M" else " " for c in text)
+    return [word for w in text.split() if (word := w.replace("'", ""))]
 
 
 def _one_way(title: str) -> str:

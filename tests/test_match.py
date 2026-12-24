@@ -7,7 +7,7 @@ YouTube it's Freddie Dredd's).
 
 import pytest
 
-from src.match import ACCEPT, Candidate, Want, best, score
+from src.match import ACCEPT, Candidate, Want, best, score, tokens
 
 DARKO = [
     Candidate("u1", "Freddie Dredd - Darko (Official Video)", "Freddie Dredd", 110, 10947475),
@@ -168,3 +168,14 @@ def test_the_same_version_in_other_words_is_the_song():
     assert score(want, Candidate("u", "Llorarás - En Vivo", "Oscar - Topic", 240)).score >= ACCEPT
     want = Want("Song (Slowed + Reverb)", ["Artist"], 240)
     assert score(want, Candidate("u", "Artist - Song (slowed)", "Artist", 240)).score >= ACCEPT
+
+
+def test_hindi_and_thai_words_keep_their_vowels():
+    # As consonants alone the second was all but the same, and scored 0.88
+    want = Want("तुम ही हो", ["Arijit Singh"], 260)
+    assert score(want, Candidate("u", "Arijit Singh - तुम ही हो (Official Video)", "T-Series", 260)).score >= ACCEPT
+    assert score(want, Candidate("u", "Arijit Singh - तुम से हो", "T-Series", 266)).score < ACCEPT
+    assert tokens("किसी से") == ["किसी", "से"] and tokens("สบายดี") == ["สบายดี"]
+    # Accents, emoji and apostrophes are as they were
+    assert tokens("Beyoncé’s ❤️ Señor_X 'n' Ёлка 1️⃣") == ["beyonces", "senor", "x", "n", "елка", "1"]
+    assert tokens("أحبك") == tokens("احبك")
