@@ -22,7 +22,7 @@ docker compose up -d --build web
 
 On a Mac or Linux the first line is `cp links.example.txt links.txt`. On Linux, also run `mkdir -p downloads .spotdl` before the second: made by Docker they would belong to root, and the app doesn't run as root. The first build takes a few minutes. After that the app starts together with Docker Desktop.
 
-**Without Docker** you need [uv](https://docs.astral.sh/uv/getting-started/installation/) and ffmpeg. On Windows: `winget install astral-sh.uv`, `winget install Gyan.FFmpeg`, and open a new terminal. Then:
+**Without Docker** you need [uv](https://docs.astral.sh/uv/getting-started/installation/) (it brings Python, 3.12 or later) and ffmpeg. On Windows: `winget install astral-sh.uv`, `winget install Gyan.FFmpeg`, and open a new terminal. Then:
 
 ```powershell
 uv sync --extra web

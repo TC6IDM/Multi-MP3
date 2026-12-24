@@ -65,7 +65,7 @@ executable (`SPOTDL_BIN`) without the handshake.
 uv run --extra web --extra browser python -X utf8 tests/browser_smoke.py --channel msedge   # every tab, in Edge
 ```
 
-CI runs the same on Python 3.13 via `uv sync --locked`, which fails when `uv.lock` no longer fits `pyproject.toml` (#174). The loudness tests
+CI runs the same on Python 3.12 (the owner's `.venv`, and all the Windows tests) and 3.13 (Docker), via `uv sync --locked`, which fails when `uv.lock` no longer fits `pyproject.toml` (#174). The loudness tests
 encode real MP3s with ffmpeg and skip where it's missing; CI (Linux, and Windows for the tests) installs ffmpeg and sets
 `REQUIRE_FFMPEG=1`, so there they fail instead of skipping. Dependabot proposes updates weekly, yt-dlp in both lock files at once (#178). UI changes: check in a
 browser at 1280px and 390px, dark and light (`prefers-color-scheme`), and the

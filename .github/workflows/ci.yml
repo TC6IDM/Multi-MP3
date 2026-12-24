@@ -23,6 +23,10 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15         # a test that hangs ran into GitHub's own limit, 6 hours
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]        # without Docker, and in it
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
@@ -31,7 +35,7 @@ jobs:
       - name: Install ffmpeg (the loudness tests encode real MP3s)
         run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
       - name: Install (exactly what uv.lock pins, and that must fit pyproject.toml)
-        run: uv sync --locked --extra web --extra dev --python 3.13
+        run: uv sync --locked --extra web --extra dev --python ${{ matrix.python }}
       - name: requirements-spotdl.txt is what requirements-spotdl.in asks for
         run: |
           uv pip compile requirements-spotdl.in --universal --python-version 3.12 -o requirements-spotdl.txt --quiet
@@ -59,7 +63,7 @@ jobs:
       - name: Install ffmpeg (the loudness tests encode real MP3s)
         run: choco install ffmpeg -y --no-progress
       - name: Install (exactly what uv.lock pins, and that must fit pyproject.toml)
-        run: uv sync --locked --extra web --extra dev --python 3.13
+        run: uv sync --locked --extra web --extra dev --python 3.12
       - name: Tests
         env:
           REQUIRE_FFMPEG: "1"

@@ -345,7 +345,7 @@ uv run ruff check src/ main.py web_app.py tests/
 uv run mypy src/ main.py web_app.py
 ```
 
-CI runs lint, type checks and tests on Python 3.13, the tests on Windows as well, and builds and starts both Docker images. `CLAUDE.md` has the architecture notes and the problems each provider has caused so far.
+CI runs lint, type checks and tests on Python 3.12 and 3.13, the tests on Windows as well, and builds and starts both Docker images. `CLAUDE.md` has the architecture notes and the problems each provider has caused so far.
 
 ---
 
