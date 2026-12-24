@@ -65,6 +65,58 @@ def test_shift_gain_changes_loudness_by_exactly_the_steps(tmp_path, args):
 
 
 @needs_ffmpeg
+def test_a_failed_measurement_leaves_the_file_to_try_again(tmp_path, monkeypatch):
+    from mutagen.id3 import ID3
+
+    from src.tidy import finish_file
+
+    # Not audio at all: tagged, but not marked as levelled (it used to be "+0").
+    junk = tmp_path / "junk.mp3"
+    junk.write_bytes(os.urandom(4000))
+    first = finish_file(junk, {"TIT2": "Junk"}, level=True)
+    assert first.gain is None and first.changed and first.problem
+    assert loudness.read_gain(junk) is None and str(ID3(junk)["TIT2"]) == "Junk"
+    assert not finish_file(junk, {"TIT2": "Junk"}, level=True).changed
+
+    # A hiccup: the next run levels it as if nothing had happened.
+    f = tmp_path / "x.mp3"
+    _make_mp3(f, ["-c:a", "libmp3lame", "-b:a", "128k", "-af", "volume=15dB"])
+    real = loudness.measure
+
+    def busy(path, timeout=900):
+        raise loudness.MeasureError("locked")
+
+    monkeypatch.setattr(loudness, "measure", busy)
+    assert finish_file(f, {"TIT2": "Tone"}, level=True).problem == "locked"
+    monkeypatch.setattr(loudness, "measure", real)
+    again = finish_file(f, {"TIT2": "Tone"}, level=True)
+    assert again.gain is not None and again.gain < 0 and not again.problem
+
+
+@needs_ffmpeg
+def test_real_silence_is_marked_and_not_measured_again(tmp_path):
+    from src.tidy import finish_file
+
+    f = tmp_path / "quiet.mp3"
+    _make_mp3(f, ["-c:a", "libmp3lame", "-b:a", "128k", "-af", "volume=0"])
+    assert finish_file(f, {}, level=True).gain == 0 and loudness.read_gain(f) == 0
+
+
+def test_a_timeout_or_a_missing_ffmpeg_is_not_silence(tmp_path, monkeypatch):
+    monkeypatch.setattr(loudness.shutil, "which", lambda name: None)
+    with pytest.raises(loudness.MeasureError):
+        loudness.measure(tmp_path / "x.mp3")
+    monkeypatch.setattr(loudness.shutil, "which", lambda name: "ffmpeg")
+
+    def slow(*a, **kw):
+        raise subprocess.TimeoutExpired("ffmpeg", 5)
+
+    monkeypatch.setattr(loudness.subprocess, "run", slow)
+    with pytest.raises(loudness.MeasureError, match="longer than"):
+        loudness.measure(tmp_path / "x.mp3", timeout=5)
+
+
+@needs_ffmpeg
 def test_finish_file_levels_once_and_records_it(tmp_path):
     from src.tidy import finish_file
 

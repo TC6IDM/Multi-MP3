@@ -230,7 +230,8 @@ earlier versions are renamed the first time their playlist runs.
   −14 LUFS, capped by sample peak when turning up; granules with gain < 56 are
   inaudible and clamped. Every change is re-measured before the swap, and the
   original mtime is kept. `TXXX:MULTIMP3_GAIN` marks a file as done (record:
-  `gain`). New engine downloads are finished in staging before `_promote`;
+  `gain`). A measurement that fails raises `MeasureError` and marks nothing, so the next
+  run tries again; only real silence is `+0` (#120). New engine downloads are finished in staging before `_promote`;
   everything else goes through the `Finisher` pool, which the run waits for at
   the end (Stop leaves the rest for next run).
 - **Matching files to tracks** (`match_files`) needs the number *and* a name

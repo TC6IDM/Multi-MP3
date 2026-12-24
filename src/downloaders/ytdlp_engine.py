@@ -744,6 +744,9 @@ class YtDlpEngine:
             # lands in the playlist folder is already final.
             finished = finish_file(staged, plan.tags, level=bool(self.finisher and self.finisher.level),
                                    target=self.finisher.target if self.finisher else -14.0)
+            if finished.problem:
+                self._log(pl, f"⚠️ #{item.index}: couldn't measure its volume ({finished.problem}) — "
+                              f"trying again next run")
         except Exception as e:
             self._log(pl, f"⚠️ #{item.index}: couldn't tag or level it ({e}) — keeping it as downloaded")
         # Never the staged path's own folder: that is the name yt-dlp gave it,

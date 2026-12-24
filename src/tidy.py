@@ -265,6 +265,7 @@ def _could_be(mangled: str, title: str) -> bool:
 class Finished:
     gain: int | None        # 1.5 dB steps applied (None: volume not looked at)
     changed: bool
+    problem: str = ""       # why the volume couldn't be measured (tried again next run)
 
 
 def finish_file(path: Path, tags: dict[str, str], *, level: bool,
@@ -283,7 +284,15 @@ def finish_file(path: Path, tags: dict[str, str], *, level: bool,
         return Finished(gain, False)
 
     before = path.stat()
-    measured = loudness.measure(path) if need_level else None
+    measured, problem = None, ""
+    if need_level:
+        try:
+            measured = loudness.measure(path)
+        except loudness.MeasureError as e:
+            # The tags still go in, but no gain: unmarked, it is tried again.
+            need_level, problem = False, str(e)
+            if not tags_differ(path, tags):
+                return Finished(None, False, problem)
     buf = bytearray(path.read_bytes())
     applied = loudness.shift_gain(buf, loudness.plan_steps(measured, target)) if measured else 0
     all_tags = dict(tags)
@@ -293,7 +302,7 @@ def finish_file(path: Path, tags: dict[str, str], *, level: bool,
     try:
         tmp.write_bytes(buf)
         if applied and measured is not None:
-            after = loudness.measure(tmp)
+            after = loudness.measure(tmp)      # a MeasureError leaves the file as it was
             expected = measured.lufs + applied * loudness.STEP_DB
             if after is None or abs(after.lufs - expected) > 1.0:
                 # Never seen, but if it happens the file keeps its volume —
@@ -310,7 +319,7 @@ def finish_file(path: Path, tags: dict[str, str], *, level: bool,
         os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
     finally:
         tmp.unlink(missing_ok=True)
-    return Finished(applied if need_level else gain, True)
+    return Finished(applied if need_level else gain, True, problem)
 
 
 # ── Tidying a playlist folder ───────────────────────────────────────────
@@ -695,6 +704,7 @@ class Finisher:
         self.done = 0
         self.levelled = 0
         self.failed = 0
+        self.unmeasured = 0
         self._announced = False
         self._last_report = time.monotonic()
 
@@ -743,11 +753,15 @@ class Finisher:
                 self.failed += 1
             self.logger.debug(f"Couldn't finish {path.name}: {e}")
             return
+        if result.problem:
+            self.logger.debug(f"Couldn't measure the volume of {path.name}: {result.problem}")
         st.note(key, tagged=plan.sig, gain=result.gain)
         with self._lock:
             self.done += 1
             if result.gain:
                 self.levelled += 1
+            if result.problem:
+                self.unmeasured += 1
             report = time.monotonic() - self._last_report > 30
             if report:
                 self._last_report = time.monotonic()
@@ -772,6 +786,8 @@ class Finisher:
             msg = f"🎚️ Tags and volume brought up to date on {self.done} file(s)"
             if self.level:
                 msg += f" ({self.levelled} turned up or down)"
+            if self.unmeasured:
+                msg += f" · {self.unmeasured} couldn't be measured, trying again next run"
             if self.failed:
                 msg += f" · {self.failed} couldn't be finished"
             if left > 0:

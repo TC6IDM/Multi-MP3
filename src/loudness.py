@@ -39,6 +39,11 @@ _I_RE = re.compile(r"^\s*I:\s+(-?inf|-?\d+(?:\.\d+)?)\s+LUFS", re.M)
 _PEAK_RE = re.compile(r"^\s*Peak:\s+(-?inf|-?\d+(?:\.\d+)?)\s+dBFS", re.M)
 
 
+class MeasureError(Exception):
+    """The volume couldn't be measured this time: ffmpeg missing, timed out, or
+    unable to read the file. Not the same as silence."""
+
+
 @dataclass
 class Loudness:
     lufs: float          # integrated loudness (EBU R128)
@@ -48,22 +53,27 @@ class Loudness:
 def measure(path: Path, timeout: int = 900) -> Loudness | None:
     """Integrated loudness and sample peak, from ffmpeg's ebur128 filter.
 
-    None for silence, or when ffmpeg is missing or can't decode the file.
+    None for silence. Anything that went wrong raises MeasureError: it used to
+    be None as well, so a file that a player or CopyTrans had locked for a
+    moment was marked "+0" like a silent one and never levelled again (#120).
     """
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
-        return None
+        raise MeasureError("ffmpeg not found")
     cmd = [ffmpeg, "-hide_banner", "-nostats", "-nostdin", "-i", str(path), "-map", "0:a:0",
            # framelog=quiet: otherwise it logs ten lines per second of audio.
            "-af", "ebur128=peak=sample:framelog=quiet", "-f", "null", "-"]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=timeout)
-    except (OSError, subprocess.SubprocessError):
-        return None
+    except subprocess.TimeoutExpired as e:
+        raise MeasureError(f"ffmpeg took longer than {timeout} s") from e
+    except (OSError, subprocess.SubprocessError) as e:
+        raise MeasureError(f"ffmpeg didn't run: {e}") from e
     lufs, peaks = _I_RE.findall(r.stderr), _PEAK_RE.findall(r.stderr)
     if r.returncode != 0 or not lufs or not peaks:
-        return None
+        last = (r.stderr or "").strip().splitlines()[-1:] or ["no output"]
+        raise MeasureError(f"ffmpeg couldn't read it: {last[0].strip()[:150]}")
     loudness = Loudness(float(lufs[-1]), float(peaks[-1]))
     if not math.isfinite(loudness.lufs) or loudness.lufs < -60:
         return None
@@ -269,9 +279,9 @@ def read_gain(path: Path) -> int | None:
 
 def gain_text(steps: int, loudness: Loudness | None) -> str:
     """The tag value: steps applied, then what the file measured beforehand."""
-    db = f"{steps * STEP_DB:+.1f} dB"
     if loudness is None:
-        return f"{steps:+d} ({db})"
+        return f"{steps:+d} (silent)"
+    db = f"{steps * STEP_DB:+.1f} dB"
     return f"{steps:+d} ({db}; was {loudness.lufs:.1f} LUFS, peak {loudness.peak_dbfs:.1f} dBFS)"
 
 
