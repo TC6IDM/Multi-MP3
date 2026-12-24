@@ -33,6 +33,9 @@ FAILED = "failed"
 # retried on later runs — every retry would cost a request for nothing — until
 # the playlist is reset.
 UNAVAILABLE = "unavailable"
+# Nothing left to do: a run neither downloads these nor touches their files.
+# Whatever decides what to skip, set aside or record has to agree on this.
+SETTLED = (DONE, UNAVAILABLE)
 STATUSES = (PENDING, DONE, FAILED, UNAVAILABLE)
 
 _VERSION = 1

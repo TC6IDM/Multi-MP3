@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from src import tidy
 from src.downloaders.base import BaseDownloader
 from src.songfile import is_song
-from src.state import DONE, FAILED, PENDING, UNAVAILABLE, PlaylistState, StateStore
+from src.state import DONE, FAILED, PENDING, SETTLED, PlaylistState, StateStore
 from src.utils import spotdl_command, spotdl_python
 
 SPOTDL_RUNNER = Path(__file__).with_name("spotdl_runner.py")
@@ -247,7 +247,7 @@ class SpotifyDownloader(BaseDownloader):
     def skip_urls(st: PlaylistState) -> list[str]:
         """The tracks spotdl shouldn't touch: done, or gone from YouTube."""
         return [t["url"] for t in st.ordered()
-                if t.get("status") in (DONE, UNAVAILABLE) and t.get("url")]
+                if t.get("status") in SETTLED and t.get("url")]
 
     # ── Old copies of tracks being re-downloaded ─────────────────────
 
@@ -268,7 +268,7 @@ class SpotifyDownloader(BaseDownloader):
         files = self.match_files(folder, tracks)
         manifest: dict[str, str] = {}
         for t in st.ordered():
-            if t.get("status") in (DONE, UNAVAILABLE):
+            if t.get("status") in SETTLED:
                 continue
             src = files.get(t["key"])
             if src is None:
@@ -346,7 +346,7 @@ class SpotifyDownloader(BaseDownloader):
         files = self.match_files(folder, tracks)
         errors = self._parse_spotdl_error_lines(errors_file) if errors_file else {}
         for t in st.ordered():
-            if t.get("status") in (DONE, UNAVAILABLE):
+            if t.get("status") in SETTLED:
                 continue
             path = files.get(t["key"])
             fresh = False

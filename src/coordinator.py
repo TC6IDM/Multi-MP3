@@ -15,7 +15,7 @@ from src.folders import claim_folder, foreign_files
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, CODE_PARTIAL, LinkResult
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import DEFAULT_SPEED, audio, env_rate_override, lane
-from src.state import DONE, FAILED, UNAVAILABLE, PlaylistState, StateStore
+from src.state import DONE, FAILED, SETTLED, UNAVAILABLE, PlaylistState, StateStore
 from src.tidy import Finisher, plan_for, replace_superseded, tidy_playlist
 from src.tui import DownloadProgress
 from src.utils import read_links
@@ -172,7 +172,7 @@ class Coordinator:
                 st.save()
             copied = self._copy_spotify_duplicates(st, folder)
             moved = downloader.set_aside_stale(st, folder, tracks)
-            todo = [t["key"] for t in st.ordered() if t.get("status") not in (DONE, UNAVAILABLE)]
+            todo = [t["key"] for t in st.ordered() if t.get("status") not in SETTLED]
             ctx.update(st=st, folder=folder, tracks=tracks, name=name, todo=todo)
             downloader.save_cover(songs[0].get("cover_url") if songs else None, folder)
 
@@ -256,7 +256,7 @@ class Coordinator:
         target_dir = self.output_dir / folder
         copied = 0
         for t in st.ordered():
-            if t.get("status") in (DONE, UNAVAILABLE) or not t.get("id") or t.get("refresh"):
+            if t.get("status") in SETTLED or not t.get("id") or t.get("refresh"):
                 continue                  # (refresh: reset, so spotdl fetches it anew)
             src = self.done_index.find("spotify", t["id"], not_in=target_dir)
             if src is None:
