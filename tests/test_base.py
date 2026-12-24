@@ -45,7 +45,13 @@ def test_the_song_list_is_answered_even_if_the_page_cant_be_told(tmp_path):
 
 
 def still_running(pids):
-    return [int(p) for p in pids.read_text().split() if psutil.pid_exists(int(p))]
+    # On Linux a process that was killed keeps its number until somebody clears it away.
+    until = time.monotonic() + 5
+    while left := [int(p) for p in pids.read_text().split() if psutil.pid_exists(int(p))]:
+        if time.monotonic() > until:
+            break
+        time.sleep(0.05)
+    return left
 
 
 def stop_them(pids):
