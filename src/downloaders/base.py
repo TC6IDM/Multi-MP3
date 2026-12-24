@@ -68,7 +68,7 @@ class BaseDownloader(ABC):
                   _errors_file: Path | None = None,
                   on_progress: Callable[[str, dict[str, Any]], None] | None = None,
                   stats_out: dict[str, Any] | None = None,
-                  on_songs: Callable[[list[dict[str, Any]]], list[str]] | None = None,
+                  on_songs: Callable[[list[dict[str, Any]]], dict[str, Any]] | None = None,
                   ) -> tuple[int, Path]:
         """Run a downloader subprocess, parsing its output for progress.
 
@@ -76,8 +76,9 @@ class BaseDownloader(ABC):
         updates, so a caller can see how far a run got.
 
         `on_songs` answers spotdl_runner.py's handshake: it receives the song
-        list the runner prints and returns the URLs to skip, which are written
-        back on the child's stdin.
+        list the runner prints and returns the reply (the URLs to skip, and a
+        folder when it isn't the playlist's own name), which is written back on
+        the child's stdin.
         """
         errors_file = _errors_file or (
             self.errors_dir / f"errors-{name}-{datetime.now().strftime('%Y%m%d%H%M%S%f')}.txt")
@@ -130,17 +131,17 @@ class BaseDownloader(ABC):
                                     text=True, encoding="utf-8", errors="replace")
 
             def _answer_songs(line: str) -> None:
-                skip: list[str] = []
+                reply: dict[str, Any] = {"skip": []}
                 try:
                     songs = json.loads(line[len(SONGS_MARKER):].strip() or "[]")
                     if on_songs is not None:
-                        skip = list(on_songs(songs))
+                        reply = on_songs(songs)
                 except Exception as e:
                     # Answer anyway: an unanswered runner would wait forever.
                     self.logger.error(f"💥 Couldn't prepare the track list: {e}")
                 if proc.stdin is not None:
                     try:
-                        proc.stdin.write(json.dumps({"skip": skip}) + "\n")
+                        proc.stdin.write(json.dumps(reply) + "\n")
                         proc.stdin.flush()
                         proc.stdin.close()
                     except OSError:

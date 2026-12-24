@@ -12,7 +12,10 @@ and without a second, slow `spotdl save` pass to learn the track list.
 
 Protocol:
     stdout  @@MULTIMP3_SONGS@@ [{"url": ..., "name": ..., ...}, ...]
-    stdin   {"skip": ["https://open.spotify.com/track/...", ...]}
+    stdin   {"skip": ["https://open.spotify.com/track/...", ...], "folder": "Music (2)"}
+
+"folder" is only sent when another playlist already has this one's name; the
+files then go there instead of into spotdl's {list-name}.
 """
 
 import json
@@ -30,11 +33,18 @@ FIELDS = ("url", "song_id", "name", "artists", "duration", "album_name", "track_
           "disc_number", "list_name", "list_url", "list_position", "list_length", "cover_url")
 
 
+def in_folder(template: str, folder: str) -> str:
+    """The --output template with its first part, the folder, replaced."""
+    return folder + "/" + template.split("/", 1)[1]
+
+
 def main() -> None:
     import spotdl.console.download as download_module
     from spotdl.console.entry_point import console_entry_point
 
     original = download_module.get_simple_songs
+    download_songs = download_module.Downloader.download_multiple_songs
+    answer = {}
 
     def get_simple_songs_and_ask(*args, **kwargs):
         songs = original(*args, **kwargs)
@@ -45,11 +55,18 @@ def main() -> None:
         try:
             reply = json.loads(sys.stdin.readline() or "{}")
             skip = set(reply.get("skip") or [])
+            answer.update(reply)
         except (ValueError, AttributeError):
             skip = set()   # no answer: behave exactly like plain spotdl
         return [s for s in songs if s.url not in skip]
 
+    def download_into_folder(self, songs):
+        if answer.get("folder"):
+            self.settings["output"] = in_folder(self.settings["output"], answer["folder"])
+        return download_songs(self, songs)
+
     download_module.get_simple_songs = get_simple_songs_and_ask
+    download_module.Downloader.download_multiple_songs = download_into_folder
     sys.argv = ["spotdl", *sys.argv[1:]]
     console_entry_point()
 

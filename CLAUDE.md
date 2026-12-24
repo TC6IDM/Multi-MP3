@@ -104,6 +104,7 @@ main.py / web_app.py
 | `src/ratelimit.py` | Adaptive token bucket shared by all workers of a provider; AIMD + global cooldown. |
 | `src/dedupe.py` | Done-track index across all records; copy + retag into another playlist. |
 | `src/tidy.py` | Clean titles, `(0001) Song.mp3` names, tags (`plan_for`), folder tidying + `_removed/`, background `Finisher`. |
+| `src/folders.py` | Which folder a playlist gets when another has its name (`claim_folder`). |
 | `src/loudness.py` | Lossless levelling: ffmpeg ebur128 measure, MP3 global_gain shift (mp3gain's method). |
 | `src/match.py` | Pure scoring of YouTube search results against a wanted song (title, length, artist, version words); `ACCEPT` threshold. |
 | `src/health.py` | Per-provider failure history in `.cache/health.json` → "update yt-dlp" advice. |
@@ -197,6 +198,13 @@ Folder names must stay byte-identical to what earlier versions produced, or a
 run re-downloads the whole playlist into a new folder. The engine computes them
 with yt-dlp's own `%(playlist)s` / `%(playlist_title)s` templates; a dry run
 against the real library confirmed every folder matches.
+
+Two playlists of one name (`src/folders.py`): the older record keeps the plain
+folder, the other gets `Music (2)` for good. Only the folder is suffixed, never the
+album tag. `claim_folder` runs under `store.folder_lock` with the tidying after it,
+and hands tidy the `foreign` files (other records' own), which are copied, never
+moved, renamed or replaced. One playlist under two links (two records) still shares.
+spotdl is told the suffixed folder in the handshake's reply.
 
 File names are free to change. The engine still downloads with the old outtmpl
 (that template is what computes the folder), spotdl still writes

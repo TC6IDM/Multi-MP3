@@ -214,6 +214,10 @@ Fine-tune the balanced preset (`fast` is derived from it; `careful` ignores thes
 | `SOUNDCLOUD_AUTH_TOKEN` | — | Optional OAuth token. A signed-in session gets much higher limits |
 | `SOUNDCLOUD_CLIENT_ID` / `SOUNDCLOUD_CLIENT_ID_TIMEOUT` | — / 90 | Skip, or allow more time for, the client-id lookup |
 
+### Two playlists with the same name
+
+Each playlist gets a folder named after it. When two have the same name, on the same service or not, the one you added first keeps the name and the other goes in `Music (2)`. If an earlier version mixed them in one folder, the next run moves the second playlist's songs out; nothing is downloaded again.
+
 ### Audio quality
 
 One setting for every download, whichever service it comes from: `--quality` on the command line, `quality` in `POST /api/jobs`, or `AUDIO_QUALITY` in `.env`.

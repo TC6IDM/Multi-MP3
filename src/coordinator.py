@@ -11,6 +11,7 @@ from src.downloaders.soundcloud import SoundCloudDownloader
 from src.downloaders.spotify import SpotifyDownloader, link_kind
 from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher
 from src.downloaders.ytdlp_engine import YtDlpEngine
+from src.folders import claim_folder, foreign_files
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, CODE_PARTIAL, LinkResult
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import DEFAULT_SPEED, audio, env_rate_override, lane
@@ -152,13 +153,23 @@ class Coordinator:
         ctx: dict[str, Any] = {}
         run_started = time.time()
 
-        def on_songs(songs: list[dict[str, Any]]) -> list[str]:
+        def on_songs(songs: list[dict[str, Any]]) -> dict[str, Any]:
             tracks = downloader.tracks_from_songs(songs, kind)
             name = downloader.list_name(songs, kind, short)
-            folder = downloader.folder_for(songs, kind)
-            st = downloader.prepare_state(self.store, link, name, folder, tracks)
-            tidied = tidy_playlist(st, since=run_started, shared_folder=self.store.shares_folder(st),
-                                   on_move=self.done_index.moved, logger=self.logger)
+            own_name = downloader.folder_for(songs, kind)
+            with self.store.folder_lock:
+                claim = claim_folder(self.store, self.store.open("spotify", link), own_name,
+                                     [t["key"] for t in tracks],
+                                     lambda f: len(downloader.match_files(f, tracks)))
+                folder = claim.folder
+                if folder != own_name:
+                    self.logger.info(f"📁 Another playlist is already called {own_name}: "
+                                     f"this one's folder is {folder}")
+                st = downloader.prepare_state(self.store, link, name, folder, tracks)
+                tidied = tidy_playlist(st, since=run_started, shared_folder=self.store.shares_folder(st),
+                                       on_move=self.done_index.moved, logger=self.logger,
+                                       foreign=claim.foreign, came_from=claim.came_from)
+                st.save()
             copied = self._copy_spotify_duplicates(st, folder)
             moved = downloader.set_aside_stale(st, folder, tracks)
             todo = [t["key"] for t in st.ordered() if t.get("status") not in (DONE, UNAVAILABLE)]
@@ -176,7 +187,7 @@ class Coordinator:
                                  f"until their re-downloads finish")
             self.tui.link_started(provider, link, name, len(tracks))
             self.tui.link_metadata(provider, link, self._ui_tracks(st))
-            return downloader.skip_urls(st)
+            return {"skip": downloader.skip_urls(st), **({"folder": folder} if folder != own_name else {})}
 
         code, errors_file = 1, None
         try:
@@ -209,8 +220,10 @@ class Coordinator:
                 self.logger.info(f"📦 Put back {restored} old cop{'y' if restored == 1 else 'ies'} "
                                  f"whose re-download didn't finish")
             # spotdl's fresh "005 Title - Artist.mp3" files get their final names.
-            tidy_playlist(st, since=run_started, shared_folder=self.store.shares_folder(st),
-                          on_move=self.done_index.moved, logger=self.logger)
+            with self.store.folder_lock:
+                tidy_playlist(st, since=run_started, shared_folder=self.store.shares_folder(st),
+                              on_move=self.done_index.moved, logger=self.logger,
+                              foreign=foreign_files(self.store, st))
             for t in st.ordered():
                 if t.get("status") == DONE and t.get("id"):
                     path = st.file_path(t)

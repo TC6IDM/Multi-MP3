@@ -167,6 +167,27 @@ def test_second_run_only_fetches_what_is_left(tmp_path):
     assert store2.open("soundcloud", LINK).summary()["done"] == 5
 
 
+def test_a_playlist_with_a_name_already_taken_downloads_into_its_own_folder(tmp_path):
+    other = StateStore(tmp_path).open("youtube", "https://www.youtube.com/playlist?list=OTHER")
+    taken = tmp_path / "Test Set" / "(0001) Theirs.mp3"
+    taken.parent.mkdir()
+    taken.write_bytes(b"theirs")
+    other.update_meta(name="Test Set", folder="Test Set")
+    other.sync_tracks([{"key": "x", "id": "x", "index": 1, "title": "Theirs"}])
+    other.mark("x", DONE, file=taken)
+
+    fake = FakeYdl(tmp_path, {})
+    engine, store = make_engine(tmp_path, fake, n=3)
+    info = playlist_info(3)
+    info["entries"][1]["title"] = ""      # no name planned: must not land where yt-dlp would put it
+    engine._resolve = lambda pl: (info, "Test Set")  # type: ignore[method-assign]
+    [result] = engine.run([LINK])
+    assert result.code == CODE_OK
+    assert [p.name for p in taken.parent.iterdir()] == [taken.name] and taken.read_bytes() == b"theirs"
+    assert len(list((tmp_path / "Test Set (2)").glob("*.mp3"))) == 3
+    assert store.open("soundcloud", LINK).folder == "Test Set (2)"
+
+
 def test_deleted_file_is_fetched_again(tmp_path):
     engine, _ = make_engine(tmp_path, FakeYdl(tmp_path, {}))
     engine.run([LINK])

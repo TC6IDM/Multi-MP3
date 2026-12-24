@@ -40,6 +40,7 @@ from yt_dlp.utils import DownloadCancelled
 
 from src import health
 from src.dedupe import DoneIndex, copy_track
+from src.folders import claim_folder
 from src.match import Want
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, CODE_PARTIAL, LinkResult
 from src.ratelimit import AdaptiveRateLimiter
@@ -555,11 +556,9 @@ class YtDlpEngine:
         indices = info.get("requested_entries") or list(range(1, len(entries) + 1))
         pl.extra = yt_dlp.YoutubeDL._playlist_infodict(info, n_entries=len(entries))
         pl.name = str(info.get("title") or info.get("id") or pl.link)
-        pl.folder = folder
         pl.total = len(entries)
         pl.info = {k: v for k, v in info.items()
                    if k not in ("entries", "requested_entries", "thumbnails") and not k.startswith("_")}
-        self._save_cover(info, folder)
 
         st = self.store.open(self.provider, pl.link)
         pl.state = st
@@ -592,18 +591,25 @@ class YtDlpEngine:
             except Exception as e:
                 self.logger.debug(f"Title backfill failed: {e}")
 
-        st.update_meta(name=pl.name, folder=pl.folder, url=pl.link,
-                       album_artist=pl.extra.get("playlist_uploader"))
         if not tracks and st.summary()["total"]:
             self.logger.warning(f"⚠️ {self.p.label}: {pl.name} came back empty — keeping what the "
                                 f"record had rather than treating every track as removed")
-        st.sync_tracks(tracks)
-        imported = self._seed(st, tracks, folder) if first_sight else 0
-        tidied = tidy_playlist(st, since=self.run_started, shared_folder=self.store.shares_folder(st),
-                               on_move=self.done_index.moved if self.done_index else None,
-                               logger=self.logger)
-        healed = st.heal()
-        st.save()
+        with self.store.folder_lock:
+            claim = claim_folder(self.store, st, folder, [t["key"] for t in tracks],
+                                 lambda f: len(match_files(self.output_dir / f, tracks)))
+            pl.folder = claim.folder
+            if claim.folder != folder:
+                self.logger.info(f"📁 Another playlist is already called {folder}: this one's folder is {claim.folder}")
+            st.update_meta(name=pl.name, folder=pl.folder, url=pl.link,
+                           album_artist=pl.extra.get("playlist_uploader"))
+            st.sync_tracks(tracks)
+            imported = self._seed(st, tracks, pl.folder, claim.foreign) if first_sight else 0
+            tidied = tidy_playlist(st, since=self.run_started, shared_folder=self.store.shares_folder(st),
+                                   on_move=self.done_index.moved if self.done_index else None,
+                                   logger=self.logger, foreign=claim.foreign, came_from=claim.came_from)
+            healed = st.heal()
+            st.save()
+        self._save_cover(info, pl.folder)
 
         by_key = {t["key"]: t for t in tracks}
         ui_tracks, items = [], []
@@ -632,13 +638,14 @@ class YtDlpEngine:
         self.progress.link_metadata(self.provider, pl.link, ui_tracks)
         return items
 
-    def _seed(self, st: PlaylistState, tracks: list[dict[str, Any]], folder: str) -> int:
+    def _seed(self, st: PlaylistState, tracks: list[dict[str, Any]], folder: str,
+              foreign: set[Path] | None = None) -> int:
         """First sight of a playlist: count what earlier versions already
         downloaded as done, so switching to records doesn't refetch a library.
         Old SoundCloud archives say exactly which ids finished; otherwise a file
         numbered with the track's position — and named like it — is taken as it."""
         archived = read_legacy_archive(self.store.legacy_archive(st.key)) if self.p.legacy_archive else set()
-        files = match_files(self.output_dir / folder, tracks) if folder else {}
+        files = match_files(self.output_dir / folder, tracks, exclude=foreign) if folder else {}
         n = 0
         for t in tracks:
             path = files.get(t["key"])
@@ -739,7 +746,9 @@ class YtDlpEngine:
                                    target=self.finisher.target if self.finisher else -14.0)
         except Exception as e:
             self._log(pl, f"⚠️ #{item.index}: couldn't tag or level it ({e}) — keeping it as downloaded")
-        target = (self.output_dir / pl.folder / plan.name) if plan.name and pl.folder else None
+        # Never the staged path's own folder: that is the name yt-dlp gave it,
+        # which another playlist may have (src/folders.py).
+        target = (self.output_dir / pl.folder / (plan.name or staged.name)) if pl.folder else None
         path = self._promote(staged, target)
         # A re-download under a new name replaces the old copy, not joins it.
         replace_superseded(st, item.key, path)

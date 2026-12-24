@@ -66,7 +66,7 @@ def test_runner_is_launched_isolated(tmp_path, monkeypatch):
     d = SpotifyDownloader(tmp_path, LOG)
     captured = {}
     d._download = lambda name, link, cmd, **kw: captured.setdefault("cmd", cmd) and (0, None)  # type: ignore[method-assign]
-    d.download(LINK, on_songs=lambda s: [])
+    d.download(LINK, on_songs=lambda s: {"skip": []})
     assert captured["cmd"][:5] == ["py", "-I", "-X", "utf8", str(spotify_mod.SPOTDL_RUNNER)]
     assert "--overwrite" in captured["cmd"] and "force" in captured["cmd"]
 
@@ -160,7 +160,10 @@ class FakeSpotdl:
         self.downloaded = []
 
     def __call__(self, link, on_progress=None, on_songs=None):
-        skip = set(on_songs(self.listing)) if on_songs else set()
+        reply = on_songs(self.listing) if on_songs else {}
+        skip = set(reply.get("skip") or [])
+        if reply.get("folder"):                    # as spotdl_runner.py does
+            self.folder = self.folder.parent / reply["folder"]
         for s in self.listing:
             if s["url"] in skip or s["song_id"] in self.fail:
                 continue

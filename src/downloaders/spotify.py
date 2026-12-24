@@ -67,7 +67,7 @@ class SpotifyDownloader(BaseDownloader):
 
     def download(self, link: str,
                  on_progress: Callable[[str, dict[str, Any]], None] | None = None,
-                 on_songs: Callable[[list[dict[str, Any]]], list[str]] | None = None,
+                 on_songs: Callable[[list[dict[str, Any]]], dict[str, Any]] | None = None,
                  ) -> tuple[int, Path]:
         """Run spotdl for one link.
 

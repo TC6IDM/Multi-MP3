@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from src import loudness
-from src.state import DONE, PlaylistState
+from src.state import DONE, PENDING, PlaylistState
 
 WIDTH = 4
 REMOVED_DIR = "_removed"
@@ -369,11 +369,14 @@ class TidyReport:
     removed: int = 0       # songs that left the playlist, moved into _removed/
     restored: int = 0      # songs back in the playlist, moved out of _removed/
     swept: int = 0         # stray numbered files no track owns, into _removed/
+    separated: int = 0     # files another playlist owns too, copied out of its folder
 
     def note(self) -> str:
         parts = []
         if self.renamed:
             parts.append(f"renamed {self.renamed}")
+        if self.separated:
+            parts.append(f"copied {self.separated} shared with another playlist")
         if self.removed or self.swept:
             parts.append(f"moved {self.removed + self.swept} no longer in the playlist to {REMOVED_DIR}/")
         if self.restored:
@@ -497,8 +500,20 @@ def _in_removed(path: Path, root: Path) -> bool:
         return False
 
 
+def _copy(src: Path, dst: Path) -> Path:
+    """Copy without ever replacing an existing file, or leaving half of one."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f".{dst.name}.copying")
+    try:
+        shutil.copy2(src, tmp)
+        return _move(tmp, dst)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = False,
-                  on_move: Any = None, logger: logging.Logger | None = None) -> TidyReport:
+                  on_move: Any = None, logger: logging.Logger | None = None,
+                  foreign: set[Path] | None = None, came_from: str = "") -> TidyReport:
     """Make a playlist's folder match its record. Fast: renames only.
 
       - done tracks get their "(0001) Title.mp3" name (and follow the playlist
@@ -510,8 +525,13 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
         another playlist shares, and never touches a file written since
         `since` (this run's own downloads).
 
+    `foreign` are files other playlists own (src/folders.py): left alone, and
+    copied rather than moved where this record points at one too. `came_from`
+    is the folder this playlist shared until now; its files there move out.
+
     `on_move(old, new)` hears about every move (the duplicate index follows).
     """
+    foreign = foreign or set()
     report = TidyReport()
     if not st.folder:
         return report
@@ -530,7 +550,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
     # Songs that left the playlist.
     for key, r in st.removed().items():
         path = st.file_path(r)
-        if path is None or not path.is_file() or _in_removed(path, root):
+        if path is None or not path.is_file() or _in_removed(path, root) or path in foreign:
             continue
         try:
             new = _move(path, removed_dir / path.name)
@@ -550,10 +570,30 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
     owned = {p for t in tracks if (p := st.file_path(t)) is not None}
     orphans = [t for t in tracks if t.get("status") == DONE
                and not ((p := st.file_path(t)) is not None and p.is_file())]
-    if orphans:
-        for key, path in match_files(folder, orphans, number_key, exclude=owned).items():
+    for place in (folder, root / came_from if came_from else None):
+        if not orphans or place is None:
+            break
+        for key, path in match_files(place, orphans, number_key, exclude=owned | foreign).items():
             st.note(key, file=path)
         tracks = st.ordered()
+        orphans = [t for t in tracks if t["key"] in {o["key"] for o in orphans}
+                   and not ((p := st.file_path(t)) is not None and p.is_file())]
+
+    # Tracks this record pairs with another playlist's file, from when the two
+    # shared a folder. A done one gets its own copy below. One that is to be
+    # downloaded, or is really some other song, lets go of it: replacing "its"
+    # old copy would delete the other playlist's.
+    for t in tracks:
+        path = st.file_path(t)
+        if path is None or path not in foreign:
+            continue
+        done = t.get("status") == DONE
+        if done and name_matches(path, str(t.get("title") or "")):
+            continue
+        st.note(t["key"], file="")
+        if done:
+            st.mark(t["key"], PENDING, save=False)
+    tracks = st.ordered()
 
     # Done tracks: the right name, in the right folder.
     moves: list[tuple[str, Path, Path]] = []
@@ -567,7 +607,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
         returning = _in_removed(path, root)
         if plan.name:
             target = folder / plan.name
-        elif returning:
+        elif returning or (came_from and path.parent == root / came_from):
             target = folder / path.name
         else:
             continue
@@ -584,7 +624,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
     # A move into a name that another move is about to vacate (tracks that
     # swapped places) parks first under a name nothing else uses, and lands
     # after the others have moved out of its way.
-    sources = {src.resolve() for _, src, _ in moves}
+    sources = {src.resolve() for _, src, _ in moves if src not in foreign}
     direct: list[tuple[str, Path, Path]] = []
     parked: list[tuple[str, Path, Path]] = []
     for key, src, dst in moves:
@@ -600,7 +640,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
             direct.append((key, src, dst))
     for key, src, dst in direct + parked:
         if dst.exists() and dst.resolve() != src.resolve():
-            if st.owner_of(dst) is not None:
+            if st.owner_of(dst) is not None or dst in foreign:
                 continue           # another track's file: leave both alone
             try:                   # a stray copy: out of the way, not deleted
                 stray = _move(dst, removed_dir / dst.name)
@@ -610,9 +650,13 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
                 warn(f"⚠️ Couldn't move {dst.name} out of the way: {e}")
                 continue
         try:
-            new = _move(src, dst)
+            new = _copy(src, dst) if src in foreign else _move(src, dst)
         except OSError as e:
             warn(f"⚠️ Couldn't rename {src.name}: {e}")
+            continue
+        if src in foreign:
+            st.note(key, file=new, tagged=None)     # it carries the other playlist's tags
+            report.separated += 1
             continue
         st.note(key, file=new)
         moved(src, new)
@@ -627,7 +671,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
         owned = {p for t in st.ordered() if (p := st.file_path(t)) is not None}
         keys = [_title_keys(str(t.get("title") or "")) for t in tracks if _norm(str(t.get("title") or ""))]
         for path in numbered_files(folder):
-            if path in owned or _mtime(path) >= since or _mtime(path) == 0.0:
+            if path in owned or path in foreign or _mtime(path) >= since or _mtime(path) == 0.0:
                 continue
             stem = _stem_key(path)
             if any(_fits(stem, k) for k in keys):
@@ -639,7 +683,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
                 continue
             moved(path, new)
             report.swept += 1
-    if report.renamed or report.removed or report.restored or report.swept:
+    if report.renamed or report.removed or report.restored or report.swept or report.separated:
         st.save()
     return report
 

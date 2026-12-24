@@ -410,6 +410,9 @@ class StateStore:
         self.dir = self.root / ".state"
         self._open: dict[tuple[str, str], PlaylistState] = {}
         self._lock = threading.Lock()
+        # Which folder each playlist was given in this run (src/folders.py).
+        self.claims: dict[tuple[str, str], str] = {}
+        self.folder_lock = threading.RLock()
 
     def path_for(self, provider: str, key: str) -> Path:
         return self.dir / provider / f"{key}.json"
@@ -451,15 +454,24 @@ class StateStore:
                 states.append(st)
         return states
 
+    def everyone(self) -> list[PlaylistState]:
+        """Every record: this run's own copies, which can be ahead of the disk,
+        and the rest as saved."""
+        with self._lock:
+            live = dict(self._open)
+        return [*live.values(), *(st for st in self.all() if (st.provider, st.key) not in live)]
+
     def shares_folder(self, st: PlaylistState) -> bool:
         """Does another playlist's record use this playlist's folder too?
-        (Two YouTube playlists can share a title.) Tidying then leaves files it
-        doesn't know about alone — they may be the other playlist's."""
+        (One playlist saved under two links, or a second playlist of the same
+        name that hasn't run since src/folders.py began to separate them.)
+        Tidying then leaves files it doesn't know about alone — they may be the
+        other playlist's."""
         folder = st.folder.casefold()
         if not folder:
             return False
         return any(o.folder.casefold() == folder and (o.provider, o.key) != (st.provider, st.key)
-                   for o in self.all())
+                   for o in self.everyone())
 
     def reset(self, targets: list[tuple[str, str]] | None = None) -> int:
         """Reset the given (provider, key) records, or every record. Returns how many."""
