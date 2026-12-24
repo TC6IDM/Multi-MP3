@@ -203,6 +203,9 @@ class EngineProfile:
     # How often one track may pause the whole lane. A track that is refused
     # again after that is the problem itself, not our speed.
     pauses_per_track: int = 2
+    # Seconds before a failed track's second and third try. The last one of a
+    # playlist used to have all its tries within seconds of each other (#81).
+    retry_waits: tuple[float, ...] = (30, 120)
     cookies: str = ""                   # a signed-in session, as the text of a cookies.txt
     own_opts: dict[str, Any] = field(default_factory=dict)      # the owner's, from *_YTDLP_OPTS
     before_run: Callable[[YtDlpEngine], None] | None = None
@@ -242,6 +245,10 @@ class _AnyEvent:
         return True
 
 
+# Unavailable tracks are asked for once more after this long.
+RECHECK_DAYS = 7
+
+
 class _WorkQueue:
     """Deque + condition. Requeues go to the front so a playlist finishes in order.
 
@@ -251,13 +258,17 @@ class _WorkQueue:
 
     def __init__(self) -> None:
         self._items: collections.deque[Any] = collections.deque()
+        self._later: list[tuple[float, Any]] = []       # (not before, item)
         self._cond = threading.Condition()
         self._closed = False
         self._in_flight = 0
 
-    def put(self, item: Any, front: bool = False) -> None:
+    def put(self, item: Any, front: bool = False, wait: float = 0) -> None:
+        """`wait`: seconds before anyone gets it."""
         with self._cond:
-            if front:
+            if wait > 0:
+                self._later.append((time.monotonic() + wait, item))
+            elif front:
                 self._items.appendleft(item)
             else:
                 self._items.append(item)
@@ -268,10 +279,13 @@ class _WorkQueue:
             while True:
                 if stopping():
                     return None
+                now = time.monotonic()
+                self._items.extend(item for due, item in self._later if due <= now)
+                self._later = [(due, item) for due, item in self._later if due > now]
                 if self._items:
                     self._in_flight += 1
                     return self._items.popleft()
-                if self._closed and self._in_flight == 0:
+                if self._closed and self._in_flight == 0 and not self._later:
                     return None
                 self._cond.wait(0.5)
 
@@ -287,8 +301,9 @@ class _WorkQueue:
 
     def drain(self) -> list[Any]:
         with self._cond:
-            items = list(self._items)
+            items = [*self._items, *(item for _, item in self._later)]
             self._items.clear()
+            self._later.clear()
             return items
 
 
@@ -333,6 +348,7 @@ class _Track:
     miss: str = ""          # why the YouTube fallback didn't find it
     gone: Failure | None = None     # its source can't deliver it: only YouTube is left to ask
     ready: _Ready | None = None     # downloaded and finished: only its place is still taken
+    recheck: bool = False   # unavailable for RECHECK_DAYS: one request, to see if it still is
 
 
 STAGE_FIELD = "multimp3_stage"      # our own field in yt-dlp's file name template
@@ -699,6 +715,9 @@ class YtDlpEngine:
             return []
         note = self._open_record(pl, st, tracks, folder)
         items = self._work_items(pl, st, {t["key"]: t["entry"] for t in tracks})
+        again = sum(item.recheck for item in items)
+        if again:
+            note += f" ({again} unavailable for a while: asking once more)"
 
         log_start(self.logger, self.p.label, pl.name, st, len(items), note)
         self.progress.link_started(self.provider, pl.link, pl.name, pl.total, queued=True)
@@ -774,9 +793,14 @@ class YtDlpEngine:
 
     @staticmethod
     def _work_items(pl: _Playlist, st: PlaylistState, entries: dict[str, dict[str, Any]]) -> list[_Track]:
-        """The tracks to download, in playlist order."""
-        return [_Track(pl=pl, key=t["key"], index=int(t.get("index") or 0), entry=entries[t["key"]])
-                for t in st.ordered() if t.get("status", PENDING) in (PENDING, FAILED)]
+        """The tracks to download, in playlist order. With them the unavailable ones
+        that nobody asked for in a while: some were private for a day, or blocked
+        where a VPN was that evening, and stayed hidden until a reset (#81)."""
+        long_ago = time.time() - RECHECK_DAYS * 86400
+        return [_Track(pl=pl, key=t["key"], index=int(t.get("index") or 0), entry=entries[t["key"]],
+                       recheck=t.get("status") == UNAVAILABLE)
+                for t in st.ordered() if t.get("status", PENDING) in (PENDING, FAILED)
+                or t.get("status") == UNAVAILABLE and (t.get("updated_at") or 0) < long_ago]
 
     def _seed(self, st: PlaylistState, tracks: list[dict[str, Any]], folder: str,
               foreign: set[Path] | None = None) -> int:
@@ -932,6 +956,7 @@ class YtDlpEngine:
         if finished:
             record |= {"tagged": plan.sig, "gain": finished.gain, "target": finished.target}
         item.ready = _Ready(staged, target, record)
+        item.recheck = False
         item.attempts = 0       # the download worked: what follows is a new thing to try
         return self._place(item, item.ready)
 
@@ -1041,6 +1066,14 @@ class YtDlpEngine:
                 queue.put(item, front=item.rate_hits == 1)
                 return
             self._log(pl, f"⚠️ #{item.index} is refused every time — carrying on with the others")
+        if f.kind == "unavailable" and item.recheck:
+            # Still gone. One request is all it gets, and the reason stays as it was.
+            assert pl.state is not None
+            message = (pl.state.track(item.key) or {}).get("error") or f.message
+            pl.state.mark(item.key, UNAVAILABLE, error=message)
+            self._emit(pl, "track_failed", {"index": item.index, "error": message[:200], "unavailable": True})
+            self._track_finished(pl)
+            return
         if f.kind in ("unavailable", "drm"):
             item.gone = f
             try:
@@ -1056,7 +1089,7 @@ class YtDlpEngine:
             if found is None:
                 item.attempts += 1
                 if item.attempts < self.p.max_attempts:
-                    queue.put(item)
+                    queue.put(item, wait=self._retry_wait(item))
                     return
             assert pl.state is not None
             miss = f", and {item.miss}" if item.miss else ""
@@ -1084,10 +1117,11 @@ class YtDlpEngine:
             self._record_failure(item, f.message, breakage=False)
             return
         item.attempts += 1
-        if item.attempts < self.p.max_attempts and not self._stopping():
+        if item.attempts < self.p.max_attempts and not self._stopping() and not item.recheck:
+            wait = self._retry_wait(item)
             self._log(pl, f"🔁 #{item.index} failed ({f.message[:150]}) — "
-                          f"retry {item.attempts}/{self.p.max_attempts - 1} later")
-            queue.put(item)   # to the back: give whatever it was time to clear
+                          f"retry {item.attempts}/{self.p.max_attempts - 1} in {wait:.0f} s or later")
+            queue.put(item, wait=wait)      # give whatever it was time to clear
             return
         self._record_failure(item, f.message, breakage=f.kind != "blocked")
 
@@ -1144,6 +1178,10 @@ class YtDlpEngine:
         self._log(pl, f"✅ #{item.index} downloaded from YouTube instead")
         self._landed(item, path)
         return True
+
+    def _retry_wait(self, item: _Track) -> float:
+        waits = self.p.retry_waits
+        return waits[min(item.attempts, len(waits)) - 1] if waits else 0
 
     def _record_failure(self, item: _Track, message: str, breakage: bool = True) -> None:
         """`breakage`: counts towards the "update yt-dlp" advice (src/health.py)."""

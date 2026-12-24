@@ -272,7 +272,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 - **Resume** by running the same link again, or with **Resume** in the Library. Finished tracks cost nothing.
 - **Delete a song's file** and the next run fetches it again.
 - **The same song in two playlists** is downloaded once and copied into the second, re-tagged for that playlist.
-- **Retry failed** gives failed and unavailable tracks another go. Runs otherwise skip unavailable ones so they don't cost a request every time.
+- **Retry failed** gives failed and unavailable tracks another go. Runs otherwise skip unavailable ones so they don't cost a request every time, and ask for each once more after a week: some are only private for a while.
 - **Reset** (per playlist, or **Reset all**) makes the next run **re-download every track and replace the existing files**. Old files stay in place until each replacement has *completely* downloaded, so a reset run that's stopped or rate-limited never leaves you with fewer files.
 - **Upgrading:** the first time a playlist is seen, files already on disk (and the old `.archive/` files) count as done, so nothing you have is fetched again.
 

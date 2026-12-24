@@ -10,6 +10,7 @@ import logging
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -104,7 +105,7 @@ def make_engine(tmp_path, fake, n=5, cancel=None, workers=2):
                                   burst=100, cooldowns=(0.05,))
     profile = EngineProfile(provider="soundcloud", ydl_args=[],
                             outtmpl="%(playlist)s/%(playlist_index)04d %(title)s.%(ext)s",
-                            workers=workers, limiter=limiter, max_attempts=2,
+                            workers=workers, limiter=limiter, max_attempts=2, retry_waits=(),
                             forbidden_is_rate_limit=True, legacy_archive=True)
     store = StateStore(tmp_path)
     engine = YtDlpEngine(profile, tmp_path, _quiet_logger(), store, DownloadProgress(enabled=False),
@@ -663,6 +664,56 @@ def test_cancel_mid_track_keeps_it_pending(tmp_path):
     st = store.open("soundcloud", LINK)
     assert st.track("1")["status"] == DONE
     assert st.track("2")["status"] == PENDING
+
+
+def test_a_failed_track_is_left_alone_for_a_while_before_its_next_try(tmp_path):
+    fake = FakeYdl(tmp_path, {"2": [DownloadError("try again later")]})
+    engine, store = make_engine(tmp_path, fake, n=2)
+    engine.p.retry_waits, tried = (1.0,), []
+    download = fake.process_ie_result
+
+    def noted(entry, **kwargs):
+        tried.append((entry["id"], time.monotonic()))
+        return download(entry, **kwargs)
+
+    fake.process_ie_result = noted
+    assert engine.run([LINK])[0].code == CODE_OK
+    first, second = [at for tid, at in tried if tid == "2"]
+    assert second - first >= 1                              # nothing else to do, and still not at once
+    assert [engine._retry_wait(SimpleNamespace(attempts=n)) for n in (1, 2)] == [1.0, 1.0]
+
+
+def test_stop_doesnt_wait_for_a_next_try(tmp_path):
+    engine, store = make_engine(tmp_path, FakeYdl(tmp_path, {"1": [DownloadError("x")]}), n=1)
+    engine.p.retry_waits = (60,)
+    threading.Timer(1, engine.cancel.set).start()
+    begun = time.monotonic()
+    engine.run([LINK])
+    assert time.monotonic() - begun < 10 and store.open("soundcloud", LINK).track("1")["status"] == PENDING
+
+
+@pytest.mark.parametrize("answer, status", [([], DONE), ([http_error(404)], UNAVAILABLE)])
+def test_an_unavailable_track_is_asked_for_once_a_week(tmp_path, answer, status):
+    engine, store = make_engine(tmp_path, FakeYdl(tmp_path, {"5": [http_error(404)]}))
+    engine.run([LINK])
+    st = store.open("soundcloud", LINK)
+    st.note("5", error="Removed by the uploader")
+    st.save()
+
+    def run_after(days):
+        st = StateStore(tmp_path).open("soundcloud", LINK)
+        st.note("5", updated_at=time.time() - days * 86400)
+        st.save()
+        fake = FakeYdl(tmp_path, {"5": list(answer)})
+        engine, store = make_engine(tmp_path, fake)
+        engine.run([LINK])
+        return fake.calls, store.open("soundcloud", LINK).track("5")
+
+    assert run_after(6)[0] == []
+    calls, track = run_after(8)
+    assert calls == ["5"] and track["status"] == status
+    if status == UNAVAILABLE:
+        assert track["error"] == "Removed by the uploader" and time.time() - track["updated_at"] < 60
 
 
 def test_a_song_that_isnt_out_yet_is_asked_for_once_on_every_run(tmp_path):
