@@ -60,6 +60,22 @@ def test_every_sample_moves_by_exactly_the_steps(tmp_path, source, rate, args):
 
 
 @needs_ffmpeg
+def test_an_empty_channel_is_left_alone(tmp_path):
+    # Two equal channels leave the second with nothing in it. ffmpeg's newest versions can give
+    # that one a gain of 0: it can't go down, but it went up, and the song never came back exactly.
+    buf = bytearray(_m4a(tmp_path / "x.m4a", NOISE, 44100, ("-ac", "2")).read_bytes())
+    offset, size = aac._track(buf).frames[-1]
+    empty = aac._frame(bytes(buf[offset:offset + size]), 44100, 2)[1]
+    assert empty.high == -1
+    byte, shift = offset + (empty.bit >> 3), 8 - (empty.bit & 7)
+    pair = int.from_bytes(buf[byte:byte + 2], "big") & ~(0xFF << shift)
+    buf[byte:byte + 2] = pair.to_bytes(2, "big")
+    was = bytes(buf)
+    assert aac.shift_gain(buf, -4) == -4 and bytes(buf) != was
+    assert aac.shift_gain(buf, 4) == 4 and bytes(buf) == was
+
+
+@needs_ffmpeg
 def test_silence_and_the_ends_of_the_range(tmp_path):
     quiet = bytearray(_m4a(tmp_path / "quiet.m4a", "anullsrc=r={rate}:d=2").read_bytes())
     was = bytes(quiet)

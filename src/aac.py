@@ -302,7 +302,7 @@ class _Gain:
     bit: int                    # where its global gain is, from the frame's start
     value: int
     low: int                    # the smallest and largest scalefactor built on it
-    high: int
+    high: int                   # -1: there are none, the channel is empty
 
 
 def _window(r: _Bits) -> _Window:
@@ -461,6 +461,8 @@ def shift_gain(buf: bytearray, steps: int) -> int:
     steps = max(-min(g.low for g in audible), min(255 - max(g.high for g in audible), steps))
     if steps:
         for bit, g in gains:
+            if g.high < 0:
+                continue                # nothing in this channel, so nothing to turn up
             own = steps if g.high > _INAUDIBLE_UP_TO else max(steps, -g.low)
             byte, shift = bit >> 3, 8 - (bit & 7)
             pair = int.from_bytes(buf[byte:byte + 2], "big")
