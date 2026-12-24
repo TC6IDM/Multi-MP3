@@ -30,8 +30,6 @@ from bisect import bisect_right
 _CONTROL_MARKERS = (
     '"type": "link.',
     '"type": "job.',
-    '"type": "progress.',
-    '"type": "task.',
     '"type": "provider.',         # rate-limiter cooldowns / rate changes
     '"type": "track.progress"',   # per-track state; "track.log" is sheddable
 )

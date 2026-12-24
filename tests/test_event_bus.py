@@ -1,6 +1,7 @@
 import json
 
 from src.event_bus import EventBus
+from src.web_progress import WebProgress
 
 
 def ev(kind, **kw):
@@ -50,3 +51,14 @@ def test_closed_bus_still_replays():
     bus.close()
     bus.push(ev("log", message="too late"))
     assert bus.closed and len(bus.read(0)) == 1 and bus.last_seq == 1
+
+
+def test_the_page_is_sent_only_what_it_draws():
+    # The CLI's overall bar used to be sent, stored and replayed here as well.
+    bus = EventBus()
+    with WebProgress(bus) as progress:
+        progress.add_task("SoundCloud", total=2)
+        progress.advance("SoundCloud")
+        assert len(bus) == 0
+        progress.link_started("soundcloud", "https://soundcloud.com/a/sets/b", "B")
+    assert [json.loads(p)["type"] for _, p in bus.read(0)] == ["link.started"]

@@ -16,7 +16,6 @@ try:
         TimeElapsedColumn,
         TimeRemainingColumn,
     )
-    from rich.table import Table
     _RICH_AVAILABLE = True
 except ImportError:
     _RICH_AVAILABLE = False
@@ -95,22 +94,3 @@ class DownloadProgress:
         """Mark one item complete for the named task."""
         if self._progress and name in self._tasks:
             self._progress.advance(self._tasks[name])
-
-    def update_description(self, name: str, description: str) -> None:
-        """Update the display description of a task."""
-        if self._progress and name in self._tasks:
-            self._progress.update(self._tasks[name], description=description)
-
-    def print_summary(self, title: str, items: list[str]) -> None:
-        """Print a summary table to the console."""
-        if not self._console:
-            return
-
-        table = Table(title=title, title_style="bold yellow")
-        table.add_column("Status", style="bold")
-        table.add_column("Playlist / Track")
-
-        for item in items:
-            table.add_row("✅", item)
-
-        self._console.print(table)

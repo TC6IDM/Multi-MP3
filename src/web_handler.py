@@ -12,7 +12,7 @@ from src.event_bus import EventBus
 class SSELogHandler(logging.Handler):
     """Pushes formatted log records into an EventBus for SSE streaming.
 
-    Uses EventBus (deque + lock) rather than asyncio.Queue because log records
+    Uses EventBus (lists + lock) rather than asyncio.Queue because log records
     are emitted from download worker threads, and asyncio.Queue is not
     thread-safe.
     """

@@ -1,9 +1,13 @@
-"""Web-backed DownloadProgress — pushes events to an async queue for SSE streaming."""
+"""DownloadProgress for the web UI: sends each step to the run's EventBus, which the page reads over SSE.
+
+Only what the page draws. The overall bar (add_task, advance, start, stop) is
+the CLI's alone: its events used to be sent, stored and replayed here too, and
+no page ever read them.
+"""
 
 from __future__ import annotations
 
 import json
-import threading
 import time
 from typing import Any
 
@@ -17,12 +21,6 @@ class WebProgress(DownloadProgress):
     def __init__(self, event_bus: EventBus | None = None) -> None:
         super().__init__(enabled=False)  # Never use rich in web mode
         self._bus = event_bus
-        # Lanes advance their tasks from several threads at once.
-        self._task_counts: dict[str, dict[str, Any]] = {}
-        self._task_lock = threading.Lock()
-
-    def set_bus(self, bus: EventBus) -> None:
-        self._bus = bus
 
     def _emit(self, event_type: str, data: dict[str, Any]) -> None:
         """Push a structured event to the bus. Safe from any thread."""
@@ -33,30 +31,6 @@ class WebProgress(DownloadProgress):
             self._bus.push(payload)
         except Exception:
             pass
-
-    def add_task(self, name: str, total: int = 1) -> str:
-        with self._task_lock:
-            self._task_counts[name] = {"total": total, "completed": 0}
-        self._emit("task.add", {"name": name, "total": total})
-        return name
-
-    def advance(self, name: str) -> None:
-        with self._task_lock:
-            task = self._task_counts.get(name)
-            if task is None:
-                return
-            task["completed"] += 1
-            completed, total = task["completed"], task["total"]
-        self._emit("task.advance", {"name": name, "completed": completed, "total": total})
-
-    def update_description(self, name: str, description: str) -> None:
-        self._emit("task.update", {"name": name, "description": description})
-
-    def start(self) -> None:
-        self._emit("progress.start", {})
-
-    def stop(self) -> None:
-        self._emit("progress.stop", {})
 
     def link_started(self, provider: str, link: str, name: str, total_tracks: int = 0,
                      queued: bool = False) -> None:
