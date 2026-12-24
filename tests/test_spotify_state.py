@@ -218,6 +218,32 @@ def test_reset_spotify_redownload_lands_under_the_same_name(tmp_path):
     assert names == ["(0001) Song 1.mp3", "(0002) Song 2.mp3", "(0003) Song 3.mp3"]
 
 
+def test_spotify_copy_failure_falls_back_to_spotdl(tmp_path, monkeypatch):
+    from mutagen import MutagenError
+
+    import src.coordinator as coordinator_module
+
+    run_spotify(tmp_path, FakeSpotdl(tmp_path / "PL", songs()))
+    other = "https://open.spotify.com/playlist/OTHER"
+    listing = songs(2, "Second")
+    listing[0].update(url="https://open.spotify.com/track/id3", song_id="id3", name="Song 3")
+    listing[1].update(url="https://open.spotify.com/track/id9", song_id="id9", name="Song 9")
+
+    def damaged_copy(src, dst, tags=None):
+        raise MutagenError("can't sync to MPEG frame")
+
+    monkeypatch.setattr(coordinator_module, "copy_track", damaged_copy)
+    fake = FakeSpotdl(tmp_path / "Second", listing)
+    result, coord = run_spotify(tmp_path, fake, other)
+
+    assert result.code == CODE_OK
+    assert sorted(fake.downloaded) == ["id3", "id9"]          # the bad copy fell back to spotdl
+    assert coord.store.open("spotify", other).track("id3")["status"] == DONE
+    downloaded = tmp_path / "Second" / "(0001) Song 3.mp3"
+    assert downloaded.is_file()
+    assert coord.done_index.find("spotify", "id3") == downloaded   # the damaged source is not trusted again
+
+
 def test_second_spotify_run_skips_everything_it_has(tmp_path):
     run_spotify(tmp_path, FakeSpotdl(tmp_path / "PL", songs(), fail={"id2"}))
     again = FakeSpotdl(tmp_path / "PL", songs())

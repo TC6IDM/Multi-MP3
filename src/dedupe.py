@@ -51,6 +51,16 @@ class DoneIndex:
             with self._lock:
                 self._files.setdefault((provider, str(track_id)), path)
 
+    def drop(self, provider: str, track_id: str | None, path: Path) -> None:
+        """Stop trusting a source that could not be copied or retagged (#72).
+
+        Only that file: when the copy failed because tidying had just renamed
+        the source, the index already knows its new name, and that one is fine."""
+        key = (provider, str(track_id))
+        with self._lock:
+            if track_id and self._files.get(key) == path:
+                del self._files[key]
+
     def moved(self, old: Path, new: Path) -> None:
         """Follow a file that was renamed or moved (tidying, _removed/)."""
         with self._lock:
@@ -72,8 +82,8 @@ def copy_track(src: Path, dst: Path, tags: dict[str, str] | None = None) -> Path
 
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_name(f".{dst.name}.copying")
-    shutil.copy2(src, tmp)
     try:
+        shutil.copy2(src, tmp)
         if src.suffix.lower() == ".mp3" and tags:
             write_tags(tmp, tags)
         os.replace(tmp, dst)
