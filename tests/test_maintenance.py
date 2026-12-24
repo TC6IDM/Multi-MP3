@@ -69,6 +69,8 @@ class Machine:
 
     def __init__(self, pip=True, uv=True, works=True):
         self.pip, self.uv, self.works = pip, uv, works
+        self.dont_start: set[str] = set()       # versions that are installed but broken
+        self.stuck = False                      # pip never comes back, with the old version out already
         self.installed = {sys.executable: "2026.8.19", "spotdl-python": "2026.8.19"}
         self.asked = []
 
@@ -76,12 +78,18 @@ class Machine:
         self.asked.append(cmd)
         done = lambda code=0, out="", err="": subprocess.CompletedProcess(cmd, code, out, err)  # noqa: E731
         if cmd[1] == "-c":
+            if "import yt_dlp" in cmd[2] and self.installed[cmd[0]] in self.dont_start:
+                return done(1, err="ImportError")
             return done(out=self.installed[cmd[0]] + "\n")
         if cmd[1:3] == ["-m", "pip"] and not self.pip:
             return done(1, err=f"{cmd[0]}: No module named pip")
         if not self.works:
             return done(1, err="x" * 600 + " no space left on device")
-        self.installed[cmd[0] if cmd[1] == "-m" else cmd[4]] = "2026.12.20"
+        python, exact = cmd[0] if cmd[1] == "-m" else cmd[4], cmd[-1].partition("==")[2]
+        if self.stuck and not exact:
+            self.installed[python] = "half"
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        self.installed[python] = exact or "2026.12.20"
         return done()
 
 
@@ -104,6 +112,35 @@ def test_the_update_reaches_both_environments(machine, pip):
     # spotdl's own pins stay: only yt-dlp itself, without the extras the app asks for.
     installs = [c for c in machine.asked if "install" in c and (c[1] == "-m") == pip]
     assert [c[-1] for c in installs] == [maintenance.YTDLP_SPEC, "yt-dlp"]
+
+
+@pytest.mark.parametrize("pip", [True, False])
+def test_a_new_version_that_doesnt_start_is_taken_back(machine, pip):
+    machine.pip, machine.dont_start = pip, {"2026.12.20"}
+    result = maintenance.update_ytdlp()
+    for r in (result, result["spotdl"]):
+        assert not r["ok"] and r["after"] == r["before"] == "2026.8.19"
+        assert "yt-dlp 2026.12.20 doesn't start" in r["error"] and "(2026.8.19) is back" in r["error"]
+    assert not result["restart_required"]
+    # Reinstalled whatever pip thinks is there, then what that version needs beside it
+    back = [c for c in machine.asked if c[-1].endswith("==2026.8.19") and c[0] != "spotdl-python"
+            and "spotdl-python" not in c and (c[1] == "-m") == pip]
+    assert [c[-1] for c in back] == ["yt-dlp==2026.8.19", maintenance.YTDLP_SPEC + "==2026.8.19"]
+    assert "--force-reinstall" in back[0] and "--no-deps" in back[0] and "--no-deps" not in back[1]
+
+
+def test_an_update_that_takes_too_long_is_an_answer_not_a_crash(machine):
+    # It was a bare HTTP 500, after pip had perhaps taken the old version out
+    machine.stuck, machine.dont_start = True, {"half"}
+    result = maintenance.update_ytdlp()
+    assert not result["ok"] and result["after"] == "2026.8.19"
+    assert "longer than 5 minutes" in result["error"] and "is back" in result["error"]
+
+
+def test_a_version_that_cant_be_put_back_is_said(machine):
+    machine.dont_start = {"2026.8.19", "2026.12.20"}
+    result = maintenance.update_ytdlp()
+    assert not result["ok"] and "couldn't be put back" in result["error"]
 
 
 def test_an_update_that_fails_says_why_and_asks_for_no_restart(machine):

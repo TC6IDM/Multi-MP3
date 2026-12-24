@@ -489,13 +489,14 @@ def api_put_links(data: LinksSave):
 
 # ── Jobs ─────────────────────────────────────────────────────────────
 
-# Two requests for one run mustn't both find that there is none yet
-_creating = threading.Lock()
+# Held from looking whether something may start until it has: two requests for one
+# run mustn't both find that there is none, and no run may begin under an update.
+_starting = threading.Lock()
+_updating = threading.Event()       # pip is replacing yt-dlp
 
 
 @app.post("/api/jobs")
 def api_create_job(data: JobRequest):
-    _refuse_while_unlevelling()
     mgr = JobManager()
     links = parse_link_text(data.links or _read_links())
     if not links:
@@ -522,7 +523,8 @@ def api_create_job(data: JobRequest):
             detail=f"No links for the selected provider(s): {', '.join(providers) or 'none'}",
         )
 
-    with _creating:
+    with _starting:
+        _refuse_while_changing()
         existing = mgr.same_job(links, providers, speed, quality)
         if existing is None and len(mgr.queued()) >= QUEUE_LIMIT:
             raise HTTPException(status_code=409, detail=f"{QUEUE_LIMIT} runs are already waiting. "
@@ -556,10 +558,11 @@ def api_list_jobs():
 @app.post("/api/queue/resume")
 def api_resume_queue():
     """Go on with the runs that Stop left waiting."""
-    _refuse_while_unlevelling()
-    started = JobManager().resume_queue(on_start=_open_bus)
-    if started is not None:
-        _launch(started)
+    with _starting:
+        _refuse_while_changing()
+        started = JobManager().resume_queue(on_start=_open_bus)
+        if started is not None:
+            _launch(started)
     return {"started": started.job_id if started else None}
 
 
@@ -644,10 +647,13 @@ def _refuse_while_running() -> None:
     # an edit made here meanwhile would be silently overwritten.
     if JobManager().is_running():
         raise HTTPException(status_code=409, detail="Wait for the current download to finish first.")
-    _refuse_while_unlevelling()
+    _refuse_while_changing()
 
 
-def _refuse_while_unlevelling() -> None:
+def _refuse_while_changing() -> None:
+    if _updating.is_set():
+        # A run that starts now would load a half-written yt-dlp
+        raise HTTPException(status_code=409, detail="yt-dlp is being updated. Try again in a minute.")
     if _unleveller.running:
         raise HTTPException(status_code=409, detail="Songs are being turned back to their own volume. "
                                                     "Wait for that to finish first.")
@@ -825,8 +831,13 @@ def api_system(check: bool = False):
 
 @app.post("/api/system/update-ytdlp")
 def api_update_ytdlp():
-    _refuse_while_running()
-    return maintenance.update_ytdlp(logging.getLogger("multi-mp3"))
+    with _starting:
+        _refuse_while_running()
+        _updating.set()
+    try:
+        return maintenance.update_ytdlp(logging.getLogger("multi-mp3"))
+    finally:
+        _updating.clear()
 
 
 @app.post("/api/system/cleanup")
@@ -841,11 +852,12 @@ def api_levelling():
 
 @app.post("/api/system/remove-levelling")
 def api_remove_levelling():
-    _refuse_while_running()
-    if loudness.enabled():
-        raise HTTPException(status_code=400, detail="Set LEVEL_VOLUME=0 and restart the app first, "
-                                                    "or the next run levels every song again.")
-    _unleveller.start(StateStore(DEFAULT_OUTPUT), logging.getLogger("multi-mp3"))
+    with _starting:
+        _refuse_while_running()
+        if loudness.enabled():
+            raise HTTPException(status_code=400, detail="Set LEVEL_VOLUME=0 and restart the app first, "
+                                                        "or the next run levels every song again.")
+        _unleveller.start(StateStore(DEFAULT_OUTPUT), logging.getLogger("multi-mp3"))
     return _unleveller.status()
 
 

@@ -93,37 +93,71 @@ def latest_ytdlp() -> str | None:
         return None
 
 
-def _install(python: str, spec: str) -> tuple[bool, str]:
+def _install(python: str, spec: str, *flags: str) -> tuple[bool, str]:
     """pip install -U into the environment that owns `python`.
 
     uv-built environments have no pip, so fall back to `uv pip`."""
-    r = _run([python, "-m", "pip", "install", "--upgrade", spec])
-    if r.returncode == 0:
-        return True, ""
-    if "No module named pip" in (r.stderr + r.stdout):
-        beside = Path(sys.executable).parent / ("uv.exe" if sys.platform == "win32" else "uv")
-        uv = shutil.which("uv") or (str(beside) if beside.is_file() else None)
-        if uv:
-            r = _run([uv, "pip", "install", "--python", python, "--upgrade", spec])
-            if r.returncode == 0:
-                return True, ""
+    try:
+        r = _run([python, "-m", "pip", "install", "--upgrade", *flags, spec])
+        if r.returncode == 0:
+            return True, ""
+        if "No module named pip" in (r.stderr + r.stdout):
+            beside = Path(sys.executable).parent / ("uv.exe" if sys.platform == "win32" else "uv")
+            uv = shutil.which("uv") or (str(beside) if beside.is_file() else None)
+            if uv:
+                r = _run([uv, "pip", "install", "--python", python, "--upgrade", *flags, spec])
+                if r.returncode == 0:
+                    return True, ""
+    except subprocess.TimeoutExpired as e:
+        return False, f"It took longer than {e.timeout / 60:.0f} minutes. Is the internet slow? Try again later."
+    except OSError as e:
+        return False, str(e)
     return False, (r.stderr or r.stdout).strip()[-500:]
+
+
+def _starts(python: str) -> bool:
+    """Whether the installed yt-dlp loads, in a fresh process: this one still has the old one."""
+    try:
+        return _run([python, "-c", "import yt_dlp; print(yt_dlp.version.__version__)"], 120).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _update(python: str, spec: str) -> dict[str, Any]:
+    """Upgrade yt-dlp in one environment, and put the old version back if the new one doesn't start.
+
+    This button is pressed when everything fails already, so it must never leave
+    less than there was. An install that failed is checked too: stopped half way,
+    it can have taken the old version out (#129).
+    """
+    before = _package_version(python, "yt-dlp")
+    ok, error = _install(python, spec)
+    if not _starts(python):
+        ok = False
+        problem = error or f"yt-dlp {_package_version(python, 'yt-dlp')} doesn't start."
+        if before:
+            # Itself first, whatever pip thinks is there, then what it needs
+            _install(python, f"yt-dlp=={before}", "--force-reinstall", "--no-deps")
+            _install(python, f"{spec}=={before}")
+        error = (f"{problem} The version from before ({before}) is back." if before and _starts(python)
+                 else f"{problem} The version from before couldn't be put back, so downloads fail until "
+                      "yt-dlp is installed again.")
+    return {"before": before, "after": _package_version(python, "yt-dlp"), "ok": ok, "error": error}
 
 
 def update_ytdlp(logger: logging.Logger | None = None) -> dict[str, Any]:
     """Upgrade yt-dlp for the app and for spotdl's own environment."""
-    result: dict[str, Any] = {"before": _package_version(sys.executable, "yt-dlp")}
-    ok, err = _install(sys.executable, YTDLP_SPEC)
-    result.update(ok=ok, error=err, after=_package_version(sys.executable, "yt-dlp"))
+    result = _update(sys.executable, YTDLP_SPEC)
     spotdl_py = spotdl_python()
     if spotdl_py:
-        before = _package_version(spotdl_py, "yt-dlp")
-        sok, serr = _install(spotdl_py, "yt-dlp")
-        result["spotdl"] = {"ok": sok, "error": serr, "before": before,
-                            "after": _package_version(spotdl_py, "yt-dlp")}
+        result["spotdl"] = _update(spotdl_py, "yt-dlp")
     _version_lately.cache_clear()       # the System tab shows the new ones at once
     if logger:
-        logger.info(f"⬆️ yt-dlp {result['before']} → {result['after']}")
+        for name, r in (("yt-dlp", result), ("spotdl's yt-dlp", result.get("spotdl"))):
+            if r and r["ok"]:
+                logger.info(f"⬆️ {name} {r['before']} → {r['after']}")
+            elif r:
+                logger.warning(f"⚠️ {name} wasn't updated: {r['error']}")
     result["restart_required"] = result["after"] != result["before"]
     return result
 

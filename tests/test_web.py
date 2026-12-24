@@ -228,6 +228,23 @@ def test_the_same_run_started_at_the_same_moment_is_one_run(client, monkeypatch)
     assert [a["existing"] for a in answers].count(False) == 1
 
 
+def test_nothing_starts_while_yt_dlp_is_being_replaced(client, monkeypatch):
+    seen = {}
+
+    def update(logger):
+        for method, path, body in (("post", "/api/jobs", {"links": LINK}), ("post", "/api/queue/resume", None),
+                                   ("post", "/api/system/update-ytdlp", None)):
+            r = client.request(method, path, json=body)
+            seen[path] = (r.status_code, r.json()["detail"])
+        raise RuntimeError("pip broke")
+
+    monkeypatch.setattr(web_app.maintenance, "update_ytdlp", update)
+    with pytest.raises(RuntimeError):
+        client.post("/api/system/update-ytdlp")
+    assert len(seen) == 3 and set(seen.values()) == {(409, "yt-dlp is being updated. Try again in a minute.")}
+    assert client.post("/api/jobs", json={"links": LINK}).status_code == 200      # and over again after it
+
+
 def test_the_queue_has_an_end(client):
     def start(n):
         return client.post("/api/jobs", json={"links": f"https://soundcloud.com/a/sets/{n}"})

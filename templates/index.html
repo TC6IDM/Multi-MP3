@@ -1842,6 +1842,10 @@ $('btn-update-ytdlp').addEventListener('click', async () => {
     setText(out, r.ok
       ? (r.before === r.after ? `Already on the latest (${r.after}).` : `Updated ${r.before} → ${r.after}. Restart the app to use it.`)
       : 'Update failed: ' + r.error);
+    if (r.ok && r.spotdl && !r.spotdl.ok) {
+      out.className = 'result bad';
+      setText(out, out.textContent + ' spotdl’s own copy, which downloads the Spotify playlists, wasn’t updated: ' + r.spotdl.error);
+    }
   } catch (e) {
     out.className = 'result bad';
     setText(out, e.message);
