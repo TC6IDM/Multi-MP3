@@ -376,4 +376,18 @@ Multi-MP3 is for music you are allowed to download: your own, music that is free
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Bundled fonts (Bricolage Grotesque, JetBrains Mono) are under the SIL Open Font License; see `static/fonts/`.
+MIT, see [LICENSE](LICENSE). Some things in this repository were made by others and keep their own licence:
+
+| What | From | Licence |
+|---|---|---|
+| Fonts in `static/fonts` | Bricolage Grotesque, JetBrains Mono | [SIL Open Font License](static/fonts) |
+| Most icons in `templates/_icons.html` | [Lucide](https://github.com/lucide-icons/lucide) | [ISC and MIT](static/LICENSE-lucide.txt) |
+| `.claude/skills/fastapi` | [fastapi/fastapi](https://github.com/fastapi/fastapi) | [MIT](.claude/skills/fastapi/LICENSE) |
+| `.claude/skills/find-skills` | [vercel-labs/skills](https://github.com/vercel-labs/skills) | [MIT](.claude/skills/find-skills/LICENSE) |
+| `.claude/skills/frontend-design` | [anthropics/skills](https://github.com/anthropics/skills) | [Apache 2.0](.claude/skills/frontend-design/LICENSE.txt) |
+| `.claude/skills/hallmark` | [nutlope/hallmark](https://github.com/nutlope/hallmark) | [MIT](.claude/skills/hallmark/LICENSE) |
+| `.claude/skills/impeccable` | [pbakaus/impeccable](https://github.com/pbakaus/impeccable), with [modern-screenshot](https://github.com/qq15725/modern-screenshot) | [Apache 2.0](.claude/skills/impeccable/LICENSE) ([notices](.claude/skills/impeccable/NOTICE.md)), [MIT](.claude/skills/impeccable/scripts/modern-screenshot.LICENSE) |
+| `.claude/skills/python-testing-patterns` | [wshobson/agents](https://github.com/wshobson/agents) | [MIT](.claude/skills/python-testing-patterns/LICENSE) |
+| `.claude/skills/yt-dlp` | [lwmxiaobei/yt-dlp-skill](https://github.com/lwmxiaobei/yt-dlp-skill) | none stated |
+
+The skills are tools for working on the code with Claude Code: the app doesn't use them. The logos of Spotify, YouTube and SoundCloud belong to those companies, which have nothing to do with this project.

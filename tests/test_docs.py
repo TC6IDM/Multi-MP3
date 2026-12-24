@@ -1,5 +1,6 @@
 """The guides point at things that exist."""
 
+import json
 import re
 from pathlib import Path
 
@@ -40,6 +41,15 @@ def test_claude_md_names_every_module():
     there = {p.relative_to(ROOT).as_posix() for p in [*(ROOT / "src").rglob("*.py"), *ROOT.glob("*.py")]
              if p.name != "__init__.py"}
     assert named == there
+
+
+def test_every_skill_of_somebody_elses_is_listed_with_its_licence():
+    # Updating one with `npx skills` replaces its folder, the licence with it (#191)
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    for name, skill in json.loads((ROOT / "skills-lock.json").read_text(encoding="utf-8"))["skills"].items():
+        assert f"`.claude/skills/{name}` | [{skill['source']}]" in readme, name
+        there = list((ROOT / ".claude" / "skills" / name).glob("LICENSE*"))
+        assert there or name == "yt-dlp", f"{name} has no licence file"
 
 
 def test_every_setting_is_written_down():
