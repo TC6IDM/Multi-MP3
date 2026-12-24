@@ -1,12 +1,24 @@
+import os
+import re
+import socket
 import sys
 from pathlib import Path
 
+import dotenv
 import pytest
 
 # Tests import the app the way it runs: from the project root.
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+# The developer's own settings stay out of it: web_app reads .env when it is imported,
+# and with a login in there every web test was answered "401" (#181). Before any import.
+dotenv.load_dotenv = lambda *a, **kw: False
+_OURS = re.compile(r"(WEB|NOTIFY|LEVEL|AUDIO|SPOTDL|SPOTIFY|YOUTUBE|SOUNDCLOUD)_|CLIENT(ID|SECRET)$"
+                   r"|(ALLOWED_HOSTS|OUTPUT_DIR|LINKS_FILE)$")
+for _name in [n for n in os.environ if _OURS.match(n)]:
+    del os.environ[_name]
 
 
 @pytest.fixture(autouse=True)
@@ -16,3 +28,31 @@ def fresh_job_manager():
     JobManager._instance = None
     yield
     JobManager._instance = None
+
+
+@pytest.fixture(autouse=True)
+def tried_online(monkeypatch):
+    """No test reaches the network: it fails, and says where it was going.
+
+    Also at the end, because the app catches most errors, and a thread's are nobody's.
+    What curl_cffi and other programs open can't be seen from here.
+    """
+    tried: list[str] = []
+
+    def only_here(real, host_of):
+        def wrapped(*args, **kwargs):
+            host = host_of(args)
+            if host in (None, "", "localhost", "127.0.0.1", "::1"):
+                return real(*args, **kwargs)
+            tried.append(str(host))
+            pytest.fail(f"this test tried to reach {host}")
+        return wrapped
+
+    def peer(args):
+        return args[1][0] if isinstance(args[1], tuple) else None      # a Unix socket's is a path
+
+    for name in ("connect", "connect_ex"):
+        monkeypatch.setattr(socket.socket, name, only_here(getattr(socket.socket, name), peer))
+    monkeypatch.setattr(socket, "getaddrinfo", only_here(socket.getaddrinfo, lambda args: args[0]))
+    yield tried
+    assert not tried, f"this test tried to reach {', '.join(tried)}"
