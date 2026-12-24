@@ -2,9 +2,13 @@
 
 import logging
 import os
+import subprocess
+import sys
 import time
 
 from src.coordinator import Coordinator
+from src.downloaders import base, spotify
+from src.downloaders.base import BaseDownloader
 from src.downloaders.spotify import SpotifyDownloader, link_kind, spotdl_folder_name
 from src.models import CODE_OK, CODE_PARTIAL
 from src.state import DONE, FAILED, PENDING, StateStore
@@ -275,3 +279,46 @@ def test_the_page_is_told_which_titles_are_made_up(tmp_path):
     st.sync_tracks([{"key": "a", "index": 1, "title": "Track 1"}, {"key": "b", "index": 2, "title": ""}])
     sent = [(t["title"], t["placeholder"]) for t in Coordinator._ui_tracks(st)]
     assert sent == [("Track 1", False), ("Track 2", True)]
+
+
+def test_spotdls_error_lines_name_the_song(tmp_path):
+    errors = tmp_path / "errors.txt"
+    errors.write_text("2026-12-24\n"
+                      "https://open.spotify.com/track/abc123?si=x - AudioProviderError: YT-DLP download error - y\n"
+                      "https://open.spotify.com/track/other\n", encoding="utf-8")
+    assert BaseDownloader._parse_spotdl_error_lines(errors) == {
+        "abc123": "AudioProviderError: YT-DLP download error - y"}
+
+
+def test_an_error_while_spotdl_runs_doesnt_leave_it_running(tmp_path, monkeypatch):
+    started = []
+
+    class Popen(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            started.append(self)
+
+    def no_thread(*args, **kwargs):
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(base.subprocess, "Popen", Popen)
+    monkeypatch.setattr(base.threading, "Thread", no_thread)
+    code, _ = SpotifyDownloader(tmp_path, LOG)._download(
+        "spotdl", "https://x", [sys.executable, "-c", "import time; time.sleep(60)"])
+    assert code == 1 and started[0].wait(timeout=5) is not None
+
+
+def test_a_cut_cover_download_leaves_no_picture(tmp_path, monkeypatch):
+    class Cut:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def read(self):
+            raise OSError("connection reset")
+
+    monkeypatch.setattr(spotify, "urlopen", lambda *args, **kwargs: Cut())
+    SpotifyDownloader(tmp_path, LOG).save_cover("https://x/y.jpg", "Folder")
+    assert list((tmp_path / ".icons").iterdir()) == []

@@ -41,13 +41,14 @@ ACCEPT = 0.70
 
 # Words that say nothing about which song it is.
 _STOP = {"the", "a", "an", "and", "of", "x", "feat", "ft", "featuring", "with", "prod",
-         "produced", "by", "vs", "&"}
+         "produced", "by", "vs"}
 # Upload chatter tidy.clean_title doesn't strip when it isn't in brackets.
 _NOISE = {"official", "video", "audio", "music", "lyric", "lyrics", "visualizer", "visualiser",
           "hd", "hq", "4k", "mv", "clip", "explicit", "topic", "free", "dl", "download", "premiere",
           "exclusive", "out", "now", "new", "full", "song", "track"}
 # A song's title can carry these without them changing which song it is
-# ("Song - Remastered 2011", "Song - Radio Edit").
+# ("Song - Remastered 2011", "Song - Radio Edit"). This is about the song's own
+# words and _NOISE about the upload's, which is why "explicit" is in both.
 _OPTIONAL = {"remaster", "remastered", "version", "single", "album", "mono", "stereo", "original",
              "radio", "edit", "mix", "deluxe", "explicit", "clean"}
 # In the upload but not the song: a different recording.
@@ -67,7 +68,11 @@ _SWEARING = re.compile(r"[\w*]*(?:fuck|f\*ck|shit|cunt|bitch|nigg|pussy|dick|coc
 
 
 def fold(text: str) -> str:
-    """Lowercase, accents off, "&" as "and": the form two titles are compared in."""
+    """Lowercase, accents off, "&" as "and": the form two titles are compared in.
+
+    tidy._norm also folds titles, for file names: it drops everything but the
+    letters and digits. Here the words have to survive, and "&" is one.
+    """
     text = unicodedata.normalize("NFKD", text or "")
     text = "".join(c for c in text if not unicodedata.combining(c))
     return text.lower().replace("&", " and ").replace("’", "'")
@@ -210,8 +215,8 @@ def score(want: Want, cand: Candidate) -> Scored:
         why.append(f"length ±{diff:.0f}s")
 
     everything = set(tokens(cand.title)) | set(tokens(channel))
-    named = [a for a in want.artists if a]
-    artist_hit = any(set(tokens(a)) - _STOP and set(tokens(a)) - _STOP <= everything for a in named)
+    named = [set(tokens(a)) - _STOP for a in want.artists if a]
+    artist_hit = any(words and words <= everything for words in named)
     if named:
         parts.append((1.0 if artist_hit else 0.0, 0.15))
         why.append("artist" if artist_hit else "artist not named")

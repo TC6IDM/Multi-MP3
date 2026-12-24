@@ -77,7 +77,7 @@ class Coordinator:
             if self._spotify is None:
                 self._spotify = SpotifyDownloader(
                     self.output_dir, self.logger, self.spotify_client_id, self.spotify_client_secret,
-                    threads=lane("spotify", self.speed).threads or 6, cancel=self.cancel, audio=self.audio)
+                    threads=lane("spotify", self.speed).threads, cancel=self.cancel, audio=self.audio)
             return self._spotify
 
     # ── SoundCloud / YouTube ─────────────────────────────────────────

@@ -41,6 +41,13 @@ SONGS_MARKER = "@@MULTIMP3_SONGS@@"
 IDLE_TIMEOUT = 15 * 60
 
 
+# How spotdl reports a failed song, in its output and in its --save-errors file:
+#   https://open.spotify.com/track/<id> - AudioProviderError: ...
+# The link is the only reliable way to tell which song it was. The " - " has to
+# be there: other lines name a track's link without anything having failed.
+_SPOTDL_FAIL = re.compile(r"https?://open\.spotify\.com/track/([A-Za-z0-9]+)\S*\s*-\s*(.+)")
+
+
 class BaseDownloader(ABC):
     """Shared plumbing for downloaders that drive an external tool (spotdl)."""
 
@@ -108,12 +115,6 @@ class BaseDownloader(ABC):
             r'|Embedding metadata|Converting)\s*$'
         )
         re_spotdl_tally = re.compile(r'^\s*(\d+)/(\d+)\s+complete\s*$')
-        # spotdl's end-of-run failure summary identifies the track by its
-        # Spotify URL, which is the only reliable way to attribute a failure:
-        #   https://open.spotify.com/track/<id> - AudioProviderError: ...
-        re_spotdl_fail = re.compile(
-            r'https?://open\.spotify\.com/track/([A-Za-z0-9]+)\S*\s*-\s*(.+)'
-        )
         # spotdl also fails without ever naming a Spotify URL, e.g.
         #   LookupError: No results found for song: SHAKING - CARBONE
         # Here the song title is the only handle we get.
@@ -123,6 +124,7 @@ class BaseDownloader(ABC):
 
         stats: dict[str, Any] = stats_out if stats_out is not None else {}
         stats.update({"errors": 0, "last_error": "", "last_output": time.monotonic()})
+        proc: subprocess.Popen[str] | None = None
         try:
             # deno's directory goes on PATH: spotdl's bundled yt-dlp looks it
             # up there for YouTube's JS challenge.
@@ -184,7 +186,7 @@ class BaseDownloader(ABC):
                         # Checked before the completion patterns: a failure
                         # line also contains a track URL and would otherwise be
                         # misread as progress.
-                        m = re_spotdl_fail.search(line)
+                        m = _SPOTDL_FAIL.search(line)
                         if m:
                             stats["errors"] += 1
                             stats["last_error"] = m.group(2).strip()[:200]
@@ -256,6 +258,8 @@ class BaseDownloader(ABC):
             return rc, errors_file
         except Exception as e:
             self.logger.error(f"💥 {name} error: {e}")
+            if proc is not None and proc.poll() is None:
+                self._kill_process_tree(proc)     # nobody is watching it any more
             if cb:
                 cb("error", {"message": str(e)})
             return 1, errors_file
@@ -390,11 +394,10 @@ class BaseDownloader(ABC):
         """Failed Spotify track id → spotdl's error text, in file order."""
         if not errors_file or not errors_file.is_file():
             return {}
-        pat = re.compile(r'open\.spotify\.com/track/([A-Za-z0-9]+)\S*\s*-?\s*(.*)')
         found: dict[str, str] = {}
         try:
             for line in errors_file.read_text(encoding="utf-8", errors="replace").splitlines():
-                m = pat.search(line)
+                m = _SPOTDL_FAIL.search(line)
                 if m and m.group(1) not in found:
                     found[m.group(1)] = m.group(2).strip()[:300]
         except Exception:

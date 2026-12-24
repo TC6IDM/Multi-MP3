@@ -4,7 +4,6 @@ import os
 import re
 import time
 import urllib.request
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +12,7 @@ import yt_dlp
 from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import Audio, Lane, env_int
+from src.utils import BROWSER_UA
 
 
 class SoundCloudDownloader:
@@ -30,8 +30,6 @@ class SoundCloudDownloader:
     # Same two patterns the `soundcloud` library uses.
     _ASSET_SCRIPT_RE = re.compile(r'src="(https://a-v2\.sndcdn\.com/assets/[^"]+\.js)"')
     _CLIENT_ID_RE = re.compile(r'client_id:"([^"]+)"')
-    _BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
     # A generated id keeps working for days, but re-deriving one is cheap next
     # to a dead run, so the cache is refreshed daily rather than held forever.
     CLIENT_ID_TTL = 24 * 3600
@@ -134,7 +132,12 @@ class SoundCloudDownloader:
                     engine.p.limiter.on_rate_limited(reason=str(e))
                 self.logger.debug(f"SoundCloud title lookup stopped: {e}")
                 return
-            by_id = {str(d.get("id")): d for d in data if isinstance(d, dict)} if isinstance(data, list) else {}
+            if not isinstance(data, list):
+                # An error object, not an answer about these tracks. Taken as
+                # one, it marked all 50 "no length" for good.
+                self.logger.debug(f"SoundCloud title lookup got something else: {str(data)[:200]}")
+                return
+            by_id = {str(d.get("id")): d for d in data if isinstance(d, dict)}
             for t in chunk:
                 d = by_id.get(str(t["id"]))
                 # 0: asked, and SoundCloud didn't say (deleted, private) — don't ask every run.
@@ -149,8 +152,7 @@ class SoundCloudDownloader:
 
     # ── client_id ────────────────────────────────────────────────────
 
-    def _client_id(self, refresh: bool = False,
-                   say: Callable[[str], None] | None = None) -> str:
+    def _client_id(self, refresh: bool = False) -> str:
         """A SoundCloud API client_id, or "" to let yt-dlp find its own.
 
         The id is scraped from soundcloud.com plus its JS bundles. That homepage
@@ -181,9 +183,8 @@ class SoundCloudDownloader:
 
         client_id = self._generate_client_id()
         if not client_id:
-            msg = ("⚠️ Could not pre-fetch a SoundCloud client id; letting yt-dlp "
-                   "try its own lookup.")
-            (say or self.logger.warning)(msg)
+            self.logger.warning("⚠️ Could not pre-fetch a SoundCloud client id; letting yt-dlp "
+                                "try its own lookup.")
             return ""
 
         try:
@@ -234,7 +235,7 @@ class SoundCloudDownloader:
             return str(r.text)
 
         req = urllib.request.Request(url, headers={
-            "User-Agent": self._BROWSER_UA,
+            "User-Agent": BROWSER_UA,
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "en-US,en;q=0.9",
         })

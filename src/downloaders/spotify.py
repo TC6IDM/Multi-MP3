@@ -11,10 +11,10 @@ from urllib.request import Request, urlopen
 
 from src import tidy
 from src.downloaders.base import BaseDownloader
-from src.settings import Audio
+from src.settings import Audio, lane
 from src.songfile import is_song
 from src.state import DONE, FAILED, PENDING, SETTLED, PlaylistState, StateStore
-from src.utils import spotdl_command, spotdl_python
+from src.utils import BROWSER_UA, spotdl_command, spotdl_python
 
 SPOTDL_RUNNER = Path(__file__).with_name("spotdl_runner.py")
 
@@ -23,6 +23,9 @@ SPOTDL_RUNNER = Path(__file__).with_name("spotdl_runner.py")
 # own track number for albums. Artist pages and single tracks have no number,
 # so those are matched by name. Numbered files are renamed "(0001) Title.mp3"
 # once the record has them (src/tidy.py); spotdl only ever writes new ones.
+# spotdl pads {list-position} to the digits of the playlist's length and
+# {track-number} to two (its utils/formatter.py; checked in 4.6.0): the
+# coordinator's recovery pass writes its own files with the same padding.
 OUTPUT_TEMPLATES = {
     "playlist": "{list-name}/{list-position} {title} - {artists}.{output-ext}",
     "album": "{list-name}/{track-number} {title} - {artists}.{output-ext}",
@@ -59,12 +62,12 @@ class SpotifyDownloader(BaseDownloader):
     """
 
     def __init__(self, output_dir: Path, logger: logging.Logger,
-                 client_id: str = "", client_secret: str = "", *, threads: int = 6,
+                 client_id: str = "", client_secret: str = "", *, threads: int | None = None,
                  cancel: threading.Event | None = None, audio: Audio | None = None):
         super().__init__(output_dir, logger, cancel, audio)
         self.client_id = client_id
         self.client_secret = client_secret
-        self.threads = threads
+        self.threads = threads or lane("spotify").threads
 
     # ── Running spotdl ───────────────────────────────────────────────
 
@@ -301,9 +304,7 @@ class SpotifyDownloader(BaseDownloader):
         for old in list(aside.iterdir()):
             if old.name == "manifest.json":
                 continue
-            key = manifest.get(old.name)
-            replaced = (key in current) if key else (dest / old.name).exists()
-            if replaced or (dest / old.name).exists():
+            if manifest.get(old.name) in current or (dest / old.name).exists():
                 old.unlink(missing_ok=True)      # a fresh download took its place
                 continue
             try:
@@ -382,7 +383,11 @@ class SpotifyDownloader(BaseDownloader):
             return
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            with urlopen(Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=15) as resp:
-                target.write_bytes(resp.read())
+            with urlopen(Request(url, headers={"User-Agent": BROWSER_UA}), timeout=15) as resp:
+                data = resp.read()
+            # In one step: half a picture from a cut write would be kept for good.
+            tmp = target.with_name(target.name + ".tmp")
+            tmp.write_bytes(data)
+            tmp.replace(target)
         except Exception as e:
             self.logger.debug(f"Cover fetch failed: {e}")

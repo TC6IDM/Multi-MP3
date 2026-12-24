@@ -151,7 +151,7 @@ def lane(provider: str, speed: str = DEFAULT_SPEED, max_workers: int | None = No
             rate=_env_num(f"{p}_RATE", base.rate),
             min_rate=_env_num(f"{p}_MIN_RATE", base.min_rate),
             max_rate=_env_num(f"{p}_MAX_RATE", base.max_rate),
-            threads=int(_env_num(f"{p}_THREADS", base.threads)),
+            threads=int(_env_num(f"{p}_THREADS", base.threads)) or base.threads,
         )
         if speed == "fast":
             result = replace(
