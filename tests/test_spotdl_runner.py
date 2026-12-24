@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from src.downloaders import base, spotify
+from src.downloaders import base, spotdl_output, spotify
 from src.downloaders.spotify import SpotifyDownloader
 from tests.test_spotify_state import FakeSpotdl, run_spotify, songs
 
@@ -81,8 +81,8 @@ def test_the_runner_downloads_only_on_a_proper_answer(tmp_path, answer, code, go
                        capture_output=True, text=True,
                        env={**os.environ, "PYTHONPATH": str(tmp_path)}, timeout=60)
     listed, *rest = r.stdout.splitlines()
-    assert [s["url"] for s in json.loads(listed.removeprefix(base.SONGS_MARKER))] == ["u1", "u2", "u1"]
-    assert json.loads(listed.removeprefix(base.SONGS_MARKER))[0]["folder"] == "My u1"
+    assert [s["url"] for s in json.loads(listed.removeprefix(spotdl_output.SONGS_MARKER))] == ["u1", "u2", "u1"]
+    assert json.loads(listed.removeprefix(spotdl_output.SONGS_MARKER))[0]["folder"] == "My u1"
     assert r.returncode == code
     assert [line for line in rest if line.startswith("GOT")] == ([got] if got else [])
 
@@ -120,8 +120,8 @@ def _without_isolation(download):
 
 
 def test_the_marker_is_the_one_the_app_looks_for():
-    assert _constant("MARKER") == base.SONGS_MARKER
-    assert _constant("GONE_MARKER") == base.GONE_MARKER
+    assert _constant("MARKER") == spotdl_output.SONGS_MARKER
+    assert _constant("GONE_MARKER") == spotdl_output.GONE_MARKER
 
 
 def test_the_runner_sends_every_field_the_app_reads(tmp_path):

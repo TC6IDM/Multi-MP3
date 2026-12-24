@@ -8,7 +8,7 @@ import pytest
 from yt_dlp.utils import DownloadError
 
 from src.coordinator import Coordinator
-from src.downloaders import base, ytdlp_engine
+from src.downloaders import base, spotdl_output, ytdlp_engine
 from src.downloaders.spotify import SpotifyDownloader
 from src.models import CODE_FAILED, CODE_GONE, CODE_OK, LinkResult
 from src.state import StateStore
@@ -140,15 +140,15 @@ def test_the_runner_says_so_only_when_spotify_does(tmp_path, answer, gone):
     r = subprocess.run([sys.executable, runner], capture_output=True, text=True, timeout=60,
                        env={**os.environ, "PYTHONPATH": str(tmp_path)})
     assert r.returncode == 1 and "not accessible" in r.stderr
-    assert r.stdout.splitlines() == ([base.GONE_MARKER] if gone else [])
+    assert r.stdout.splitlines() == ([spotdl_output.GONE_MARKER] if gone else [])
 
 
 def test_the_marker_ends_a_spotdl_run_as_gone(tmp_path):
     said = []
     code, _ = SpotifyDownloader(tmp_path, LOG)._download(
-        "SpotDL", SPOTIFY, [sys.executable, "-c", f"print('{base.GONE_MARKER}'); raise SystemExit(1)"],
+        "SpotDL", SPOTIFY, [sys.executable, "-c", f"print('{spotdl_output.GONE_MARKER}'); raise SystemExit(1)"],
         _errors_file=tmp_path / "e.txt", on_progress=lambda event, data: said.append(data))
-    assert code == base.GONE and base.GONE_MARKER not in str(said)
+    assert code == base.GONE and spotdl_output.GONE_MARKER not in str(said)
 
 
 @pytest.mark.parametrize("links, alone", [([SPOTIFY], True), ([SPOTIFY, LINK], False)])

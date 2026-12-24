@@ -11,8 +11,8 @@ import pytest
 from yt_dlp.utils import DownloadCancelled, DownloadError
 
 from src.coordinator import Coordinator
-from src.downloaders import base, spotify_lane, youtube
-from src.downloaders.base import BaseDownloader
+from src.downloaders import base, spotify, spotify_lane, youtube
+from src.downloaders.spotdl_output import SONGS_MARKER, read_errors
 from src.downloaders.spotify import SpotifyDownloader, link_kind, spotdl_folder_name
 from src.lanes import ui_tracks
 from src.models import CODE_FAILED, CODE_OK, CODE_PARTIAL, LinkResult
@@ -427,8 +427,7 @@ def test_spotdls_error_lines_name_the_song(tmp_path):
     errors.write_text("2026-12-24\n"
                       "https://open.spotify.com/track/abc123?si=x - AudioProviderError: YT-DLP download error - y\n"
                       "https://open.spotify.com/track/other\n", encoding="utf-8")
-    assert BaseDownloader._parse_spotdl_error_lines(errors) == {
-        "abc123": "AudioProviderError: YT-DLP download error - y"}
+    assert read_errors(errors) == {"abc123": "AudioProviderError: YT-DLP download error - y"}
 
 
 def test_an_error_while_spotdl_runs_doesnt_leave_it_running(tmp_path, monkeypatch):
@@ -462,7 +461,7 @@ def test_a_failed_track_list_stops_spotdl_instead_of_downloading_everything(tmp_
         raise PermissionError("in use")
 
     code, _ = SpotifyDownloader(tmp_path, LOG)._download(
-        "spotdl", LINK, _child(f'{base.SONGS_MARKER} [{{"url": "u"}}]'),
+        "spotdl", LINK, _child(f'{SONGS_MARKER} [{{"url": "u"}}]'),
         on_progress=lambda event, data: said.append(data.get("line") or data.get("message")), on_songs=broken)
     assert code == 1
     assert 'ANSWER {"abort": true}' in said
@@ -472,7 +471,7 @@ def test_a_failed_track_list_stops_spotdl_instead_of_downloading_everything(tmp_
 def test_an_unreadable_song_list_stops_spotdl(tmp_path):
     asked = []
     code, _ = SpotifyDownloader(tmp_path, LOG)._download(
-        "spotdl", LINK, _child(f'{base.SONGS_MARKER} [{{"url": '), on_songs=asked.append)
+        "spotdl", LINK, _child(f'{SONGS_MARKER} [{{"url": '), on_songs=asked.append)
     assert code == 1 and asked == []
 
 
@@ -629,7 +628,7 @@ def test_recovery_stops_when_youtube_stops_answering(tmp_path, caplog, answers, 
     def search(title, **kwargs):
         asked.append(title)
         if answers[len(asked) - 1] == "x":
-            raise base.SearchError("the YouTube search failed (Sign in to confirm you're not a bot)")
+            raise spotify.SearchError("the YouTube search failed (Sign in to confirm you're not a bot)")
         return None, "nothing for it on YouTube"
 
     lane.downloader.search_and_download = search            # type: ignore[method-assign]

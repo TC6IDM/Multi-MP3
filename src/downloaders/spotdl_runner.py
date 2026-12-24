@@ -40,7 +40,7 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:] = [p for p in sys.path if os.path.abspath(p or os.getcwd()) != _HERE]
 
-# Copies: this file can't import the app. MARKER is SONGS_MARKER in base.py,
+# Copies: this file can't import the app. MARKER is SONGS_MARKER in spotdl_output.py,
 # GONE_MARKER has its own name there, and
 # FIELDS has to cover what spotify.py (tracks_from_songs, folder_for, list_name)
 # and spotify_lane.py (cover_url) read from a song; one missing here reaches them

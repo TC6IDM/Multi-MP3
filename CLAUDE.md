@@ -130,13 +130,14 @@ main.py / web_app.py
 | `src/notify.py` | ntfy / Discord ping on run end (`NOTIFY_URL`). |
 | `src/maintenance.py` | Versions, one-click yt-dlp update (pip, or uv in uv-built envs), cleanup. |
 | `src/downloaders/ytdlp_engine.py` | yt-dlp as a library: resolve → reconcile → queue → workers → staging → promote. |
-| `src/downloaders/spotify.py` | spotdl command, track list from songs, file matching, set-aside/restore, reconcile. |
+| `src/downloaders/spotify.py` | spotdl command, track list from songs, file matching, set-aside/restore, reconcile, YouTube-search recovery. |
 | `src/downloaders/spotify_lane.py` | The Spotify flow: handshake → record → tidy → copy duplicates → set aside → spotdl → recovery → reconcile → restore → tidy → finish. |
 | `src/downloaders/spotdl_runner.py` | Runs inside spotdl's venv; must not import `src`. |
 | `src/downloaders/soundcloud.py` | client_id resolution/cache, title + length backfill, engine profile. |
 | `src/downloaders/youtube.py` | YouTube engine profile (`youtube_args`), and `YouTubeMatcher`: search → score → download, for the fallback and Spotify recovery. |
 | `src/downloaders/sponsorblock.py` | `open_ydl`: a YoutubeDL that asks SponsorBlock what to cut, and never fails because of it. |
-| `src/downloaders/base.py` | Subprocess runner (spotdl) with handshake, YouTube-search recovery, kill-tree. |
+| `src/downloaders/base.py` | Subprocess runner (spotdl) with handshake, kill-tree. |
+| `src/downloaders/spotdl_output.py` | What spotdl's lines mean (`SpotdlOutput.parse`), its errors file, the handshake's markers. |
 | `main.py` | The command line: a run, `--status` and `--reset`. |
 | `web_app.py` | REST + SSE + pages. User paths go through `_safe_path()`. Optional `BasicAuth` (pure ASGI). |
 | `templates/index.html` / `static/style.css` | The SPA (vanilla JS) and its single token-based stylesheet. |

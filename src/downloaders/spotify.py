@@ -10,12 +10,16 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from yt_dlp.utils import DownloadCancelled
+
 from src import tidy
 from src.downloaders.base import BaseDownloader
+from src.downloaders.spotdl_output import read_errors
 from src.downloaders.youtube import YouTubeMatcher
 from src.layout import set_aside
+from src.match import Scored, Want
 from src.settings import Audio, lane
-from src.songfile import is_song
+from src.songfile import RECOVERING, fit_name, is_song
 from src.state import DONE, FAILED, PENDING, SETTLED, PlaylistState, StateStore, key_for
 from src.tidy import plain_name
 from src.utils import spotdl_command, spotdl_python
@@ -58,6 +62,10 @@ def spotdl_folder_name(name: str) -> str:
 def _without_forbidden(name: str) -> str:
     out = "".join(c for c in name if c not in "/?\\*|<>")
     return out.replace('"', "'").replace(":", "-")
+
+
+class SearchError(Exception):
+    """YouTube didn't answer a recovery search. Says nothing about the song."""
 
 
 class SpotifyDownloader(BaseDownloader):
@@ -415,7 +423,7 @@ class SpotifyDownloader(BaseDownloader):
         also shorter than Spotify's song, and Stop deleted those too (#104).
         """
         files = self.match_files(folder, tracks)
-        errors = self._parse_spotdl_error_lines(errors_file) if errors_file else {}
+        errors = read_errors(errors_file)
         for t in st.ordered():
             if t.get("status") in SETTLED:
                 continue
@@ -444,3 +452,97 @@ class SpotifyDownloader(BaseDownloader):
             else:
                 st.mark(t["key"], PENDING, save=False)   # cancelled before reaching it
         st.save()
+
+    # ── Recovery ─────────────────────────────────────────────────────
+
+    # Characters Windows forbids in filenames; spotdl strips these too, so
+    # matching its behaviour keeps recovered files alongside the rest.
+    _BAD_FILENAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+    def search_and_download(self, title: str, artists: list[str],
+                            playlist_dir: str, position: int | None = None,
+                            padding: int = 2,
+                            duration: float | None = None, explicit: bool = False,
+                            on_log: Callable[[str], None] | None = None) -> tuple[Scored | None, str]:
+        """Last-resort recovery for a single track.
+
+        spotdl picks a YouTube match itself and gives up if that one URL fails,
+        so a track can be unavailable purely because of the candidate it chose.
+        Searching YouTube directly often finds a working alternative. This used
+        to download the first result of `ytsearch1:` on trust; now ten results
+        are scored against the song (src/match.py) and only a close one is used.
+
+        Returns (the match that was downloaded, "") or (None, why not). Raises
+        SearchError if YouTube couldn't be asked.
+        """
+        artist_str = ", ".join(a for a in artists if a)
+        want = Want(title.strip(), [a for a in artists if a], duration, explicit=explicit)
+        query = want.query
+        if not query:
+            return None, "no title to search for"
+
+        stem = f"{title} - {artist_str}" if artist_str else title
+        if position:
+            stem = f"{position:0{padding}d} {stem}"
+        out_dir = self.output_dir / playlist_dir
+        stem = fit_name(self._BAD_FILENAME.sub("_", stem).strip(), out_dir.absolute())
+        out_dir.mkdir(parents=True, exist_ok=True)
+        # Downloaded under a temporary name and moved into place only when
+        # complete, so neither a stale copy nor a half-written file can pass
+        # for a recovered track.
+        temp_stem = f".{stem}{RECOVERING}"
+
+        # Retry chatter belongs to the playlist that owns the track, not the
+        # global log, so it goes through on_log when one is supplied.
+        def say(msg: str, warn: bool = False) -> None:
+            if on_log:
+                on_log(msg)
+            else:
+                (self.logger.warning if warn else self.logger.info)(msg)
+
+        say(f"🔁 Retrying via YouTube search: {query}")
+        try:
+            found, closest = self.matcher.find(want)
+        except DownloadCancelled:
+            return None, "the run was stopped"
+        except Exception as e:
+            say(f"❌ YouTube search failed for {query}: {str(e)[:150]}", warn=True)
+            raise SearchError(f"the YouTube search failed ({str(e)[:150]})") from e
+        if found is None:
+            why = (f"no close match on YouTube (closest: {closest.describe()})" if closest
+                   else "nothing for it on YouTube")
+            say(f"❌ {query}: {why}", warn=True)
+            return None, why
+        say(f"🎯 {found.describe()} — {found.why}")
+
+        try:
+            temp = self.matcher.download(found.candidate.url, out_dir, temp_stem)
+            if temp is None:
+                raise RuntimeError("yt-dlp finished without producing a file")
+        except DownloadCancelled:
+            self._remove_temp(out_dir, temp_stem)
+            return None, "the run was stopped"
+        except Exception as e:
+            self._remove_temp(out_dir, temp_stem)
+            say(f"❌ The YouTube match for {query} didn't download: {str(e)[:150]}", warn=True)
+            return None, f"the YouTube match didn't download ({str(e)[:150]})"
+
+        try:
+            temp.replace(out_dir / f"{stem}{temp.suffix}")
+        except OSError as e:
+            say(f"❌ Couldn't move the recovered file into place: {e}", warn=True)
+            return None, f"couldn't move it into place ({e})"
+        finally:
+            self._remove_temp(out_dir, temp_stem)
+        say(f"✅ Recovered: {stem}")
+        return found, ""
+
+    @staticmethod
+    def _remove_temp(folder: Path, temp_stem: str) -> None:
+        """Delete a recovery attempt's leftovers (.part, thumbnail, …)."""
+        try:
+            for p in folder.iterdir():
+                if p.name.startswith(temp_stem + "."):
+                    p.unlink(missing_ok=True)
+        except OSError:
+            pass

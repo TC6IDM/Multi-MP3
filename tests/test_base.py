@@ -9,6 +9,7 @@ from contextlib import suppress
 import psutil
 
 from src.downloaders import base
+from src.downloaders.spotdl_output import SpotdlOutput, read_errors
 from src.downloaders.spotify import SpotifyDownloader
 
 LOG = logging.getLogger("test-base")
@@ -108,9 +109,17 @@ def test_failures_are_read_from_spotdls_own_list(tmp_path):
                       "https://open.spotify.com/track/abc - LookupError: No results\n"
                       "https://open.spotify.com/track/def?si=1 - AudioProviderError: x\n"
                       "https://open.spotify.com/track/abc - LookupError: again\n", encoding="utf-8")
-    assert SpotifyDownloader._parse_spotdl_error_lines(errors) == {
-        "abc": "LookupError: No results", "def": "AudioProviderError: x"}
-    assert SpotifyDownloader.failed_ids(tmp_path / "none.txt") == []
+    assert read_errors(errors) == {"abc": "LookupError: No results", "def": "AudioProviderError: x"}
+    assert read_errors(tmp_path / "none.txt") == read_errors(None) == {}
+
+
+def test_a_line_is_read_without_running_anything():
+    out = SpotdlOutput()
+    assert [out.parse(line) for line, _ in SAID] == [event for _, event in SAID]
+    assert out.errors == sum(event is not None and event[0] == "track_failed" for _, event in SAID)
+    assert not any(out.is_noise(line) for line, _ in SAID) and out.is_noise("frame= 12 fps=3")
+    out.parse("LookupError: No results found for song: SHAKING - CARBONE")
+    assert out.last_error == "No match found on YouTube"        # the log's last line was empty
 
 
 def still_running(pids):

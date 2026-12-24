@@ -35,8 +35,9 @@ from typing import Any
 from src import health
 from src.covers import save_cover
 from src.dedupe import DoneIndex, copy_duplicate
-from src.downloaders.base import GONE, SearchError
-from src.downloaders.spotify import SpotifyDownloader, link_kind
+from src.downloaders.base import GONE
+from src.downloaders.spotdl_output import read_errors
+from src.downloaders.spotify import SearchError, SpotifyDownloader, link_kind
 from src.folders import claim_folder, foreign_files
 from src.lanes import known_playlist, log_end, log_start, show_gone, ui_tracks
 from src.links import once_each
@@ -257,7 +258,7 @@ class SpotifyLane:
             if t.get("id"):
                 by_id.setdefault(t["id"], []).append(t)
         targets = []
-        for tid in self.downloader.failed_ids(ln.errors_file):
+        for tid in read_errors(ln.errors_file):
             places = by_id.get(tid, [])
             if len(places) > 1:         # in the playlist twice, and spotdl doesn't say which one failed
                 there = self.downloader.match_files(ln.folder, ln.tracks)
