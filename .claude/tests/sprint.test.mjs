@@ -868,3 +868,19 @@ test('an issue in review with nothing left to merge is closed, and only then', (
   assert.equal(closes({ openSubIssues: 1 }), false);
   assert.equal(closes({ labels: ['inbox'] }), false);
 });
+
+import { windDownLines, WOUND_DOWN_WAKE } from '../skills/mmp-sprint/verdict.mjs';
+
+test('a wound-down sprint starts nothing, and keeps waking only under /loop', () => {
+  const at = '2026-12-24T16:00:00Z', later = '2026-12-24T16:05:00Z', before = '2026-12-24T15:00:00Z', say = s => windDownLines(s, () => '4 PM').join('\n');
+  assert.equal(say({}), '');
+  assert.match(say({ windDown: { at }, current: { n: 5 }, loop: true, pausedAt: later }), /finish #5, then checkpoint/);
+  assert.match(say({ windDown: { at }, loop: true, pausedAt: before }), /checkpoint now \(--wake-in 3300\)/, 'an earlier checkpoint is not this one');
+  assert.match(say({ windDown: { at }, loop: true, pausedAt: later }), /WOUND DOWN[^]*WAKE: run `sprint\.mjs wake 3300`/);
+  assert.doesNotMatch(say({ windDown: { at }, loop: false, pausedAt: later }), /WAKE/);
+  assert.match(say({ windDown: { at }, loop: false, pausedAt: later }), /sprint\.mjs end/);
+  assert.ok(WOUND_DOWN_WAKE < 3600, 'inside the prompt cache\'s hour');
+  const line = nowLine({ windDown: { at }, nextWake: new Date(Date.now() + 3300e3).toISOString(), status: { reason: 'limit', at }, readings: [{ session: 97, sessionResets: new Date(Date.now() + 60e5).toISOString() }] }, false);
+  assert.match(line, /next wake-up .+, starting nothing new/);
+  assert.doesNotMatch(line, /resumes work/);
+});

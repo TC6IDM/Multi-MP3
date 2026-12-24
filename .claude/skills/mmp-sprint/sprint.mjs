@@ -75,6 +75,7 @@
 //                         finished and committed, then the checkpoint. Run it from any terminal
 //                         while the sprint runs (the hook tells Claude on its next step), or say
 //                         "wind down" / "/<prefix>-sprint wind down". --undo carries on as before.
+//                         Under /loop it keeps waking after that, starting nothing new; `end` stops it.
 //   ... end               Forget the sprint (after the checkpoint).
 //
 // The usage figures come from the endpoint Claude Code's /usage reads, with this machine's own
@@ -90,7 +91,7 @@ import { readAnswer } from '../../hooks/permission-rules.mjs';
 import { ensureKeepAwake } from './keep-awake.mjs';
 
 import { REPO, REPO_NAME, OWNER, PROJECT, MILESTONE_ORDER as MILESTONES, LINKED_REPOS, linkedRepoOf, NAME, PREFIX, NEEDS_LIVE_TEXT } from './repo.mjs';
-import { STALE_HOURS, LOOP_STALE_HOURS, DEFAULT_SMALL_AT, DEFAULT_NEW_AT, DEFAULT_STOP_AT, DEFAULT_WEEKLY_NEW_AT, DEFAULT_WEEKLY_STOP_AT, FABLE_LINES, LARGE_WEEKLY_UNDER, DEFAULT_ISSUE_COST, defaultLines, largeSessionAt, until, judge, isLarge, largeAllowed, averageCost, finishRefusal, takenAway, USAGE_FIELD, MEASURED_AFTER, issueUsage, usageNote, sizeAverages, expectedCost, misSized, readingLine, usageLines, decisionsComment, ANSWERERS, answersSince, answeredTexts, openQuestions, outsideQuestions, numberQuestions, nowLine, stopReason, wakeAt, pauseLine, withDone, findStalls, stallSummary, transcriptSince, takeable, nothingLeft, TIERS, HANDED_OFF, WATCHED, WATCHED_LABEL, watchedLines, sprintRecord, readRecord, resumableSprint, resumeState, closedSettles, answerPrs, ciResult, bodyDue, labelChanges, sameBody, owedReviews, checksFor, dryWake, DRY_AFTER, clarifyComment, needsClarify, LOCK_FILE, conflictPlan } from './verdict.mjs';
+import { windDownLines, STALE_HOURS, LOOP_STALE_HOURS, DEFAULT_SMALL_AT, DEFAULT_NEW_AT, DEFAULT_STOP_AT, DEFAULT_WEEKLY_NEW_AT, DEFAULT_WEEKLY_STOP_AT, FABLE_LINES, LARGE_WEEKLY_UNDER, DEFAULT_ISSUE_COST, defaultLines, largeSessionAt, until, judge, isLarge, largeAllowed, averageCost, finishRefusal, takenAway, USAGE_FIELD, MEASURED_AFTER, issueUsage, usageNote, sizeAverages, expectedCost, misSized, readingLine, usageLines, decisionsComment, ANSWERERS, answersSince, answeredTexts, openQuestions, outsideQuestions, numberQuestions, nowLine, stopReason, wakeAt, pauseLine, withDone, findStalls, stallSummary, transcriptSince, takeable, nothingLeft, TIERS, HANDED_OFF, WATCHED, WATCHED_LABEL, watchedLines, sprintRecord, readRecord, resumableSprint, resumeState, closedSettles, answerPrs, ciResult, bodyDue, labelChanges, sameBody, owedReviews, checksFor, dryWake, DRY_AFTER, clarifyComment, needsClarify, LOCK_FILE, conflictPlan } from './verdict.mjs';
 // Values a repo may leave out of its config.mjs (DEVICE_LABEL, CHECKS): read by name, so none is an error.
 import * as config from './repo.mjs';
 const DIR = join(tmpdir(), `${PREFIX}-sprint`);
@@ -1059,6 +1060,8 @@ function findOpenSprint() {
 if (action === 'start') {
   if (s) {
     console.log(`A sprint is already on: ${s.branch}, started ${s.startedAt}. Carry on with it, or run "end" first.`);
+    // A new command is the person starting work again (claude-workflow#33).
+    if (s.windDown) { delete s.windDown; writeState(s); console.log('The wind-down is over: this command starts work again. (If this was a ScheduleWakeup firing and not a message the person typed, run `wind-down` to put it back.)'); }
     // Each command decides it afresh: a paused /loop sprint picked up by a plain command stops looping, and the other way about.
     if (Boolean(s.loop) !== flag('loop')) {
       s.loop = flag('loop');
@@ -1169,6 +1172,7 @@ if (action === 'wind-down') {
   s.windDown = { at: new Date().toISOString() };
   writeState(s);
   console.log(`winding down: no new issue${s.current ? `; #${s.current.n} is finished and committed first` : ''}, then the checkpoint (push, PR, issue notes).`);
+  if (s.loop) console.log('Started with /loop: after the checkpoint it keeps waking, starting nothing new, until the person says stop or end.');
   console.log('Claude hears it on its next step (the PostToolUse hook). `sprint.mjs wind-down --undo` carries on instead.');
   process.exit(0);
 }
@@ -1178,7 +1182,7 @@ if (action === 'wind-down') {
 // re-reads the whole conversation, the largest cost of a long sprint).
 async function listNext(s) {
   if (s?.windDown) {
-    console.log(`WIND DOWN: asked ${new Date(s.windDown.at).toLocaleTimeString()}. Start no new issue${s.current ? `; finish #${s.current.n}, then checkpoint` : '; checkpoint now'}.`);
+    for (const line of windDownLines(s)) console.log(line);
     return;
   }
   dropIfLost(s);
