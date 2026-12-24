@@ -50,6 +50,21 @@
   --dur: 160ms;
   --gutter: clamp(16px, 4vw, 40px);
   --measure: 1120px;
+
+  /* Live: a playlist row starts with its toggle button and a gap; the log and
+     the track list under it are indented by both. */
+  --toggle-col: 32px;
+  --pl-gap: 12px;
+  --pl-indent: calc(var(--toggle-col) + var(--pl-gap));
+  /* Room under the playlist page for its fixed player. */
+  --player-room: 120px;
+
+  /* What sits over what, lowest first. */
+  --z-run-bar: 4;
+  --z-topbar: 5;
+  --z-player: 6;
+  --z-skip: 10;
+  --z-toast: 20;
 }
 
 @media (prefers-color-scheme: light) {
@@ -106,7 +121,7 @@ input, button, select, textarea { font: inherit; color: inherit; }
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
 .skip { position: absolute; left: -999px; top: 8px; }
-.skip:focus { left: 8px; z-index: 10; background: var(--surface); padding: 8px 12px; }
+.skip:focus { left: 8px; z-index: var(--z-skip); background: var(--surface); padding: 8px 12px; }
 [hidden] { display: none !important; }
 
 .icon {
@@ -119,7 +134,7 @@ input, button, select, textarea { font: inherit; color: inherit; }
 /* ── Top bar ── */
 
 .topbar {
-  position: sticky; top: 0; z-index: 5;
+  position: sticky; top: 0; z-index: var(--z-topbar);
   background: color-mix(in oklch, var(--bg) 92%, transparent);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--line);
@@ -257,7 +272,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .pp-count { display: inline-flex; gap: 4px; align-items: center; }
 
 .run-bar {
-  position: sticky; bottom: 0; z-index: 4;
+  position: sticky; bottom: 0; z-index: var(--z-run-bar);
   margin: 24px calc(-1 * var(--gutter)) 0; padding: 14px var(--gutter);
   background: color-mix(in oklch, var(--bg) 94%, transparent); backdrop-filter: blur(8px);
   border-top: 1px solid var(--line);
@@ -329,8 +344,8 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 
 .pl-row { border-bottom: 1px solid var(--line); }
 .pl-line {
-  display: grid; grid-template-columns: 32px minmax(0, 1fr) minmax(150px, 260px) 32px;
-  align-items: center; gap: 12px; padding: 12px 0;
+  display: grid; grid-template-columns: var(--toggle-col) minmax(0, 1fr) minmax(150px, 260px) var(--toggle-col);
+  align-items: center; gap: var(--pl-gap); padding: 12px 0;
 }
 .pl-main { min-width: 0; }
 .pl-name {
@@ -363,12 +378,12 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 [data-state="pending"] .bar .fill, [data-state="cancelled"] .bar .fill { background: var(--text-3); }
 
 .pl-log-pane, .run-log pre {
-  margin: 0 0 12px 44px; padding: 10px 12px; max-height: 220px; overflow: auto;
+  margin: 0 0 12px var(--pl-indent); padding: 10px 12px; max-height: 220px; overflow: auto;
   background: var(--surface); border-radius: var(--r-sm);
   font: 0.78rem/1.55 var(--font-num); color: var(--text-2); white-space: pre-wrap; word-break: break-word;
 }
 
-.track-list { margin: 0 0 14px 44px; max-height: 380px; overflow: auto; }
+.track-list { margin: 0 0 14px var(--pl-indent); max-height: 380px; overflow: auto; }
 .track-head {
   position: sticky; top: 0; z-index: 1; background: var(--bg);
   padding: 6px 0; font: 600 0.82rem var(--font-ui); color: var(--text-2);
@@ -453,7 +468,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 
 /* ── Toasts & dialog ── */
 
-.toasts { position: fixed; right: 16px; bottom: 16px; z-index: 20; display: flex; flex-direction: column; gap: 8px; max-width: min(420px, calc(100vw - 32px)); }
+.toasts { position: fixed; right: 16px; bottom: 16px; z-index: var(--z-toast); display: flex; flex-direction: column; gap: 8px; max-width: min(420px, calc(100vw - 32px)); }
 .toast {
   padding: 10px 14px; border-radius: var(--r-sm); background: var(--raised); color: var(--text);
   box-shadow: var(--shadow); font-size: 0.9rem;
@@ -487,8 +502,9 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
 .song-num { color: var(--text-3); text-align: right; }
 .song-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .song-size { color: var(--text-3); }
+main.has-player { padding-bottom: var(--player-room); }
 .player {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 6;
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-player);
   background: color-mix(in oklch, var(--surface) 94%, transparent); backdrop-filter: blur(10px);
   border-top: 1px solid var(--line);
 }
@@ -510,7 +526,7 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
   .link-row .sync { grid-column: 3; justify-self: start; }
   .link-row .icon-btn { grid-row: 1; grid-column: 4; }
   .run-bar .btn-primary { width: 100%; }
-  .pl-line { grid-template-columns: 32px minmax(0, 1fr) 32px; row-gap: 6px; }
+  .pl-line { grid-template-columns: var(--toggle-col) minmax(0, 1fr) var(--toggle-col); row-gap: 6px; }
   .pl-line .progress { grid-column: 2 / 3; grid-row: 2; }
   .track-list, .pl-log-pane { margin-left: 0; }
   .trk { grid-template-columns: 18px 32px minmax(0, 1fr); }
@@ -538,10 +554,9 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
   .switch { width: 44px; height: 26px; }
   .switch span::after { width: 20px; height: 20px; }
   .switch input:checked + span::after { transform: translateX(18px); }
-  .pl-line { grid-template-columns: 44px minmax(0, 1fr) minmax(150px, 260px) 44px; }
-}
-@media (pointer: coarse) and (max-width: 760px) {
-  .pl-line { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+  /* The columns only: --pl-indent is worked out on :root, so the track list
+     keeps its 44px (#243 is about lining it up). */
+  .pl-line { --toggle-col: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
