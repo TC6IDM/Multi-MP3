@@ -2,6 +2,10 @@
 
 import logging
 import sys
+import threading
+from contextlib import suppress
+
+import psutil
 
 from src.downloaders.spotify import SpotifyDownloader
 
@@ -36,3 +40,39 @@ def test_the_song_list_is_answered_even_if_the_page_cant_be_told(tmp_path):
                                "sys.exit(0 if 'abort' in sys.stdin.readline() else 9)",
                      on_progress=broken, on_songs=broken)
     assert code == 1        # refused, not stuck waiting for its answer
+
+
+def still_running(pids):
+    return [int(p) for p in pids.read_text().split() if psutil.pid_exists(int(p))]
+
+
+def stop_them(pids):
+    for pid in still_running(pids):
+        with suppress(psutil.Error):
+            psutil.Process(pid).kill()
+
+
+def test_stop_leaves_none_of_its_processes_behind(tmp_path):
+    pids = tmp_path / "pids.txt"
+    # Like spotdl: several threads that start one short tool after another.
+    code = f"""
+import subprocess, sys, threading, time
+out = open({str(pids)!r}, "a")
+def work():
+    while True:
+        p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"])
+        out.write(f"{{p.pid}} "); out.flush()
+        time.sleep(0.05)
+for _ in range(3): threading.Thread(target=work, daemon=True).start()
+time.sleep(1)
+print("busy", flush=True)
+time.sleep(60)
+"""
+    d = SpotifyDownloader(tmp_path, LOG, cancel=threading.Event())
+    try:
+        result, _ = d._download("spotdl", "https://x", [sys.executable, "-c", code],
+                                on_progress=lambda event, data: d.cancel.set())
+        assert result == 130 and len(pids.read_text().split()) > 5
+        assert still_running(pids) == []
+    finally:
+        stop_them(pids)

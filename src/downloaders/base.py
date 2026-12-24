@@ -1,11 +1,13 @@
 import json
 import logging
+import os
 import re
 import subprocess
 import threading
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import datetime
 from logging import Logger
 from pathlib import Path
@@ -424,19 +426,35 @@ class BaseDownloader(ABC):
 
     @staticmethod
     def _kill_process_tree(proc: subprocess.Popen) -> None:
-        """Kill a process and all its children (e.g. ffmpeg grandchildren)."""
-        try:
-            parent = psutil.Process(proc.pid)
-            children = parent.children(recursive=True)
-            for child in children:
-                child.terminate()
-            _, alive = psutil.wait_procs(children, timeout=5)
-            for child in alive:
-                child.kill()
-            parent.terminate()
-            parent.wait(timeout=5)
-        except (psutil.NoSuchProcess, psutil.TimeoutExpired):
-            try:
-                proc.kill()
-            except Exception:
-                pass
+        """Kill a process and everything it started (e.g. ffmpeg grandchildren).
+
+        spotdl starts a new ffmpeg or yt-dlp all the time. One that began between
+        listing the children and killing their parent lived on, and wrote its
+        file into the playlist after the run had been settled (#93). So all of
+        them are stopped first, parents before children, and only then killed.
+        """
+        family: dict[int, psutil.Process] = {}
+
+        def freeze(p: psutil.Process) -> None:
+            if p.pid in family:
+                return
+            family[p.pid] = p
+            with suppress(psutil.Error):
+                p.suspend()
+            with suppress(psutil.Error):
+                for child in p.children():
+                    freeze(child)
+
+        with suppress(psutil.Error):
+            freeze(psutil.Process(proc.pid))
+        for p in family.values():
+            with suppress(psutil.Error):
+                p.kill()
+        _, alive = psutil.wait_procs(list(family.values()), timeout=5)
+        if alive and os.name == "nt":
+            for p in alive:
+                with suppress(OSError, subprocess.SubprocessError):
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, timeout=10)
+        with suppress(Exception):
+            proc.kill()
+            proc.wait(timeout=5)
