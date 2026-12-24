@@ -6,6 +6,7 @@ whether SoundCloud is up.
 """
 
 import io
+import logging
 import threading
 import time
 from pathlib import Path
@@ -18,7 +19,7 @@ from yt_dlp.utils import DownloadCancelled, DownloadError, ExtractorError
 
 from src.downloaders import ytdlp_engine
 from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine, classify
-from src.models import CODE_CANCELLED, CODE_OK, CODE_PARTIAL
+from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, CODE_PARTIAL
 from src.ratelimit import AdaptiveRateLimiter
 from src.state import DONE, PENDING, UNAVAILABLE, StateStore, playlist_key
 from src.tui import DownloadProgress
@@ -124,6 +125,22 @@ def test_downloads_everything_and_records_it(tmp_path):
     s = store.open("soundcloud", LINK).summary()
     assert (s["done"], s["total"]) == (5, 5)
     assert (tmp_path / "Test Set" / "(0003) T3.mp3").is_file()
+
+
+@pytest.mark.parametrize("fails, done", [([], 3), ([RuntimeError("broken")] * 2, 2)])
+def test_a_playlist_that_comes_back_empty_changes_nothing_and_says_so(tmp_path, caplog, fails, done):
+    engine, store = make_engine(tmp_path, FakeYdl(tmp_path, {"2": fails}), n=3)
+    engine.run([LINK])
+    before = store.open("soundcloud", LINK).ordered()
+
+    fake = FakeYdl(tmp_path, {})
+    engine, store = make_engine(tmp_path, fake, n=0)
+    engine.logger = logging.getLogger("test-engine-empty")
+    [result] = engine.run([LINK])
+    assert result.code == CODE_FAILED and fake.calls == []
+    assert "sent an empty playlist" in caplog.text and "couldn't prepare" not in caplog.text
+    assert store.open("soundcloud", LINK).ordered() == before
+    assert len(list((tmp_path / "Test Set").glob("*.mp3"))) == done
 
 
 def test_songs_after_an_unreadable_entry_keep_their_numbers(tmp_path):

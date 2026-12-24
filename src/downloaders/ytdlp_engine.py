@@ -583,8 +583,16 @@ class YtDlpEngine:
                 self.logger.debug(f"Title backfill failed: {e}")
 
         if not tracks and st.summary()["total"]:
-            self.logger.warning(f"⚠️ {self.p.label}: {pl.name} came back empty — keeping what the "
-                                f"record had rather than treating every track as removed")
+            # A blank answer far more often than a playlist someone emptied. The
+            # record and the files stay as they are; there are no entries to
+            # download from, so the unfinished ones wait too (they used to end
+            # it with "couldn't prepare …: '2'").
+            pl.error = f"{self.p.label} sent an empty playlist. Nothing was changed; run it again later"
+            pl.folder = st.folder
+            self._log(pl, f"⚠️ {pl.error}")
+            self.progress.link_started(self.provider, pl.link, pl.name, st.summary()["total"], queued=True)
+            self.progress.link_metadata(self.provider, pl.link, self._ui_tracks(st))
+            return []
         note = self._open_record(pl, st, tracks, folder)
         items = self._work_items(pl, st, {t["key"]: t["entry"] for t in tracks})
 
@@ -1055,7 +1063,12 @@ class YtDlpEngine:
             pl.state.save()
             s = pl.state.summary()
             extra = f" · {s['unavailable']} unavailable" if s["unavailable"] else ""
-            if s["left"] == 0:
+            if pl.error and not self.cancel.is_set():
+                # Not "done", even with every known track here: nobody could
+                # check the playlist this time.
+                pl.code = CODE_FAILED
+                self.logger.warning(f"⚠️ {label}: {pl.name} — {pl.error}")
+            elif s["left"] == 0:
                 pl.code = CODE_OK
                 self.logger.info(f"✅ {label}: {pl.name} — all {s['done']} tracks downloaded{extra}")
             elif self.cancel.is_set():
