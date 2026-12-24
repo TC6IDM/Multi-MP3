@@ -492,6 +492,42 @@ def _copy(src: Path, dst: Path) -> Path:
         tmp.unlink(missing_ok=True)
 
 
+def _parked_stem(key: str) -> str:
+    return PARKED_PREFIX + hashlib.sha1(key.encode()).hexdigest()[:10]
+
+
+def _reclaim_parked(st: PlaylistState, folder: Path, foreign: set[Path], warn: Any) -> None:
+    """Give files a run left behind in the middle of a swap back to their tracks.
+
+    They sit under a hidden name that nothing else looks at: not the web page,
+    not match_files, not the cleanup. The name says which track it is, and the
+    usual renaming does the rest.
+    """
+    try:
+        strays = [p for p in folder.iterdir() if p.name.startswith(PARKED_PREFIX) and is_song(p)]
+    except OSError:
+        return
+    if not strays:
+        return
+    left = {_parked_stem(key): (key, r) for key, r in st.removed().items()}
+    by_stem = left | {_parked_stem(t["key"]): (t["key"], t) for t in st.ordered()}
+    for path in strays:
+        key, t = by_stem.get(path.stem, ("", {}))
+        if not key or path in foreign or st.file_path(t) == path:
+            continue            # not ours, or on record already
+        own = st.file_path(t)
+        if own is not None and own.is_file():
+            continue            # it has a file: the one fetched again since
+        if st.track(key) is None:
+            st.note_removed(key, path)
+        else:
+            if not t.get("file"):       # heal() took it for deleted (a reset keeps the name)
+                st.mark(key, DONE, save=False)
+            st.note(key, file=path)
+        warn(f"⚠️ {t.get('title') or path.name} was left under a temporary name by a run that was cut off. "
+             f"It gets its own name back")
+
+
 def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = False,
                   on_move: Any = None, logger: logging.Logger | None = None,
                   foreign: set[Path] | None = None, came_from: str = "") -> TidyReport:
@@ -531,13 +567,18 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
         if logger:
             logger.warning(msg)
 
+    _reclaim_parked(st, folder, foreign, warn)
+
     # Songs that left the playlist.
     for key, r in st.removed().items():
         path = st.file_path(r)
         if path is None or not path.is_file() or _in_removed(path, root) or path in foreign:
             continue
         try:
-            new = _move(path, removed_dir / path.name)
+            name = path.name
+            if name.startswith(PARKED_PREFIX):
+                name = plan_for(st, r).name or f"Track{path.suffix}"
+            new = _move(path, removed_dir / name)
         except OSError as e:
             warn(f"⚠️ Couldn't move {path.name} to {REMOVED_DIR}/: {e}")
             continue
@@ -597,7 +638,8 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
             continue
         if path.resolve() == target.resolve():
             continue
-        if not returning and not name_matches(path, str(t.get("title") or "")):
+        parked_before = path.name.startswith(PARKED_PREFIX)     # by a run that ended mid-swap
+        if not returning and not parked_before and not name_matches(path, str(t.get("title") or "")):
             # The record pairs this track with a file named after some other
             # song. Retitling it would only make the mix-up permanent.
             if logger:
@@ -611,21 +653,35 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
     sources = {src.resolve() for _, src, _ in moves if src not in foreign}
     direct: list[tuple[str, Path, Path]] = []
     parked: list[tuple[str, Path, Path]] = []
+    homes: dict[str, Path] = {}         # what a parked file was called
     for key, src, dst in moves:
-        if dst.exists() and dst.resolve() in sources:
+        if dst.exists() and dst.resolve() in sources and src not in foreign:
             try:
-                spot = _move(src, src.with_name(
-                    f"{PARKED_PREFIX}{hashlib.sha1(key.encode()).hexdigest()[:10]}{src.suffix}"))
+                spot = _move(src, src.with_name(f"{_parked_stem(key)}{src.suffix}"))
             except OSError as e:
                 warn(f"⚠️ Couldn't rename {src.name}: {e}")
                 continue
             st.note(key, file=spot)
+            homes[key] = src
             parked.append((key, spot, dst))
         else:
             direct.append((key, src, dst))
+    if parked:
+        st.save()       # or a crash right here leaves the record naming files that aren't there
+
+    def go_home(key: str, spot: Path) -> None:
+        """The name it should get can't be had: never leave it under a hidden one (#121)."""
+        if key not in homes:
+            return
+        try:
+            st.note(key, file=_move(spot, homes[key]))
+        except OSError as e:
+            warn(f"⚠️ Couldn't rename {spot.name} back to {homes[key].name}: {e}. The next run tries again")
+
     for key, src, dst in direct + parked:
         if dst.exists() and dst.resolve() != src.resolve():
             if st.owner_of(dst) is not None:
+                go_home(key, src)
                 continue           # another track's file: leave both alone
             if shared_folder or dst in foreign:
                 # It can be the other playlist's song. Moving it to _removed/
@@ -640,11 +696,13 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
                     report.swept += 1
                 except OSError as e:
                     warn(f"⚠️ Couldn't move {dst.name} out of the way: {e}")
+                    go_home(key, src)
                     continue
         try:
             new = _copy(src, dst) if src in foreign else _move(src, dst)
         except OSError as e:
-            warn(f"⚠️ Couldn't rename {src.name}: {e}")
+            warn(f"⚠️ Couldn't rename {homes.get(key, src).name}: {e}")
+            go_home(key, src)
             continue
         if src in foreign:
             st.note(key, file=new, tagged=None)     # it carries the other playlist's tags
@@ -675,7 +733,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
                 continue
             moved(path, new)
             report.swept += 1
-    if report.renamed or report.removed or report.restored or report.swept or report.separated:
+    if parked or report.renamed or report.removed or report.restored or report.swept or report.separated:
         st.save()
     return report
 

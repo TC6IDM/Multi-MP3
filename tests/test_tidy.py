@@ -3,6 +3,7 @@
 import logging
 import os
 import time
+from pathlib import Path
 
 import pytest
 from mutagen.id3 import ID3, TIT2, TPE1
@@ -10,6 +11,7 @@ from mutagen.id3 import ID3, TIT2, TPE1
 from src.state import DONE, PENDING, StateStore
 from src.tidy import (
     Finisher,
+    _parked_stem,
     clean_title,
     file_name,
     finish_file,
@@ -151,6 +153,83 @@ def test_tidy_renames_done_files_and_swaps_safely(tmp_path):
     assert sorted(p.name for p in folder.iterdir()) == ["(0001) Song 1.mp3", "(0002) Song 2.mp3",
                                                        "(0003) Song 3.mp3"]
     assert st.track("1")["file"] == "Set/(0001) Song 1.mp3"
+
+
+def _swapped(tmp_path):
+    """Two songs of one name that changed places: each has the name the other needs."""
+    st = StateStore(tmp_path).open("soundcloud", LINK)
+    st.update_meta(name="Set", folder="Set")
+    st.sync_tracks([{"key": k, "id": k, "index": int(k), "title": "Intro"} for k in ("1", "2")])
+    st.mark("1", DONE, file=_mp3(tmp_path / "Set" / "(0002) Intro.mp3", b"one"), save=False)
+    st.mark("2", DONE, file=_mp3(tmp_path / "Set" / "(0001) Intro.mp3", b"two"))
+    return st
+
+
+def _songs_by_track(st):
+    return {k: st.file_path(st.track(k)).read_bytes() for k in ("1", "2")}
+
+
+def _is_put_right(tmp_path, st):
+    assert _names(tmp_path / "Set") == ["(0001) Intro.mp3", "(0002) Intro.mp3"]
+    return _songs_by_track(st) == {"1": b"one", "2": b"two"} and st.summary()["done"] == 2
+
+
+def _names(folder):
+    return sorted(p.name for p in folder.iterdir())
+
+
+def test_a_swap_that_cant_land_never_leaves_a_hidden_file(tmp_path, monkeypatch):
+    st = _swapped(tmp_path)
+    rename = os.rename
+
+    def held(src, dst):
+        if Path(src).name.startswith(".tidy-") and Path(dst).name == "(0001) Intro.mp3":
+            raise PermissionError("open in a player")
+        rename(src, dst)
+
+    monkeypatch.setattr("src.tidy.os.rename", held)
+    tidy_playlist(st, since=time.time())
+    again = StateStore(tmp_path).open("soundcloud", LINK)
+    assert _songs_by_track(again) == {"1": b"one", "2": b"two"}
+    assert not list((tmp_path / "Set").glob(".tidy-*"))
+    monkeypatch.setattr("src.tidy.os.rename", rename)
+    tidy_playlist(again, since=time.time())
+    assert _is_put_right(tmp_path, again)
+
+
+@pytest.mark.parametrize("when", ["before the save", "before the save, then healed", "after the save"])
+def test_a_run_that_died_mid_swap_is_put_right_by_the_next(tmp_path, monkeypatch, when):
+    st = _swapped(tmp_path)
+
+    def dies(*args):
+        raise KeyboardInterrupt
+
+    if when == "after the save":
+        rename = os.rename
+        monkeypatch.setattr("src.tidy.os.rename",
+                            lambda s, d: dies() if Path(s).name.startswith(".tidy-") else rename(s, d))
+    else:
+        monkeypatch.setattr(st, "save", dies)
+    with pytest.raises(KeyboardInterrupt):
+        tidy_playlist(st, since=time.time())
+    monkeypatch.undo()
+    assert len(list((tmp_path / "Set").glob(".tidy-*"))) == 1
+
+    again = StateStore(tmp_path).open("soundcloud", LINK)
+    if "healed" in when:                # by a version that didn't look for them
+        assert again.heal() == 1
+    tidy_playlist(again, since=time.time())
+    assert _is_put_right(tmp_path, again)
+
+
+def test_a_song_left_mid_swap_that_has_since_left_the_playlist(tmp_path):
+    st = _swapped(tmp_path)
+    parked = tmp_path / "Set" / f"{_parked_stem('1')}.mp3"
+    os.rename(tmp_path / "Set" / "(0002) Intro.mp3", parked)
+    st.sync_tracks([{"key": "2", "id": "2", "index": 1, "title": "Intro"}])
+    tidy_playlist(st, since=time.time())
+    assert _names(tmp_path / "Set") == ["(0001) Intro.mp3"]
+    assert _names(tmp_path / "_removed" / "Set") == ["(0001) Intro.mp3"]
 
 
 def test_tidy_leaves_new_and_shared_folders_alone(tmp_path):
