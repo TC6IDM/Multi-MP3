@@ -43,12 +43,43 @@ SONGS_MARKER = "@@MULTIMP3_SONGS@@"
 # while working perfectly.
 IDLE_TIMEOUT = 15 * 60
 
+# How long the last output may take to come through once the tool has ended.
+LINGER_TIMEOUT = 10.0
+
 
 # How spotdl reports a failed song, in its output and in its --save-errors file:
 #   https://open.spotify.com/track/<id> - AudioProviderError: ...
 # The link is the only reliable way to tell which song it was. The " - " has to
 # be there: other lines name a track's link without anything having failed.
 _SPOTDL_FAIL = re.compile(r"https?://open\.spotify\.com/track/([A-Za-z0-9]+)\S*\s*-\s*(.+)")
+
+
+def _children(pid: int) -> dict[int, psutil.Process]:
+    try:
+        return {p.pid: p for p in psutil.Process(pid).children(recursive=True)}
+    except psutil.Error:
+        return {}
+
+
+def _left_by(pid: int, started: float) -> dict[int, psutil.Process]:
+    """The children of a process that has ended. Windows still knows whose they
+    were; elsewhere only _children() taken while it ran can tell. Slow (a second
+    or so), so only for when something is known to be left."""
+    found = {}
+    for p in psutil.process_iter():
+        with suppress(psutil.Error):
+            if p.ppid() == pid and p.create_time() >= started - 1:      # a number can be used again
+                found[p.pid] = p
+                found.update(_children(p.pid))
+    return found
+
+
+def _names(processes: list[psutil.Process]) -> str:
+    names = set()
+    for p in processes:
+        with suppress(psutil.Error):
+            names.add(p.name())
+    return ", ".join(sorted(names))
 
 
 class SearchError(Exception):
@@ -258,6 +289,8 @@ class BaseDownloader(ABC):
             def _reader(pipe: Any) -> None:
                 # Whatever one line does, the rest must be read: see safely().
                 for raw in iter(pipe.readline, ''):
+                    if stats.get("abandoned"):
+                        return
                     stats["last_output"] = time.monotonic()
                     try:
                         _read_line(raw.rstrip('\n'))
@@ -269,12 +302,17 @@ class BaseDownloader(ABC):
             reader.start()
 
             # Poll rather than block, so Cancel and a wedged tool are noticed.
+            family: dict[int, psutil.Process] = {}      # once it has ended, nobody can say what it started
+            started, looked = time.time(), 0.0
             while True:
                 try:
                     proc.wait(timeout=1)
                     break
                 except subprocess.TimeoutExpired:
                     pass
+                if time.monotonic() - looked > 5:
+                    looked = time.monotonic()
+                    family.update(_children(proc.pid))
                 if self.cancel.is_set():
                     self._kill_process_tree(proc)
                     reader.join(timeout=5)
@@ -288,7 +326,21 @@ class BaseDownloader(ABC):
                         cb("error", {"message": "stalled — no output for 15 min"})
                     return 1, errors_file
 
-            reader.join()
+            reader.join(timeout=LINGER_TIMEOUT)
+            if reader.is_alive():
+                # A helper that outlived the tool still holds its output open, so
+                # the end of it never comes. Waiting for that had no limit, and
+                # Stop did nothing either (#92). Closing the pipe from here would
+                # wait just the same: the reader is in the middle of a read.
+                family.update(_left_by(proc.pid, started))
+                left = [p for p in family.values() if p.is_running()]
+                self.logger.warning(f"⚠️ {name} is done, but {_names(left) or 'something it started'} is still "
+                                    f"running. Stopping that and carrying on")
+                for p in left:
+                    with suppress(psutil.Error):
+                        p.kill()
+                reader.join(timeout=5)
+                stats["abandoned"] = True       # whatever it still reads is too late
             if stats.get("refused"):
                 return 1, errors_file
             rc = proc.returncode

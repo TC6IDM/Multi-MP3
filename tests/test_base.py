@@ -3,10 +3,12 @@
 import logging
 import sys
 import threading
+import time
 from contextlib import suppress
 
 import psutil
 
+from src.downloaders import base
 from src.downloaders.spotify import SpotifyDownloader
 
 LOG = logging.getLogger("test-base")
@@ -50,6 +52,27 @@ def stop_them(pids):
     for pid in still_running(pids):
         with suppress(psutil.Error):
             psutil.Process(pid).kill()
+
+
+def test_a_helper_that_outlives_the_tool_doesnt_hold_up_the_run(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(base, "LINGER_TIMEOUT", 0.5)
+    pids = tmp_path / "pids.txt"
+    code = f"""
+import subprocess, sys, time
+p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])     # holds our output open
+open({str(pids)!r}, "w").write(str(p.pid))
+print('Downloaded "Song"', flush=True)
+time.sleep(1.5)
+"""
+    told = []
+    began = time.monotonic()
+    try:
+        assert run_child(tmp_path, code, on_progress=lambda event, data: told.append(event)) == 0
+        assert time.monotonic() - began < 30 and told == ["log", "track_complete"]
+        assert "is still running" in caplog.text and "python" in caplog.text.lower()
+        assert still_running(pids) == []
+    finally:
+        stop_them(pids)
 
 
 def test_stop_leaves_none_of_its_processes_behind(tmp_path):
