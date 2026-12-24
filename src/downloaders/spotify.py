@@ -3,7 +3,9 @@ import logging
 import os
 import re
 import threading
+import time
 from collections.abc import Callable, Collection
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -369,26 +371,38 @@ class SpotifyDownloader(BaseDownloader):
         """True for a file cut off mid-write (spotdl killed during conversion)."""
         if not duration_ms:
             return False
-        try:
-            from mutagen.mp3 import MP3
-            from mutagen.mp4 import MP4
-            info: Any = (MP4 if path.suffix.lower() == ".m4a" else MP3)(path).info
-            length = float(info.length)
-        except Exception:
-            return True   # unreadable — not something to call done
+        from mutagen.mp3 import MP3
+        from mutagen.mp4 import MP4
+        kind: Any = MP4 if path.suffix.lower() == ".m4a" else MP3
+        for last_try in (False, True):
+            try:
+                with path.open("rb") as f:
+                    length = float(kind(f).info.length)
+                break
+            except OSError:
+                # A virus scanner has a brand new file open for a moment. That says
+                # nothing about the song, and what is called cut off gets deleted (#104).
+                if last_try:
+                    return False
+                time.sleep(0.5)
+            except Exception:
+                return True     # unreadable — not something to call done
         # Generous: YouTube uploads often differ from Spotify by seconds.
         return length < 0.85 * duration_ms / 1000 - 3
 
     def reconcile(self, st: PlaylistState, folder: str, tracks: list[dict[str, Any]],
                   run_started: float, errors_file: Path | None, completed: bool,
-                  check_truncation: bool = False, stuck: Collection[str] = ()) -> None:
+                  check_truncation: bool = False, stuck: Collection[str] = (),
+                  written_since: float = 0) -> None:
         """Record what this run actually produced.
 
         The files on disk are the truth: a file written during this run means
         done; anything older is a stale copy from before a reset. With
         `check_truncation` (spotdl didn't exit cleanly) a fresh file much
         shorter than the song is one it was killed in the middle of writing,
-        so it's removed and the track stays to do.
+        so it's removed and the track stays to do. `written_since` leaves out
+        the files that were finished before spotdl was killed: a radio edit is
+        also shorter than Spotify's song, and Stop deleted those too (#104).
         """
         files = self.match_files(folder, tracks)
         errors = self._parse_spotdl_error_lines(errors_file) if errors_file else {}
@@ -400,13 +414,12 @@ class SpotifyDownloader(BaseDownloader):
                         "way (open in another program?), so it was left as it is. The next run tries again.")
                 continue
             path = files.get(t["key"])
-            fresh = False
+            written = 0.0
             if path is not None:
-                try:
-                    fresh = path.stat().st_mtime >= run_started - 5
-                except OSError:
-                    fresh = False
-            if fresh and path is not None and check_truncation \
+                with suppress(OSError):
+                    written = path.stat().st_mtime
+            fresh = written >= run_started - 5
+            if fresh and path is not None and check_truncation and written >= written_since \
                     and self._looks_truncated(path, int(t.get("duration_ms") or 0)):
                 self.logger.warning(f"⚠️ {path.name} was cut off mid-write — removing it")
                 path.unlink(missing_ok=True)

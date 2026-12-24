@@ -633,3 +633,41 @@ def test_recovery_stops_when_youtube_stops_answering(tmp_path, caplog, answers, 
     lane._recover(ln)
     assert asked == tried
     assert ("leaving the other 3 failed track(s)" in caplog.text) is (len(tried) == 3)
+
+
+def _cut(path, tracks, tmp_path, **kwargs):
+    d = SpotifyDownloader(tmp_path, LOG)
+    d.prepare_state(StateStore(tmp_path), LINK, "PL", "PL", tracks)
+    StateStore(tmp_path).reset()                            # or it counts as done already
+    st = StateStore(tmp_path).open("spotify", LINK)
+    d.reconcile(st, "PL", tracks, time.time() - 600, None, completed=False, check_truncation=True, **kwargs)
+    return st.track("id1")["status"], path.exists()
+
+
+def test_a_file_in_use_is_not_a_damaged_one(tmp_path, monkeypatch):
+    tracks = SpotifyDownloader.tracks_from_songs(songs(), "playlist")
+    path, real, tries = tmp_path / "PL" / "1 Song 1 - A.mp3", Path.open, []
+    path.parent.mkdir()
+    path.write_bytes(b"a song")
+
+    def in_use(self, *args, **kwargs):
+        if self == path:
+            tries.append(self)
+            raise PermissionError("in use")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", in_use)
+    monkeypatch.setattr("src.downloaders.spotify.time.sleep", lambda s: None)
+    assert _cut(path, tracks, tmp_path) == (DONE, True) and len(tries) == 2
+
+
+def test_stop_only_looks_at_what_spotdl_was_writing(tmp_path):
+    tracks = SpotifyDownloader.tracks_from_songs(songs(), "playlist")
+    path = tmp_path / "PL" / "1 Song 1 - A.mp3"
+    path.parent.mkdir()
+    path.write_bytes(b"shorter than Spotify's")
+    stopped = time.time()
+    os.utime(path, (stopped - 120, stopped - 120))          # finished two minutes before Stop
+    assert _cut(path, tracks, tmp_path, written_since=stopped - 30) == (DONE, True)
+    os.utime(path, (stopped - 1, stopped - 1))
+    assert _cut(path, tracks, tmp_path, written_since=stopped - 30) == (PENDING, False)

@@ -71,6 +71,7 @@ class _Link:
     refused: bool = False           # _prepare failed, so spotdl was stopped
     # Set by spotdl
     exit_code: int = 1
+    ended: float = 0
     errors_file: Path | None = None
 
 
@@ -152,6 +153,7 @@ class SpotifyLane:
         try:
             ln.exit_code, ln.errors_file = self.downloader.download(
                 ln.url, on_progress=self._emit(ln), on_songs=lambda songs: self._answer(ln, songs))
+            ln.ended = time.time()
             if ln.exit_code not in (0, 130, GONE):
                 self.logger.warning(f"spotdl exited with code {ln.exit_code}")
             if ln.st is not None and not ln.refused and not self.cancel.is_set():
@@ -316,7 +318,8 @@ class SpotifyLane:
 
         self.downloader.reconcile(st, ln.folder, ln.tracks, ln.started, ln.errors_file,
                                   completed=not stopped and ln.exit_code != 130,
-                                  check_truncation=stopped or ln.exit_code != 0, stuck=ln.stuck)
+                                  check_truncation=stopped or ln.exit_code != 0, stuck=ln.stuck,
+                                  written_since=ln.ended - 30 if stopped else 0)
         restored = self.downloader.restore_stale(st, ln.folder, ln.tracks)
         if restored:
             self.logger.info(f"📦 Put back {restored} old cop{'y' if restored == 1 else 'ies'} "
