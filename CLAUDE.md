@@ -355,6 +355,7 @@ until its replacement is complete. This bit us once:
 | `OUTPUT_DIR` / `LINKS_FILE` | `downloads` / `links.txt` | Web UI paths |
 | `NOTIFY_URL` | — | ntfy topic or Discord webhook |
 | `WEB_USERNAME` / `WEB_PASSWORD` | — | Optional login |
+| `WEB_BIND` | 127.0.0.1 | Compose only: the address the web UI's port is published on; `0.0.0.0` = the network (#169) |
 | `ALLOWED_HOSTS` | — | Extra names the page may be opened under (`src/site_guard.py`) |
 | `SPOTDL_BIN` / `SPOTDL_PYTHON` | auto | spotdl executable / its venv's Python |
 | `CLIENTID` / `CLIENTSECRET` | — | Optional, passed to spotdl |

@@ -6,8 +6,10 @@ services:
       context: .
       dockerfile: Dockerfile.web
     image: playlist-downloader-web:latest
+    # This computer only, unless .env says WEB_BIND=0.0.0.0: without a login, anyone
+    # on the same network could reset playlists and fetch the songs (#169).
     ports:
-      - "8080:8080"
+      - "${WEB_BIND:-127.0.0.1}:8080:8080"
     volumes:
       - ./.spotdl:/root/.config/spotdl
       # Without a links.txt this stops with an error. The short form made a folder of that name.

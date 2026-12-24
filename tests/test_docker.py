@@ -15,6 +15,11 @@ def test_a_missing_env_file_is_never_mounted():
         assert text.count("/.env:/app/.env:ro") == 1 and text.index(asks) < text.index("/.env:/app/.env:ro"), script
 
 
+def test_only_this_computer_can_open_the_page_unless_asked():
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    assert re.findall(r'^\s*- "(.*:8080)"$', compose, re.M) == ["${WEB_BIND:-127.0.0.1}:8080:8080"]
+
+
 def test_a_native_setups_paths_dont_reach_the_containers():
     # .env's values are real environment variables there now, so they'd win over the image's own.
     compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
