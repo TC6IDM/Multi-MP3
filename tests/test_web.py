@@ -494,3 +494,117 @@ def test_a_run_that_cant_start_ends_and_lets_the_next_one_go(client, monkeypatch
     *_, ended, done = _sse_data(client.get(f"/api/jobs/{job_id}/events").text)
     assert (ended["type"], ended["status"], done["type"]) == ("job.failed", "failed", "done")
     assert not list(web_app.DEFAULT_OUTPUT.rglob("input_*.txt"))
+
+
+# ── Starting and stopping, by the API ─────────────────────────────────
+
+MIXED = "https://soundcloud.com/a/sets/b\nhttps://www.youtube.com/playlist?list=PL1\n#https://youtu.be/off\nnot a link"
+
+
+def test_what_a_run_is_started_with(client):
+    asked = client.post("/api/jobs", json={"links": MIXED, "providers": ["youtube", "napster"], "speed": "warp"}).json()
+    assert (asked["speed"], asked["total_links"]) == ("balanced", 1)
+    assert asked["links"] == {"spotify": [], "youtube": [LINK], "soundcloud": []}
+    job = JobManager().get_job(asked["job_id"])
+    assert (job.links, job.providers) == ([LINK], ["youtube"])
+    # A script from before there were speeds
+    for flag, speed in ((False, "careful"), (True, "balanced")):
+        assert client.post("/api/jobs", json={"links": MIXED, "parallel": flag}).json()["speed"] == speed
+
+
+def test_a_run_uses_links_txt_when_it_is_sent_none(client):
+    assert client.post("/api/jobs", json={}).status_code == 400         # and there is no file
+    web_app.DEFAULT_LINKS.write_text(MIXED, encoding="utf-8")
+    assert client.post("/api/jobs", json={}).json()["total_links"] == 2
+
+
+@pytest.mark.parametrize("body, why", [
+    ({"links": "nothing here"}, "No valid links"),
+    ({"links": MIXED, "providers": ["spotify"]}, "selected provider(s): spotify"),
+    ({"links": MIXED, "providers": []}, "selected provider(s): none"),
+])
+def test_a_run_with_nothing_to_do_is_refused(client, body, why):
+    r = client.post("/api/jobs", json=body)
+    assert r.status_code == 400 and why in r.json()["detail"]
+    assert not JobManager().is_running() and client.get("/api/jobs").json() == []
+
+
+def test_stopping_a_run(client):
+    running, queued = (client.post("/api/jobs", json={"links": LINK}).json()["job_id"] for _ in range(2))
+    assert client.delete(f"/api/jobs/{running}").json() == {"cancelling": True}
+    # Still the current one until its thread has stopped, or a second could start beside it
+    assert client.get("/api/status").json()["current_status"] == "cancelling"
+    assert JobManager().cancel_event.is_set()
+    client.delete(f"/api/jobs/{queued}")
+    JobManager().complete_job(running, CODE_PARTIAL)
+    assert {j["job_id"]: j["status"] for j in client.get("/api/jobs").json()} == {
+        running: "cancelled", queued: "cancelled"}
+    for job_id in (running, queued, "no-such-job"):
+        assert client.delete(f"/api/jobs/{job_id}").status_code == 400
+    assert client.get(f"/api/jobs/{running}").json()["status"] == "cancelled"
+    assert client.get("/api/jobs/no-such-job").status_code == 404
+
+
+# ── The stream's odd cases ────────────────────────────────────────────
+
+@pytest.mark.parametrize("last, left", [("junk", [0, 1, 2]), ("", [0, 1, 2]), ("3", []), ("999", [])])
+def test_events_from_wherever_a_page_says_it_was(client, last, left):
+    _bus_with("oddjob", 3)
+    *events, done = _sse_data(client.get("/api/jobs/oddjob/events", headers={"Last-Event-ID": last}).text)
+    assert [e["i"] for e in events] == left and done["type"] == "done"
+
+
+def test_a_job_nobody_knows_ends_the_stream(client):
+    [done] = _sse_data(client.get("/api/jobs/no-such-job/events").text)
+    assert (done["type"], done["status"]) == ("done", "unknown")
+
+
+# ── Behind a login ────────────────────────────────────────────────────
+
+def test_a_login_covers_every_address(client):
+    guarded = TestClient(web_app.BasicAuth(web_app.app, "me", "pw"), base_url="http://localhost:8080")
+    _bus_with("secretjob", 1)
+    pages = ["/", "/static/style.css", "/api/status", "/api/jobs/secretjob/events", "/docs", "/openapi.json",
+             "/api/files/My%20Playlist/01%20A%20-%20Song.mp3/download", "/no/such/page"]
+    for page in pages:
+        r = guarded.get(page)
+        assert r.status_code == 401 and r.headers["www-authenticate"].startswith("Basic"), page
+        assert guarded.get(page, auth=("me", "pw")).status_code == (404 if "such" in page else 200), page
+    assert guarded.post("/api/state/reset").status_code == 401
+    for header in ("Bearer x", "Basic", "Basic !!!", "Basic /w=="):
+        assert guarded.get("/", headers={"Authorization": header}).status_code == 401
+
+
+# ── The System tab's buttons ──────────────────────────────────────────
+
+def test_the_system_buttons(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(web_app.maintenance, "update_ytdlp", lambda logger: calls.append("update") or {"ok": True})
+    monkeypatch.setattr(web_app.maintenance, "cleanup",
+                        lambda out, busy=False: calls.append(("cleanup", busy)) or {"removed": 0, "freed_bytes": 0})
+    monkeypatch.setattr(web_app, "notify", lambda *args: calls.append("notify") or True)
+    assert client.post("/api/system/update-ytdlp").json() == {"ok": True}
+    client.post("/api/system/cleanup")
+    assert client.post("/api/system/test-notification").status_code == 400      # nowhere to send it
+    monkeypatch.setenv("NOTIFY_URL", "https://ntfy.sh/topic")
+    assert client.post("/api/system/test-notification").json() == {"sent": True}
+    assert calls == ["update", ("cleanup", False), "notify"]
+
+    client.post("/api/jobs", json={"links": LINK})          # a run needs its yt-dlp and its temp files
+    assert client.post("/api/system/update-ytdlp").status_code == 409
+    client.post("/api/system/cleanup")
+    assert calls[3:] == [("cleanup", True)]
+
+
+# ── Paths ─────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("path", [
+    "/etc/passwd", "C:/Windows/win.ini", "C:\\Windows\\win.ini", "C:secret.mp3", "\\\\server\\share\\x.mp3",
+    "//server/share/x.mp3", "..\\.env", "My Playlist/../../secret.mp3", "My Playlist\\..\\..\\secret.mp3",
+    "My Playlist/01 A - Song.mp3::$DATA", "x\0.mp3", "My Playlist/01 A - Song.mp3/", "", ".", "CON",
+])
+def test_no_spelling_of_a_path_gets_out(client, path):
+    (web_app.DEFAULT_OUTPUT.parent / "secret.mp3").write_bytes(b"secret")
+    r = client.get(f"/api/files/{quote(path, safe='')}/download")
+    assert b"secret" not in r.content and b"[fonts]" not in r.content
+    assert r.status_code == 404 or r.content == b"ID3fake"          # the song itself, spelled oddly

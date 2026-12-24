@@ -117,6 +117,15 @@ def test_the_page_going_away_never_reaches_the_run():
     WebProgress(bus).link_complete("youtube", "x", "X", 0)
 
 
+def test_past_the_cap_the_log_stays_bounded_and_readable():
+    bus = EventBus(maxlen=100, log_maxlen=10)
+    for i in range(1000):
+        bus.push("track.progress", i=i)
+    assert 100 <= len(bus) <= 110 and bus.dropped == 1000 - len(bus)
+    got = [seq for seq, _ in bus.read(0, limit=2000)]
+    assert got == list(range(got[0], 1001))             # the newest, with no gaps
+
+
 def test_a_type_nobody_listed_is_kept():
     bus = EventBus(log_maxlen=10)
     bus.push("something.new")
