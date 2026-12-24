@@ -371,6 +371,44 @@ def test_redownload_under_a_new_name_replaces_the_old_copy(tmp_path):
     assert new.is_file() and not old.exists()
 
 
+@pytest.mark.parametrize("via_youtube", [False, True])
+@pytest.mark.parametrize("closed_after", [1, 99])
+def test_a_song_whose_old_file_is_open_is_downloaded_once(tmp_path, monkeypatch, via_youtube, closed_after):
+    engine, store = make_engine(tmp_path, FakeYdl(tmp_path, {}))
+    engine.run([LINK])
+    old = tmp_path / "Test Set" / "(0002) T2.mp3"
+    old.write_bytes(b"the old copy")
+    store.reset()
+
+    fake = FakeYdl(tmp_path, {"2": [http_error(404)] * 9 if via_youtube else []})
+    engine, store = make_engine(tmp_path, fake, workers=1)
+    engine.matcher = matcher = FakeMatcher()
+    tries, swap = [], ytdlp_engine.replace_file
+
+    def replace_file(src, dst, *args):
+        if dst == old:
+            tries.append(dst)
+            if len(tries) <= closed_after:
+                raise PermissionError("in use by another process")      # open in a player
+        swap(src, dst, *args)
+
+    monkeypatch.setattr(ytdlp_engine, "replace_file", replace_file)
+    told = []
+    monkeypatch.setattr(engine.progress, "track_progress", lambda p, link, event, data: told.append((event, data)))
+    [result] = engine.run([LINK])
+    assert fake.calls.count("2") == 1 and len(matcher.searched) == via_youtube
+    t = store.open("soundcloud", LINK).track("2")
+    if closed_after == 1:
+        assert result.code == CODE_OK and t["status"] == DONE and t["tagged"]
+        assert old.read_bytes() != b"the old copy"
+        [done] = [d for e, d in told if e == "track_complete" and d["index"] == 2]
+        assert ("match" in done) is via_youtube is ("match" in t)
+    else:
+        assert t["status"] == "failed" and "Close it in your player" in t["error"]
+        assert len(tries) == engine.p.max_attempts and old.read_bytes() == b"the old copy"
+        assert engine._failures == []           # no reason to update yt-dlp
+
+
 def test_track_in_two_playlists_is_downloaded_once_and_retagged(tmp_path):
     from mutagen.id3 import ID3
 

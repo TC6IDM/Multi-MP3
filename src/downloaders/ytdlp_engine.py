@@ -81,6 +81,8 @@ class Failure:
     # unavailable  — gone at the source; retrying can't help
     # drm          — the source only streams it encrypted (SoundCloud does this
     #                to label releases); retrying can't help either
+    # blocked      — downloaded, but its old file can't be replaced (Windows
+    #                locks one that is open in a player); only that is retried
     # error        — anything else; retried a few times, then recorded failed
     # cancelled    — Cancel was pressed mid-track; the track stays pending
     kind: str
@@ -277,6 +279,14 @@ class _Playlist:
 
 
 @dataclass
+class _Ready:
+    """A song that only has to be moved into its playlist folder."""
+    staged: Path
+    target: Path | None
+    record: dict[str, Any]          # what its record gets, besides "done"
+
+
+@dataclass
 class _Track:
     pl: _Playlist
     key: str
@@ -286,6 +296,7 @@ class _Track:
     rate_hits: int = 0      # times this track was answered with a rate limit
     miss: str = ""          # why the YouTube fallback didn't find it
     gone: Failure | None = None     # its source can't deliver it: only YouTube is left to ask
+    ready: _Ready | None = None     # downloaded and finished: only its place is still taken
 
 
 # YouTube's stand-ins for videos it no longer shows: nothing to search for.
@@ -759,6 +770,12 @@ class YtDlpEngine:
 
     def _process(self, item: _Track, queue: _WorkQueue) -> None:
         pl = item.pl
+        if item.ready is not None:
+            try:
+                self._landed(item, self._place(item, item.ready))
+            except OSError as e:
+                self._blocked(item, e, queue)
+            return
         if self._copy_duplicate(item):
             return
         known = (pl.state.track(item.key) if pl.state else None) or {}
@@ -798,16 +815,24 @@ class YtDlpEngine:
             return
         assert pl.state is not None
         pl.state.note(item.key, **self._song_meta(info))
+        self.p.limiter.on_success()
         try:
             path = self._land(item, staged)
         except OSError as e:
-            # Typically the old copy is open in a player (Windows locks it).
-            self._handle_failure(item, Failure("error", f"Couldn't replace the existing file: {e}"),
-                                 issued, queue)
+            self._blocked(item, e, queue)
             return
-        self.p.limiter.on_success()
-        self._emit(pl, "track_complete", {"index": item.index, "title": path.stem})
-        self._track_finished(pl)
+        self._landed(item, path)
+
+    def _landed(self, item: _Track, path: Path) -> None:
+        match = item.ready.record.get("match") if item.ready else None
+        self._emit(item.pl, "track_complete", {"index": item.index, "title": path.stem,
+                                               **({"recovered": True, "match": match} if match else {})})
+        self._track_finished(item.pl)
+
+    def _blocked(self, item: _Track, e: OSError, queue: _WorkQueue) -> None:
+        self._handle_failure(item, Failure("blocked", "Downloaded, but its old file couldn't be replaced, so that one "
+                                           f"was kept. Close it in your player or CopyTrans and run again ({e})"),
+                             0.0, queue)
 
     def _land(self, item: _Track, staged: Path, **record: Any) -> Path:
         """Tag, level and move a downloaded file into its playlist folder, and
@@ -830,11 +855,21 @@ class YtDlpEngine:
         # Never the staged path's own folder: that is the name yt-dlp gave it,
         # which another playlist may have (src/folders.py).
         target = (self.output_dir / pl.folder / (plan.name or staged.name)) if pl.folder else None
-        path = self._promote(staged, target)
+        if finished:
+            record |= {"tagged": plan.sig, "gain": finished.gain}
+        item.ready = _Ready(staged, target, record)
+        item.attempts = 0       # the download worked: what follows is a new thing to try
+        return self._place(item, item.ready)
+
+    def _place(self, item: _Track, ready: _Ready) -> Path:
+        """The last step of _land. It can be tried again by itself: a file open in
+        a player used to cost three whole downloads, all thrown away (#70)."""
+        assert item.pl.state is not None
+        st = item.pl.state
+        path = self._promote(ready.staged, ready.target)
         # A re-download under a new name replaces the old copy, not joins it.
         replace_superseded(st, item.key, path)
-        extra: dict[str, Any] = {"tagged": plan.sig, "gain": finished.gain} if finished else {}
-        st.mark(item.key, DONE, file=path, **extra, **record)
+        st.mark(item.key, DONE, file=path, **ready.record)
         if self.done_index is not None:
             self.done_index.add(self.provider, item.entry.get("id"), path)
         with self._lock:
@@ -931,7 +966,11 @@ class YtDlpEngine:
             self._log(pl, f"⚠️ #{item.index} is refused every time — carrying on with the others")
         if f.kind in ("unavailable", "drm"):
             item.gone = f
-            found = self._from_youtube(item, f)
+            try:
+                found = self._from_youtube(item, f)
+            except OSError as e:
+                self._blocked(item, e, queue)
+                return
             if found:
                 return
             if self._stopping():
@@ -970,7 +1009,7 @@ class YtDlpEngine:
                           f"retry {item.attempts}/{self.p.max_attempts - 1} later")
             queue.put(item)   # to the back: give whatever it was time to clear
             return
-        self._record_failure(item, f.message)
+        self._record_failure(item, f.message, breakage=f.kind != "blocked")
 
     def _from_youtube(self, item: _Track, f: Failure) -> bool | None:
         """Find the song on YouTube when its source can't deliver it.
@@ -980,7 +1019,8 @@ class YtDlpEngine:
         deleted or region-blocked. Those used to be left out. One search, scored
         by src/match.py; nothing is downloaded unless a result is clearly the
         same song. True if the track is now done, False if YouTube doesn't have
-        it, None if YouTube couldn't tell us; item.miss then says why.
+        it, None if YouTube couldn't tell us; item.miss then says why. Raises
+        OSError if the song is here but its place is taken (item.ready).
         """
         pl = item.pl
         if self.matcher is None or pl.state is None or not pl.folder or self._stopping():
@@ -1010,9 +1050,10 @@ class YtDlpEngine:
                                            re.sub(r"[^\w-]+", "_", item.key)[:80])
             if staged is None:
                 raise RuntimeError("yt-dlp finished without producing a file")
-            match = found.record()
-            path = self._land(item, staged, match=match, **({"drm": True} if f.kind == "drm" else {}))
+            path = self._land(item, staged, match=found.record(), **({"drm": True} if f.kind == "drm" else {}))
         except Exception as e:
+            if isinstance(e, RecordSaveError) or (item.ready is not None and isinstance(e, OSError)):
+                raise           # found and downloaded: nothing to do with YouTube
             failure = classify(e)
             if failure.kind != "cancelled":
                 item.miss = f"the YouTube match failed ({failure.message[:150]})"
@@ -1021,15 +1062,15 @@ class YtDlpEngine:
             # a dropped connection or a locked file isn't.
             return False if failure.kind in ("unavailable", "drm") else None
         self._log(pl, f"✅ #{item.index} downloaded from YouTube instead")
-        self._emit(pl, "track_complete", {"index": item.index, "title": path.stem,
-                                          "recovered": True, "match": match})
-        self._track_finished(pl)
+        self._landed(item, path)
         return True
 
-    def _record_failure(self, item: _Track, message: str) -> None:
+    def _record_failure(self, item: _Track, message: str, breakage: bool = True) -> None:
+        """`breakage`: counts towards the "update yt-dlp" advice (src/health.py)."""
         pl = item.pl
-        with self._lock:
-            self._failures.append(message)
+        if breakage:
+            with self._lock:
+                self._failures.append(message)
         if pl.state is not None:
             pl.state.mark(item.key, FAILED, error=message)
         self._emit(pl, "track_failed", {"index": item.index, "error": message[:200]})
