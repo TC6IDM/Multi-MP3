@@ -11,7 +11,7 @@ import os
 import secrets
 import threading
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, quote_plus
@@ -213,7 +213,12 @@ def _launch(job: Job) -> None:
 
 
 def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
-    """Background thread: run the coordinator, then hand over to the next queued job."""
+    """Background thread: run the coordinator, then hand over to the next queued job.
+
+    Whatever breaks, the job ends. A full disk used to stop the thread before
+    its first download: the job stayed "running" until a restart, with every
+    later run queued behind it (#148).
+    """
     mgr = JobManager()
     job_id = job.job_id
 
@@ -224,28 +229,40 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
     logger.addHandler(SSELogHandler(bus))
     logger.addHandler(logging.StreamHandler())
 
-    # The link list rides on the first event so a page that connects (or
-    # reconnects) later can lay out every playlist before replaying progress.
-    bus.push(events.JOB_STARTED, job_id=job_id, speed=job.speed,
-             links=_group_links(job.links, job.providers))
-
+    exit_code = CODE_FAILED
+    totals: dict[str, int] = {}
+    advice: list[str] = []
     input_file = web_file(output_dir, f"input_{job_id}.txt")
-    input_file.parent.mkdir(parents=True, exist_ok=True)
-    input_file.write_text("\n".join(job.links), encoding="utf-8")
-
-    client_id, client_secret = get_spotify_creds(logger)
-    coord = Coordinator(output_dir, logger, client_id, client_secret,
-                        speed=job.speed, quality=job.quality, progress=WebProgress(bus), cancel_event=mgr.cancel_event)
     try:
-        exit_code = coord.process_all(input_file, job.providers)
+        # The link list rides on the first event so a page that connects (or
+        # reconnects) later can lay out every playlist before replaying progress.
+        bus.push(events.JOB_STARTED, job_id=job_id, speed=job.speed,
+                 links=_group_links(job.links, job.providers))
+        input_file.parent.mkdir(parents=True, exist_ok=True)
+        input_file.write_text("\n".join(job.links), encoding="utf-8")
+        client_id, client_secret = get_spotify_creds(logger)
+        coord = Coordinator(output_dir, logger, client_id, client_secret, speed=job.speed,
+                            quality=job.quality, progress=WebProgress(bus), cancel_event=mgr.cancel_event)
+        try:
+            exit_code = coord.process_all(input_file, job.providers)
+        finally:
+            totals, advice = coord.totals(), coord.advice
     except Exception as e:
-        logger.error(f"Job crashed: {e}")
         exit_code = CODE_FAILED
+        logger.exception(f"💥 The run stopped: {e}")
     finally:
-        input_file.unlink(missing_ok=True)
+        with suppress(OSError):
+            input_file.unlink(missing_ok=True)
+        _end_job(job, exit_code, totals, advice, bus, logger)
 
-    finished = mgr.complete_job(job_id, exit_code, coord.totals())
-    end = run_end(coord, finished.status if finished else job_status(exit_code))
+
+def _end_job(job: Job, exit_code: int, totals: dict[str, int], advice: list[str],
+             bus: EventBus, logger: logging.Logger) -> None:
+    """Tell the page how the run ended, and start the next one."""
+    mgr = JobManager()
+    job_id = job.job_id
+    finished = mgr.complete_job(job_id, exit_code, totals)
+    end = run_end(finished.status if finished else job_status(exit_code), totals, advice)
     bus.push(events.JOB_ENDED[end.status], job_id=job_id, exit_code=exit_code, status=end.status,
              summary=end.summary, title=end.title, advice=end.advice)
     bus.close()

@@ -17,12 +17,9 @@ import json
 import logging
 import os
 import urllib.request
-from typing import TYPE_CHECKING, NamedTuple
+from typing import NamedTuple
 
 from src.job_manager import CANCELLED, COMPLETED, PARTIAL
-
-if TYPE_CHECKING:
-    from src.coordinator import Coordinator
 
 
 def _address() -> str:
@@ -91,8 +88,8 @@ class RunEnd(NamedTuple):
     advice: list[str]       # "Update yt-dlp"-type suggestions
 
 
-def run_end(coord: Coordinator, status: str) -> RunEnd:
-    return RunEnd(status, *run_summary(status, coord.totals()), coord.advice)
+def run_end(status: str, counts: dict[str, int], advice: list[str]) -> RunEnd:
+    return RunEnd(status, *run_summary(status, counts), advice)
 
 
 def ping(end: RunEnd, logger: logging.Logger | None = None) -> bool:

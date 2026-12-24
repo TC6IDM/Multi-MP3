@@ -354,3 +354,36 @@ def test_a_run_starts_and_ends_with_its_job_events(client, monkeypatch):
     # After the page has its result and the next run has started
     assert pings == [("Multi-MP3: finished with tracks left", "1/2 tracks downloaded · 1 still to do\n"
                       "Update yt-dlp.\nThe button is on the web page's System tab.")]
+
+
+@pytest.mark.parametrize("broken", ["get_spotify_creds", "Coordinator", "_group_links", "totals"])
+def test_a_run_that_cant_start_ends_and_lets_the_next_one_go(client, monkeypatch, broken):
+    class Coordinator:
+        advice: list[str] = []
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def process_all(self, input_file, providers):
+            return CODE_PARTIAL
+
+        def totals(self):
+            raise OSError("no space left on device")
+
+    def full_disk(*args, **kwargs):
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(web_app, "Coordinator", Coordinator)
+    monkeypatch.setattr(notify, "notify", lambda *args: False)      # NOTIFY_URL may be set here
+    job_id = client.post("/api/jobs", json={"links": LINK}).json()["job_id"]
+    queued = client.post("/api/jobs", json={"links": LINK}).json()["job_id"]
+
+    if broken != "totals":
+        monkeypatch.setattr(web_app, broken, full_disk)
+    web_app.run_download_job(JobManager().get_job(job_id), web_app.DEFAULT_OUTPUT, web_app._buses()[job_id])
+
+    assert JobManager().get_job(job_id).status == "failed"
+    assert JobManager().current_job_id == queued
+    *_, ended, done = _sse_data(client.get(f"/api/jobs/{job_id}/events").text)
+    assert (ended["type"], ended["status"], done["type"]) == ("job.failed", "failed", "done")
+    assert not list(web_app.DEFAULT_OUTPUT.rglob("input_*.txt"))
