@@ -50,7 +50,51 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v4
       - name: Build CLI Docker image
-        run: docker build -t playlist-downloader .
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: playlist-downloader:latest
+          cache-from: type=gha,scope=cli
+          cache-to: type=gha,scope=cli,mode=max
       - name: Build Web Docker image
-        run: docker build -t playlist-downloader-web -f Dockerfile.web .
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.web
+          load: true
+          tags: playlist-downloader-web:latest
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+      # Building proves nothing about running: a bad spotdl pin or a missing ffmpeg
+      # was the owner's to find, at the first download (#177).
+      - name: The tools are there and start
+        run: |
+          for image in playlist-downloader playlist-downloader-web; do
+            echo "== $image"
+            docker run --rm --entrypoint /opt/spotdl/bin/spotdl "$image" --version
+            docker run --rm --entrypoint ffmpeg "$image" -version | head -1
+            docker run --rm --entrypoint deno "$image" --version | head -1
+          done
+          docker run --rm playlist-downloader --help > /dev/null
+      - name: Without a links.txt it refuses to start, and leaves no folder behind
+        run: |
+          if docker compose up -d --no-build web; then echo "it started"; exit 1; fi
+          test ! -e links.txt
+      - name: The web image starts with docker compose, and answers
+        run: |
+          cp links.example.txt links.txt
+          docker compose up -d --no-build --wait --wait-timeout 120 web
+          curl -fsS http://127.0.0.1:8080/api/status | tee status.json
+          python3 -c "import json; s = json.load(open('status.json')); assert s['spotdl'] and s['deno'], s"
+          test ! -e .env          # Docker used to make a folder of that name (#166)
+          docker compose port web 8080 | grep -x 127.0.0.1:8080
+      - name: And closes by itself, well before Docker would kill it
+        run: |
+          docker compose stop web
+          docker compose logs web | grep "Application shutdown complete"
+      - name: What the web image said
+        if: failure()
+        run: docker compose logs web
