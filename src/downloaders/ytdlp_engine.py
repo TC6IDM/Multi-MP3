@@ -163,6 +163,9 @@ class EngineProfile:
     # Give up on the lane after this many back-to-back cooldowns (~35 min with
     # the default 60/180/600s schedule) instead of waiting forever.
     give_up_after: int = 5
+    # How often one track may pause the whole lane. A track that is refused
+    # again after that is the problem itself, not our speed.
+    pauses_per_track: int = 2
     before_run: Callable[[YtDlpEngine], None] | None = None
     refresh_auth: Callable[[YtDlpEngine], bool] | None = None
     backfill: Callable[[YtDlpEngine, list[dict[str, Any]]], None] | None = None
@@ -270,6 +273,7 @@ class _Track:
     index: int
     entry: dict[str, Any]
     attempts: int = 0
+    rate_hits: int = 0      # times this track was answered with a rate limit
     miss: str = ""          # why the YouTube fallback didn't find it
 
 
@@ -877,10 +881,20 @@ class YtDlpEngine:
             return
         f = limited
         if f.kind == "rate_limited":
-            self._rate_limited(pl, f, issued)
-            self._emit(pl, "track_retry", {"index": item.index})
-            queue.put(item, front=True)
-            return
+            if self._stopping():
+                queue.put(item, front=True)
+                return
+            # One track SoundCloud always answers with 403 used to come back to
+            # the front after every cooldown: ~44 minutes of waiting, then the
+            # lane gave up with most of the playlist untouched (#63).
+            item.rate_hits += 1
+            if item.rate_hits <= self.p.pauses_per_track:
+                self._rate_limited(pl, f, issued)
+                self._emit(pl, "track_retry", {"index": item.index})
+                # Refused twice: let the other tracks show whether it's only this one
+                queue.put(item, front=item.rate_hits == 1)
+                return
+            self._log(pl, f"⚠️ #{item.index} is refused every time — carrying on with the others")
         if f.kind in ("unavailable", "drm"):
             if self._from_youtube(item, f):
                 return

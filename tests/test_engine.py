@@ -472,14 +472,28 @@ def test_cancel_mid_track_keeps_it_pending(tmp_path):
 
 
 def test_lane_gives_up_after_repeated_cooldowns(tmp_path):
-    fake = FakeYdl(tmp_path, {"1": [http_error(429) for _ in range(20)]})
+    fake = FakeYdl(tmp_path, {str(i): [http_error(429) for _ in range(20)] for i in range(1, 6)})
     engine, store = make_engine(tmp_path, fake, workers=1)
-    engine.p.give_up_after = 2
     [result] = engine.run([LINK])
     assert result.code == CODE_PARTIAL
     st = store.open("soundcloud", LINK)
-    assert st.summary()["pending"] >= 1       # recorded as still to do, not failed
-    assert st.summary()["failed"] == 0
+    assert st.summary()["pending"] == 5       # recorded as still to do, not failed
+    assert len(fake.calls) == engine.p.give_up_after + 1
+
+
+@pytest.mark.parametrize("status", [403, 429])
+@pytest.mark.parametrize("n, workers", [(12, 2), (12, 1), (1, 1)])
+def test_one_track_that_is_always_refused_doesnt_stop_the_others(tmp_path, status, n, workers):
+    fake = FakeYdl(tmp_path, {"1": [http_error(status) for _ in range(50)]})
+    engine, store = make_engine(tmp_path, fake, n=n, workers=workers)
+    pauses = []
+    engine.p.limiter._on_event = lambda kind, data: pauses.append(kind) if kind == "cooldown" else None
+    [result] = engine.run([LINK])
+    s = store.open("soundcloud", LINK).summary()
+    assert (s["done"], s["failed"], s["pending"]) == (n - 1, 1, 0)
+    assert result.code == CODE_PARTIAL
+    assert len(pauses) <= 2
+    assert fake.calls.count("1") == engine.p.pauses_per_track + engine.p.max_attempts
 
 
 # ── Songs the source can't deliver: DRM, gone, blocked ────────────────

@@ -193,6 +193,7 @@ Spotify, YouTube and SoundCloud always run **at the same time**. They're differe
 - After each stretch of clean downloads it raises the rate a little, so it finds the real limit instead of guessing.
 - When the service refuses (HTTP 429/403, or YouTube's "confirm you're not a bot"), it **halves the rate and pauses every worker at once**. It waits as long as the service asks, or else 60 seconds, then 180, then 600.
 - It remembers the rate it settled on, and the next run starts just below it.
+- One track that is refused every time only pauses the others twice. After that it is retried like any failed track, and the rest carry on.
 - If the service is still refusing after five cooldowns in a row, it stops. Everything not yet downloaded stays recorded as still to do.
 
 **Spotify** runs through spotdl, with several playlists at once and spotdl's own threads. spotdl hands the app the playlist's song list as soon as it has read it. The app answers with the songs already done, so spotdl only works on what's missing. A 135-track playlist that's already downloaded is checked in about 20 seconds.
