@@ -529,6 +529,43 @@ def test_track_in_two_playlists_is_downloaded_once_and_retagged(tmp_path):
     assert copied.is_file()
 
 
+def test_copy_failure_from_a_damaged_source_downloads_the_track_instead(tmp_path, monkeypatch):
+    from mutagen import MutagenError
+
+    from src import dedupe
+    from src.dedupe import DoneIndex
+
+    engine, _store = make_engine(tmp_path, FakeYdl(tmp_path, {}))
+    engine.run([LINK])
+
+    other = "https://soundcloud.com/someone/sets/second-set"
+    second = playlist_info(3)
+    second["title"] = "Second Set"
+    second["entries"][0].update(id="5", title="T5")     # already have it as #5 of Test Set
+    second["entries"][1].update(id="21", title="T21")   # new
+    second["entries"][2].update(id="22", title="T22")   # new
+
+    def damaged_copy(src, dst, tags=None):
+        raise MutagenError("can't sync to MPEG frame")
+
+    monkeypatch.setattr(dedupe, "copy_track", damaged_copy)
+    fake = FakeYdl(tmp_path, {})
+    engine2, store2 = make_engine(tmp_path, fake)
+    index = DoneIndex(StateStore(tmp_path))
+    old_source = index.find("soundcloud", "5")
+    assert old_source is not None and old_source.parent.name == "Test Set"
+    engine2.done_index = index
+    engine2._resolve = lambda pl: (second, "Second Set")      # type: ignore[method-assign]
+    [result] = engine2.run([other])
+
+    assert result.code == CODE_OK
+    assert sorted(fake.calls) == ["21", "22", "5"]            # the bad copy fell back to a download
+    assert store2.open("soundcloud", other).track("5")["status"] == DONE
+    downloaded = tmp_path / "Second Set" / "(0001) T5.mp3"
+    assert downloaded.is_file()
+    assert index.find("soundcloud", "5") == downloaded        # the damaged source is no longer trusted
+
+
 def test_first_sight_imports_legacy_archive_and_existing_files(tmp_path):
     key = playlist_key("soundcloud", LINK)
     (tmp_path / ".archive").mkdir()

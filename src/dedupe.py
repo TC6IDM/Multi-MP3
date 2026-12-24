@@ -58,6 +58,16 @@ class DoneIndex:
             with self._lock:
                 self._files.setdefault((provider, str(track_id)), path)
 
+    def drop(self, provider: str, track_id: str | None, path: Path) -> None:
+        """Stop trusting a source that could not be copied or retagged (#72).
+
+        Only that file: when the copy failed because tidying had just renamed
+        the source, the index already knows its new name, and that one is fine."""
+        key = (provider, str(track_id))
+        with self._lock:
+            if track_id and self._files.get(key) == path:
+                del self._files[key]
+
     def moved(self, old: Path, new: Path) -> None:
         """Follow a file that was renamed or moved (tidying, _removed/)."""
         with self._lock:
@@ -88,8 +98,9 @@ def copy_duplicate(index: DoneIndex, st: PlaylistState, t: dict[str, Any], folde
     plan = plan_for(st, t, suffix=src.suffix)      # copied in the format it has
     try:
         dst = copy_track(src, target_dir / (plan.name or src.name), plan.tags)
-    except OSError as e:
-        logger.debug(f"Couldn't copy {src.name}: {e}")
+    except Exception as e:                # whatever it is, the song can still be downloaded (#72)
+        index.drop(st.provider, t.get("id"), src)
+        logger.warning(f"⚠️ Couldn't copy {src.name}, downloading instead: {e}")
         return None
     replace_superseded(st, t["key"], dst)
     st.mark(t["key"], DONE, file=dst, save=save, tagged=plan.sig)
@@ -104,8 +115,8 @@ def copy_track(src: Path, dst: Path, tags: dict[str, str] | None = None) -> Path
     """
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = temp_path(dst, COPYING)
-    shutil.copy2(src, tmp)
     try:
+        shutil.copy2(src, tmp)
         if is_song(src) and tags:
             try:
                 write_tags(tmp, tags)

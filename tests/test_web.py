@@ -1,4 +1,5 @@
 import gc
+import json
 import logging
 import re
 import time
@@ -175,6 +176,36 @@ def test_second_job_is_queued_instead_of_refused(client):
     assert [q["job_id"] for q in client.get("/api/status").json()["queue"]] == [second["job_id"]]
     assert client.delete(f"/api/jobs/{second['job_id']}").status_code == 200
     assert client.get("/api/status").json()["queue"] == []
+
+
+def test_job_history_loads_once_at_startup(tmp_path, monkeypatch):
+    out = tmp_path / "downloads"
+    (out / ".web").mkdir(parents=True)
+    history = out / ".web" / "jobs.json"
+
+    def write_history(job_id, created_at):
+        history.write_text(json.dumps([{
+            "job_id": job_id, "status": "completed", "links": [], "providers": [],
+            "created_at": created_at,
+        }]), encoding="utf-8")
+
+    write_history("saved1", 1.0)
+    monkeypatch.setattr(web_app, "DEFAULT_OUTPUT", out.resolve())
+    monkeypatch.setattr(web_app, "DEFAULT_LINKS", tmp_path / "links.txt")
+    monkeypatch.setattr(web_app, "_launch", lambda job: None)
+
+    with TestClient(web_app.app) as c:
+        assert [j["job_id"] for j in c.get("/api/jobs").json()] == ["saved1"]
+        # A change on disk after startup is not re-read on every request.
+        write_history("saved2", 2.0)
+        assert [j["job_id"] for j in c.get("/api/jobs").json()] == ["saved1"]
+        created = c.post("/api/jobs", json={"links": "https://soundcloud.com/a/sets/b",
+                                            "providers": ["soundcloud"]})
+        assert created.status_code == 200
+        c.delete(f"/api/jobs/{created.json()['job_id']}")
+
+    saved_ids = [j["job_id"] for j in json.loads(history.read_text(encoding="utf-8"))]
+    assert "saved1" in saved_ids and created.json()["job_id"] in saved_ids
 
 
 def _bus_with(job_id, n):

@@ -77,6 +77,9 @@ def _stop_for_good() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+    # Load the job history once here; GET/POST /api/jobs used to re-read and
+    # re-parse jobs.json on every request.
+    JobManager().set_history_path(web_file(DEFAULT_OUTPUT, "jobs.json"))
     # Housekeeping that's always safe at startup: no job can be running yet.
     maintenance.cleanup(DEFAULT_OUTPUT)
     links_file.create_missing(DEFAULT_LINKS)
@@ -488,7 +491,6 @@ async def api_create_job(data: dict[str, Any]):
             detail=f"No links for the selected provider(s): {', '.join(providers) or 'none'}",
         )
 
-    mgr.set_history_path(web_file(DEFAULT_OUTPUT, "jobs.json"))
     job = mgr.create_job(links, providers, speed, quality, on_start=_open_bus)
     if job.status == "running":
         _launch(job)
@@ -505,9 +507,7 @@ async def api_create_job(data: dict[str, Any]):
 
 @app.get("/api/jobs")
 async def api_list_jobs():
-    mgr = JobManager()
-    mgr.set_history_path(web_file(DEFAULT_OUTPUT, "jobs.json"))
-    return mgr.get_jobs()
+    return JobManager().get_jobs()
 
 
 @app.get("/api/jobs/{job_id}")
