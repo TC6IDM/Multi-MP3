@@ -40,6 +40,7 @@ dev = [
     "ruff>=0.17",
     "mypy>=2.4",
     "pytest>=8.4",
+    "pytest-cov>=7",
     "httpx2>=2.13",  # starlette 1.x's TestClient (plain httpx is deprecated there)
 ]
 
@@ -62,3 +63,14 @@ warn_unused_ignores = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# pytest --cov: a report only, nothing fails on it (#182). "subprocess" also counts
+# what the tests start as a program of its own: spotdl_runner.py, the AAC helpers.
+[tool.coverage.run]
+source = ["src", "main", "web_app"]
+patch = ["subprocess"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+skip_empty = true

@@ -1,0 +1,104 @@
+"""Finding spotdl and deno, and the other small helpers — offline."""
+
+import logging
+import os
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+from src import utils
+
+LOG = logging.getLogger("test-utils")
+EXE = ".exe" if os.name == "nt" else ""
+
+
+@pytest.fixture
+def nothing_installed(tmp_path, monkeypatch):
+    monkeypatch.setattr(utils, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    return tmp_path
+
+
+def _program(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"")
+    return str(path)
+
+
+def test_spotdl_is_looked_for_in_order(nothing_installed, monkeypatch):
+    assert utils.spotdl_command() is None and utils.spotdl_python() is None
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    assert utils.spotdl_command() == "/usr/bin/spotdl"
+    own = _program(nothing_installed / ".venv-spotdl" / ("Scripts" if EXE else "bin") / f"spotdl{EXE}")
+    assert utils.spotdl_command() == own
+    monkeypatch.setenv("SPOTDL_BIN", " /opt/spotdl/bin/spotdl ")
+    assert utils.spotdl_command() == "/opt/spotdl/bin/spotdl"
+
+
+def test_spotdls_python_is_the_one_beside_it(nothing_installed, monkeypatch):
+    # Without it a run has no handshake: no skip list, and no exact record.
+    folder = nothing_installed / "tool" / "bin"
+    monkeypatch.setenv("SPOTDL_BIN", _program(folder / "spotdl"))
+    assert utils.spotdl_python() is None                    # pipx, a system package
+    python = _program(folder / "python3")
+    assert utils.spotdl_python() == python
+    monkeypatch.setenv("SPOTDL_PYTHON", "/elsewhere/python")
+    assert utils.spotdl_python() == "/elsewhere/python"
+
+
+def test_child_tools_find_our_deno_first(tmp_path, monkeypatch):
+    monkeypatch.setattr(utils, "deno_path", lambda: str(tmp_path / "wheel" / "deno"))
+    monkeypatch.setenv("PATH", "before")
+    assert utils.subprocess_env()["PATH"] == f"{tmp_path / 'wheel'}{os.pathsep}before"
+    assert os.environ["PATH"] == "before"                   # the app's own stays as it was
+    monkeypatch.setattr(utils, "deno_path", lambda: None)
+    assert utils.subprocess_env()["PATH"] == "before"
+
+
+def test_deno_comes_from_the_wheel_or_from_path(monkeypatch):
+    found = utils.deno_path.__wrapped__
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    assert Path(found()).is_file()                          # the wheel that uv.lock pins
+    monkeypatch.setitem(sys.modules, "deno", None)          # not installed
+    assert found() == "/usr/bin/deno"
+
+
+@pytest.mark.parametrize("url, provider", [
+    ("https://open.spotify.com/playlist/x", "spotify"),
+    ("https://soundcloud.com/a/sets/b", "soundcloud"),
+    ("https://www.youtube.com/playlist?list=x", "youtube"),
+    ("https://youtu.be/x", "youtube"),
+    ("https://example.com/playlist/x", None),
+])
+def test_whose_link_it_is(url, provider):
+    assert utils.provider_for(url) == provider
+
+
+def test_spotify_credentials_count_only_as_a_pair(monkeypatch):
+    monkeypatch.setenv("CLIENTID", " id ")
+    assert utils.get_spotify_creds(LOG) == ("", "")
+    monkeypatch.setenv("CLIENTSECRET", "secret")
+    assert utils.get_spotify_creds(LOG) == ("id", "secret")
+
+
+def test_a_file_that_cant_be_replaced_stays_and_leaves_no_temp_file(tmp_path, monkeypatch):
+    path = tmp_path / "new folder" / "record.json"
+    utils.write_safely(path, b"one")
+    waits = []
+    monkeypatch.setattr(utils.time, "sleep", waits.append)
+    replace, busy = os.replace, [PermissionError("open elsewhere")] * 2
+
+    def sometimes(src, dst):
+        if busy:
+            raise busy.pop()
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", sometimes)
+    utils.write_safely(path, b"two")
+    assert path.read_bytes() == b"two" and len(waits) == 2
+    busy += [PermissionError("open elsewhere")] * 99
+    with pytest.raises(PermissionError):
+        utils.write_safely(path, b"three")
+    assert path.read_bytes() == b"two" and os.listdir(path.parent) == ["record.json"]

@@ -12,6 +12,7 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 .pytest_cache/
+.coverage*
 *.egg-info/
 # spotipy's token cache, should anything ever write one
 /.cache

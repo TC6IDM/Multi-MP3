@@ -83,6 +83,40 @@ def test_every_type_the_run_can_send_is_listed():
     assert all(hasattr(DownloadProgress, n) for n in own)
 
 
+def test_what_each_event_carries():
+    # The Live tab reads these names (CLAUDE.md, "Event protocol"): one renamed here
+    # left it empty with every test green (#182).
+    bus = EventBus()
+    progress, link = WebProgress(bus), "https://soundcloud.com/a/sets/my-set?si=x"
+    tracks = [{"num": 1, "title": "One", "status": "pending"}]
+    progress.link_started("soundcloud", link, "", 12, queued=True)
+    progress.link_metadata("soundcloud", link, tracks)
+    progress.track_progress("soundcloud", link, "track_complete", {"index": 3, "title": "Three"})
+    progress.track_progress("soundcloud", link, "log", {"line": "raw"})
+    progress.provider_status("soundcloud", "cooldown", {"seconds": 60, "rate": 5, "reason": "429"})
+    progress.provider_status("soundcloud", "rate", {"rate": 20})
+    progress.link_complete("soundcloud", link, "My set", 2)
+    sent = [json.loads(p) for _, p in bus.read(0)]
+    assert all(e.pop("ts") > 0 and e.pop("provider") == "soundcloud" for e in sent)
+    assert all(e.pop("link") == link for e in sent if not e["type"].startswith("provider."))
+    assert sent == [
+        {"type": "link.started", "name": "my-set", "total_tracks": 12, "queued": True},
+        {"type": "link.metadata", "tracks": tracks},
+        {"type": "track.progress", "event": "track_complete", "index": 3, "title": "Three"},
+        {"type": "track.log", "event": "log", "line": "raw"},
+        {"type": "provider.cooldown", "seconds": 60, "rate": 5, "reason": "429"},
+        {"type": "provider.rate", "rate": 20},
+        {"type": "link.complete", "name": "My set", "code": 2},
+    ]
+
+
+def test_the_page_going_away_never_reaches_the_run():
+    WebProgress(None).link_complete("youtube", "x", "X", 0)
+    bus = EventBus()
+    bus.push = None         # broken in whatever way
+    WebProgress(bus).link_complete("youtube", "x", "X", 0)
+
+
 def test_a_type_nobody_listed_is_kept():
     bus = EventBus(log_maxlen=10)
     bus.push("something.new")

@@ -1,5 +1,6 @@
 import logging
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -134,6 +135,24 @@ def test_the_cli_flag(monkeypatch):
     assert main.parse_args().quality is None      # AUDIO_QUALITY decides
     monkeypatch.setattr(sys, "argv", ["main.py", "--quality", "small"])
     assert main.parse_args().quality in QUALITIES
+
+
+def test_the_command_lines_paths_and_choices(monkeypatch):
+    def parsed(*args):
+        monkeypatch.setattr(sys, "argv", ["main.py", *args])
+        return main.parse_args()
+
+    a = parsed()
+    assert (a.input, a.output, a.speed, a.providers, a.max_workers) == (
+        Path("links.txt"), Path("downloads"), "balanced", ["all"], None)
+    a = parsed("mine.txt", "music", "-s", "careful", "--providers", "youtube", "spotify", "--max-workers", "2")
+    assert (a.input, a.output, a.speed, a.providers, a.max_workers) == (
+        Path("mine.txt"), Path("music"), "careful", ["youtube", "spotify"], 2)
+    a = parsed("mine.txt", "music", "-i", "other.txt", "-o", "elsewhere", "--parallel")
+    assert (a.input, a.output) == (Path("other.txt"), Path("elsewhere"))
+    for wrong in (["--speed", "warp"], ["--providers", "napster"], ["--quality", "huge"]):
+        with pytest.raises(SystemExit):
+            parsed(*wrong)
 
 
 def test_every_provider_is_in_every_list(tmp_path):

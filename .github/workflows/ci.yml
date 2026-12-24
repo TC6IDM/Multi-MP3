@@ -25,7 +25,7 @@ jobs:
       - name: Tests
         env:
           REQUIRE_FFMPEG: "1"     # fail, don't skip, the loudness tests if ffmpeg is missing
-        run: uv run pytest -q -rs
+        run: uv run pytest -q -rs --cov
 
   # The owner's own system. Renames that refuse to overwrite, files another program
   # holds open and names ending in a space only behave that way here, and "never
