@@ -96,6 +96,7 @@ class Failure:
     #                to label releases); retrying can't help either
     # blocked      — downloaded, but its old file can't be replaced (Windows
     #                locks one that is open in a player); only that is retried
+    # later        — not out yet (a premiere, a livestream): the next run asks again
     # error        — anything else; retried a few times, then recorded failed
     # cancelled    — Cancel was pressed mid-track; the track stays pending
     kind: str
@@ -114,8 +115,11 @@ _UNAVAILABLE_MARKERS = (
     "geo restrict", "geo-restrict", "blocked it in your country", "copyright",
     "account associated with this video has been terminated", "members-only",
     "join this channel", "confirm your age", "this track is not available",
-    "track was not found", "is not available",
+    "track was not found", "video is not available", "content is not available", "not available in your",
 )
+# "This video is not available yet" was taken for one that is gone, and a song that
+# came out the week after was left out for good (#80).
+_NOT_YET = re.compile(r"not available yet|\bpremier|\blive event\b|\blive ?stream(?! recording)|not currently live")
 
 
 # What there is to read when a whole playlist is deleted or private. Narrower than
@@ -167,6 +171,8 @@ def classify(exc: BaseException) -> Failure:
         return Failure("drm", message)
     if "requested format" in low:
         return Failure("error", message)   # "Requested format is not available" isn't the track being gone
+    if _NOT_YET.search(low):
+        return Failure("later", message)
     if status in (404, 410) or any(m in low for m in _UNAVAILABLE_MARKERS):
         return Failure("unavailable", message)
     return Failure("error", message)
@@ -1075,6 +1081,9 @@ class YtDlpEngine:
                 self._emit(pl, "track_failed", {"index": item.index, "error": message[:200],
                                                 "unavailable": True})
             self._track_finished(pl)
+            return
+        if f.kind == "later":
+            self._record_failure(item, f.message, breakage=False)
             return
         item.attempts += 1
         if item.attempts < self.p.max_attempts and not self._stopping():

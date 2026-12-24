@@ -22,7 +22,7 @@ from src.downloaders import ytdlp_engine
 from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine, classify
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_GONE, CODE_OK, CODE_PARTIAL
 from src.ratelimit import AdaptiveRateLimiter
-from src.state import DONE, PENDING, UNAVAILABLE, StateStore, playlist_key
+from src.state import DONE, FAILED, PENDING, UNAVAILABLE, StateStore, playlist_key
 from src.tui import DownloadProgress
 
 LINK = "https://soundcloud.com/someone/sets/test-set"
@@ -47,6 +47,11 @@ def http_error(status: int, url: str = "https://api-v2.soundcloud.com/tracks/1",
     (DownloadError("ERROR: [youtube] x: Sign in to confirm you’re not a bot"), "rate_limited"),
     (DownloadError("ERROR: [youtube] x: Video unavailable. This video is private"), "unavailable"),
     (DownloadError("ERROR: [youtube] x: Requested format is not available"), "error"),
+    (DownloadError("ERROR: [youtube] x: This video is not available yet. Release date: tomorrow"), "later"),
+    (DownloadError("ERROR: [youtube] x: Premieres in 3 days"), "later"),
+    (DownloadError("ERROR: [youtube] x: This live event will begin in 2 hours"), "later"),
+    (DownloadError("ERROR: [youtube] x: This video is not available"), "unavailable"),
+    (DownloadError("ERROR: [youtube] x: This live stream recording is not available"), "error"),
     (DownloadError("ERROR: Postprocessing: ffmpeg exited with code 1"), "error"),
     (DownloadCancelled("Cancelled"), "cancelled"),
 ])
@@ -658,6 +663,17 @@ def test_cancel_mid_track_keeps_it_pending(tmp_path):
     st = store.open("soundcloud", LINK)
     assert st.track("1")["status"] == DONE
     assert st.track("2")["status"] == PENDING
+
+
+def test_a_song_that_isnt_out_yet_is_asked_for_once_on_every_run(tmp_path):
+    soon = ExtractorError("This video is not available yet. Release date: tomorrow")
+    engine, store = make_engine(tmp_path, FakeYdl(tmp_path, {"1": [soon]}))
+    engine.run([LINK])
+    assert store.open("soundcloud", LINK).track("1")["status"] == FAILED
+    fake = FakeYdl(tmp_path, {})
+    engine, store = make_engine(tmp_path, fake)
+    engine.run([LINK])
+    assert fake.calls == ["1"] and store.open("soundcloud", LINK).summary()["failed"] == 0
 
 
 def test_lane_gives_up_after_repeated_cooldowns(tmp_path):
