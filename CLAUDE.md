@@ -78,7 +78,7 @@ main.py / web_app.py
   └─ Coordinator (src/coordinator.py)       one lane per provider, all concurrent
        ├─ Spotify    → SpotifyLane → SpotifyDownloader → spotdl_runner.py (spotdl's venv)
        │                 handshake: spotdl prints the song list, we answer with
-       │                 URLs to skip, it downloads only the rest
+       │                 which to skip, it downloads only the rest
        ├─ YouTube    ─┐
        └─ SoundCloud ─┴─ YtDlpEngine (in-process yt-dlp, worker pool)
                               └─ AdaptiveRateLimiter (one per provider)

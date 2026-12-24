@@ -119,7 +119,7 @@ def test_first_sight_counts_existing_files(tmp_path):
     tracks = d.tracks_from_songs(songs(), "playlist")
     st = d.prepare_state(StateStore(tmp_path), LINK, "PL", "PL", tracks)
     assert {t["key"]: t["status"] for t in st.ordered()} == {"id1": DONE, "id2": PENDING, "id3": PENDING}
-    assert d.skip_urls(st) == ["https://open.spotify.com/track/id1"]
+    assert d.to_skip(st, tracks) == [0]
 
 
 def test_artist_pages_match_files_by_name(tmp_path):
@@ -194,8 +194,8 @@ class FakeSpotdl:
         skip = set(reply.get("skip") or [])
         if reply.get("folder"):                    # as spotdl_runner.py does
             self.folder = self.folder.parent / reply["folder"]
-        for s in self.listing:
-            if s["url"] in skip or s["song_id"] in self.fail:
+        for i, s in enumerate(self.listing):
+            if i in skip or s["song_id"] in self.fail or s["list_position"] in self.fail:
                 continue
             self.folder.mkdir(parents=True, exist_ok=True)
             (self.folder / f"{s['list_position']} {s['name']} - A{self.suffix}").write_bytes(b"spotdl")
@@ -303,6 +303,40 @@ def test_spotify_failure_is_partial_and_recorded(tmp_path):
     result, coord = run_spotify(tmp_path, FakeSpotdl(tmp_path / "PL", songs(), fail={"id3"}))
     assert result.code == CODE_PARTIAL
     assert coord.store.open("spotify", LINK).track("id3")["status"] == FAILED
+
+
+def test_a_song_thats_in_a_playlist_twice_gets_both_places(tmp_path):
+    listing = songs(3)
+    listing[2] |= {"url": listing[0]["url"], "song_id": "id1", "name": "Song 1"}
+    result, coord = run_spotify(tmp_path, FakeSpotdl(tmp_path / "PL", listing, fail=[3]))
+    assert result.code == CODE_PARTIAL
+    first = tmp_path / "PL" / "(0001) Song 1.mp3"
+    first.write_bytes(b"kept")
+
+    fake = FakeSpotdl(tmp_path / "PL", listing)         # it used to be skipped for good
+    result, coord = run_spotify(tmp_path, fake)
+    assert result.code == CODE_OK and fake.downloaded == ["id1"]
+    assert first.read_bytes().endswith(b"kept") and (tmp_path / "PL" / "(0003) Song 1.mp3").is_file()
+
+
+def test_recovery_goes_for_the_place_that_is_empty(tmp_path):
+    listing = songs(3)
+    listing[2] |= {"url": listing[0]["url"], "song_id": "id1", "name": "Song 1"}
+    coord = make_coord(tmp_path)
+    lane, asked = coord._spotify_lane(), []
+    fake = FakeSpotdl(tmp_path / "PL", listing, fail=[1])
+
+    def download(link, on_progress=None, on_songs=None):
+        fake(link, on_progress, on_songs)
+        errors = tmp_path / "errors.txt"
+        errors.write_text("https://open.spotify.com/track/id1 - AudioProviderError: x", encoding="utf-8")
+        return 0, errors
+
+    lane.downloader.download = download             # type: ignore[method-assign]
+    lane.downloader.search_and_download = lambda **kw: asked.append(kw["position"]) or (None, "no")  # type: ignore
+    lane.run_link(LINK, 1, 1)
+    coord.finisher.close()
+    assert asked == [1]
 
 
 def test_song_in_two_playlists_is_downloaded_once(tmp_path):

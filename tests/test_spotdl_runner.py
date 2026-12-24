@@ -38,7 +38,7 @@ class Song(dict):
 
 
 def _fake_spotdl(root):
-    """Just enough of spotdl to run the real runner: two songs, and a
+    """Just enough of spotdl to run the real runner: two songs, one of them twice, and a
     "download" that prints what it was asked for."""
     console = root / "spotdl" / "console"
     console.mkdir(parents=True)
@@ -50,7 +50,7 @@ def _fake_spotdl(root):
         "    def __init__(self): self.settings = {'output': '{list-name}/x'}\n"
         "    def download_multiple_songs(self, songs):\n"
         "        print('GOT', self.settings['output'], *[s.url for s in songs])\n"
-        "def get_simple_songs(query): return [Song(url='u1'), Song(url='u2')]\n"
+        "def get_simple_songs(query): return [Song(url='u1'), Song(url='u2'), Song(url='u1')]\n"
         "def download(query, downloader):\n"
         "    downloader.download_multiple_songs(get_simple_songs(query))\n")
     (root / "spotdl" / "utils").mkdir()
@@ -66,8 +66,9 @@ def _fake_spotdl(root):
 
 
 @pytest.mark.parametrize("answer, code, got", [
-    ('{"skip": ["u1"]}', 0, "GOT {list-name}/x u2"),
-    ('{"skip": [], "folder": "Music (2)"}', 0, "GOT Music (2)/x u1 u2"),
+    ('{"skip": [0]}', 0, "GOT {list-name}/x u2 u1"),
+    ('{"skip": [2]}', 0, "GOT {list-name}/x u1 u2"),        # the song's other place stays
+    ('{"skip": [], "folder": "Music (2)"}', 0, "GOT Music (2)/x u1 u2 u1"),
     ('{"abort": true}', 3, None),
     ("{}", 3, None),
     ("garbled", 3, None),
@@ -79,7 +80,7 @@ def test_the_runner_downloads_only_on_a_proper_answer(tmp_path, answer, code, go
                        capture_output=True, text=True,
                        env={**os.environ, "PYTHONPATH": str(tmp_path)}, timeout=60)
     listed, *rest = r.stdout.splitlines()
-    assert [s["url"] for s in json.loads(listed.removeprefix(base.SONGS_MARKER))] == ["u1", "u2"]
+    assert [s["url"] for s in json.loads(listed.removeprefix(base.SONGS_MARKER))] == ["u1", "u2", "u1"]
     assert json.loads(listed.removeprefix(base.SONGS_MARKER))[0]["folder"] == "My u1"
     assert r.returncode == code
     assert [line for line in rest if line.startswith("GOT")] == ([got] if got else [])

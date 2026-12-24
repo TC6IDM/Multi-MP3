@@ -178,7 +178,7 @@ class SpotifyLane:
         # Where spotdl would write by itself, unless told otherwise. That isn't
         # always own_folder, which can be an older run's spelling of the name.
         spotdls = self.downloader.spotdls_folder(songs) or own_folder
-        return {"skip": self.downloader.skip_urls(st, ln.stuck),
+        return {"skip": self.downloader.to_skip(st, ln.tracks, ln.stuck),
                 **({"folder": ln.folder} if ln.folder != spotdls else {})}
 
     def _open_record(self, ln: _Link, own_folder: str) -> tuple[PlaylistState, TidyReport]:
@@ -219,8 +219,17 @@ class SpotifyLane:
         """
         if ln.errors_file is None:
             return
-        by_id = {t["id"]: t for t in ln.tracks if t.get("id")}
-        targets = [(tid, by_id[tid]) for tid in self.downloader.failed_ids(ln.errors_file) if tid in by_id]
+        by_id: dict[str, list[dict[str, Any]]] = {}
+        for t in ln.tracks:
+            if t.get("id"):
+                by_id.setdefault(t["id"], []).append(t)
+        targets = []
+        for tid in self.downloader.failed_ids(ln.errors_file):
+            places = by_id.get(tid, [])
+            if len(places) > 1:         # in the playlist twice, and spotdl doesn't say which one failed
+                there = self.downloader.match_files(ln.folder, ln.tracks)
+                places = [t for t in places if t["key"] in ln.todo and t["key"] not in there]
+            targets += [(tid, t) for t in places]
         if not targets:
             return
         # Same numbering as spotdl's {list-position} / {track-number}.

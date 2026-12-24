@@ -89,7 +89,7 @@ class SpotifyDownloader(BaseDownloader):
         """Run spotdl for one link.
 
         With `on_songs`, spotdl runs through spotdl_runner.py: it hands over the
-        playlist's songs, and `on_songs` returns the URLs to skip. Those that
+        playlist's songs, and `on_songs` returns which to skip. Those that
         are downloaded overwrite any existing file — old copies have already
         been set aside, so nothing is lost if a download fails.
         """
@@ -267,11 +267,12 @@ class SpotifyDownloader(BaseDownloader):
         return st
 
     @staticmethod
-    def skip_urls(st: PlaylistState, stuck: Collection[str] = ()) -> list[str]:
-        """The tracks spotdl shouldn't touch: done, gone from YouTube, or with an
-        old copy that is `stuck` in its place (set_aside_stale)."""
-        return [t["url"] for t in st.ordered()
-                if (t.get("status") in SETTLED or t["key"] in stuck) and t.get("url")]
+    def to_skip(st: PlaylistState, tracks: list[dict[str, Any]], stuck: Collection[str] = ()) -> list[int]:
+        """The songs spotdl shouldn't touch, as places in the list it sent (which
+        `tracks` follows one for one): done, gone from YouTube, or with an old copy
+        that is `stuck` in its place (set_aside_stale)."""
+        return [i for i, t in enumerate(tracks)
+                if (st.track(t["key"]) or {}).get("status") in SETTLED or t["key"] in stuck]
 
     # ── Old copies of tracks being re-downloaded ─────────────────────
 

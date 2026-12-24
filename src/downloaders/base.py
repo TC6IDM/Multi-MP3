@@ -124,7 +124,7 @@ class BaseDownloader(ABC):
         updates, so a caller can see how far a run got.
 
         `on_songs` answers spotdl_runner.py's handshake: it receives the song
-        list the runner prints and returns the reply (the URLs to skip, and a
+        list the runner prints and returns the reply (which songs to skip, and a
         folder when it isn't the playlist's own name), which is written back on
         the child's stdin. If it raises, spotdl is told to stop: without a list
         of songs to skip it would fetch every one again, over the files that

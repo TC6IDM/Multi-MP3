@@ -4,7 +4,7 @@ This file is executed by the *spotdl* virtualenv's Python, not the app's, so it
 must not import anything from `src`. It is spotdl's own console entry point
 with one hook: right after spotdl has read the playlist from Spotify, the full
 song list is printed as a single marker line, and the app answers on stdin
-with the URLs it already has. spotdl then downloads only the rest.
+with the ones it already has. spotdl then downloads only the rest.
 
 That gives the app an exact per-track record for Spotify playlists without
 Spotify's developer API (which now refuses apps whose owner lacks Premium),
@@ -12,7 +12,11 @@ and without a second, slow `spotdl save` pass to learn the track list.
 
 Protocol:
     stdout  @@MULTIMP3_SONGS@@ [{"url": ..., "name": ..., ...}, ...]
-    stdin   {"skip": ["https://open.spotify.com/track/...", ...], "folder": "Music (2)"}
+    stdin   {"skip": [0, 1, 4, ...], "folder": "Music (2)"}
+
+"skip" counts from 0 through the list as printed. It used to be URLs, but a song
+that is in a playlist twice has one URL for both: when only one of them was on
+disk, the other was skipped with it, on every run (#103).
 
 The first song also has a "folder": the one spotdl would write to. The answer has
 one only when the files are to go somewhere else (another playlist already has
@@ -93,7 +97,7 @@ def main() -> None:
             sys.stdout.flush()
             sys.exit(ABORTED)
         answer.update(reply)
-        return [s for s in songs if s.url not in reply["skip"]]
+        return [s for i, s in enumerate(songs) if i not in reply["skip"]]
 
     def download_into_folder(self, songs):
         if answer.get("folder"):
