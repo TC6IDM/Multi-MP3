@@ -2,14 +2,18 @@
 
 import logging
 import time
+from pathlib import Path
 
 import pytest
+import yt_dlp
 
 from src.dedupe import DoneIndex
 from src.downloaders import spotdl_runner
-from src.folders import claim_folder
+from src.downloaders.ytdlp_engine import STAGE_FIELD
+from src.folders import claim_folder, foreign_files, is_foreign
 from src.state import DONE, PENDING, StateStore
 from src.tidy import match_files, tidy_playlist
+from tests.test_engine import LINK, FakeYdl, make_engine, playlist_info
 from tests.test_spotify_state import FakeSpotdl, run_spotify, songs
 
 YT = "https://www.youtube.com/playlist?list="
@@ -165,6 +169,47 @@ def test_the_duplicate_index_still_finds_a_file_that_was_copied_out(tmp_path):
     index = DoneIndex(StateStore(tmp_path))
     run(tmp_path, YT + "B")
     assert index.find("youtube", "s1") is not None
+
+
+def test_a_download_never_replaces_another_playlists_file(tmp_path):
+    # The other playlist's file has exactly the name this one's song gets.
+    engine, store = make_engine(tmp_path, FakeYdl(tmp_path, {}), n=2)
+    theirs = tmp_path / "Test Set" / "(0001) T1.mp3"
+    opened = engine._open_record
+
+    def open_record(pl, *args):
+        note = opened(pl, *args)
+        theirs.parent.mkdir()
+        theirs.write_bytes(b"theirs")
+        pl.foreign = {theirs}
+        return note
+
+    engine._open_record = open_record           # type: ignore[method-assign]
+    engine.run([LINK])
+    assert theirs.read_bytes() == b"theirs"
+    t = store.open("soundcloud", LINK).track("1")
+    assert t["status"] == "done" and t["file"] == "Test Set/(0001) T1 (2).mp3"
+    assert (tmp_path / t["file"]).is_file()
+
+
+def test_a_folder_name_that_only_differs_to_us_still_guards_the_files(tmp_path):
+    gym = record(tmp_path, YT + "PL1", ["A"], folder="Gym")
+    other = record(tmp_path, YT + "PL2", ["B"], folder="gym ", write=False, prefix="u")
+    assert StateStore(tmp_path).shares_folder(gym) and StateStore(tmp_path).shares_folder(other)
+    mine = gym.file_path(gym.track("t1"))
+    assert mine in foreign_files(StateStore(tmp_path), other)
+    assert is_foreign(mine.parent / "." / mine.name, {mine}) and not is_foreign(mine.with_name("x.mp3"), {mine})
+
+
+def test_two_playlists_of_one_name_download_into_separate_staging_folders(tmp_path):
+    engine, _ = make_engine(tmp_path, FakeYdl(tmp_path, {}))
+    song = {"id": "1", "title": "T1", "ext": "m4a", "playlist": "Music", "playlist_index": 1}
+    with yt_dlp.YoutubeDL(engine._download_params()) as ydl:
+        one, two = (Path(ydl.prepare_filename({**song, STAGE_FIELD: key})) for key in ("aaaa1111", "bbbb2222"))
+    assert one != two and one.relative_to(engine.staging).as_posix() == "aaaa1111/Music/0001 T1.m4a"
+    # The playlist's folder still comes from the plain template
+    with yt_dlp.YoutubeDL(engine._resolve_params()) as ydl:
+        assert engine._folder_for(ydl, {**playlist_info(1), "title": "Music"}) == "Music"
 
 
 def test_spotify_downloads_into_the_suffixed_folder(tmp_path):

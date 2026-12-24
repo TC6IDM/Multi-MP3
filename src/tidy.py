@@ -369,7 +369,7 @@ class TidyReport:
         return ", ".join(parts)
 
 
-def _unique(path: Path) -> Path:
+def free_name(path: Path) -> Path:
     if not path.exists():
         return path
     for n in range(2, 1000):
@@ -382,7 +382,7 @@ def _unique(path: Path) -> Path:
 def _move(src: Path, dst: Path) -> Path:
     """Rename without ever replacing an existing file."""
     dst.parent.mkdir(parents=True, exist_ok=True)
-    dst = _unique(dst)
+    dst = free_name(dst)
     os.rename(src, dst)        # unlike os.replace, refuses to overwrite on Windows
     return dst
 

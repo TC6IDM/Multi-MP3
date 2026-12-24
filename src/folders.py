@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
-from src.state import DONE, PlaylistState, StateStore
+from src.state import DONE, PlaylistState, StateStore, folder_key
 
 
 @dataclass(frozen=True)
@@ -60,10 +60,21 @@ def _others(store: StateStore, st: PlaylistState, keys: Iterable[str]) -> list[P
 
 
 def _files(others: list[PlaylistState], *folders: str) -> set[Path]:
-    wanted = {f.casefold() for f in folders if f}
+    wanted = {folder_key(f) for f in folders if f}
     return {path for o in others for t in o.ordered()
             if (path := o.file_path(t)) is not None
-            and str(t.get("file")).split("/")[0].casefold() in wanted}
+            and folder_key(str(t.get("file")).split("/")[0]) in wanted}
+
+
+def is_foreign(path: Path, foreign: set[Path]) -> bool:
+    """Is this another playlist's file, also when its name is written differently?"""
+    if path in foreign:
+        return True
+    try:
+        return path.exists() and any(f.name.casefold() == path.name.casefold() and f.exists() and f.samefile(path)
+                                     for f in foreign)
+    except OSError:
+        return False
 
 
 def foreign_files(store: StateStore, st: PlaylistState) -> set[Path]:

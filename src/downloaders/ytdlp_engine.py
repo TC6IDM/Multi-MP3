@@ -41,7 +41,7 @@ from yt_dlp.utils import DownloadCancelled
 from src import health
 from src.covers import save_cover
 from src.dedupe import DoneIndex, copy_duplicate
-from src.folders import claim_folder
+from src.folders import claim_folder, is_foreign
 from src.lanes import log_end, log_start, ui_tracks
 from src.layout import metadata_for, staging, ytdlp_cache
 from src.links import once_each
@@ -66,7 +66,16 @@ from src.state import (
     StateStore,
     read_legacy_archive,
 )
-from src.tidy import Finisher, finish_file, match_files, plan_for, replace_superseded, song_for, tidy_playlist
+from src.tidy import (
+    Finisher,
+    finish_file,
+    free_name,
+    match_files,
+    plan_for,
+    replace_superseded,
+    song_for,
+    tidy_playlist,
+)
 from src.tui import DownloadProgress
 
 if TYPE_CHECKING:
@@ -275,6 +284,7 @@ class _Playlist:
     finished: bool = False
     code: int = CODE_OK
     error: str = ""
+    foreign: set[Path] = field(default_factory=set)     # files in its folder that other playlists own
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -298,6 +308,8 @@ class _Track:
     gone: Failure | None = None     # its source can't deliver it: only YouTube is left to ask
     ready: _Ready | None = None     # downloaded and finished: only its place is still taken
 
+
+STAGE_FIELD = "multimp3_stage"      # our own field in yt-dlp's file name template
 
 # YouTube's stand-ins for videos it no longer shows: nothing to search for.
 _PLACEHOLDER = re.compile(r"^\[(?:deleted|private|unavailable) video\]$", re.I)
@@ -414,6 +426,13 @@ class YtDlpEngine:
         })
         return opts
 
+    def _download_params(self) -> dict[str, Any]:
+        """Each playlist downloads into a staging folder of its own. Two with one
+        name, and the same song in the same place, wrote into one file (#75)."""
+        outtmpl = dict(self._params["outtmpl"])
+        outtmpl["default"] = f"%({STAGE_FIELD})s/{outtmpl['default']}"
+        return {**self._params, "outtmpl": outtmpl}
+
     def _resolve_params(self) -> dict[str, Any]:
         params: dict[str, Any] = dict(self._params)
         params.update({"extract_flat": "in_playlist", "skip_download": True,
@@ -428,7 +447,7 @@ class YtDlpEngine:
         tls = self._tls
         if getattr(tls, "generation", None) != self._generation:
             self._close_ydl()
-            tls.ydl = yt_dlp.YoutubeDL(dict(self._params))
+            tls.ydl = yt_dlp.YoutubeDL(self._download_params())
             tls.generation = self._generation
         ydl: yt_dlp.YoutubeDL = tls.ydl
         return ydl
@@ -685,6 +704,7 @@ class YtDlpEngine:
             claim = claim_folder(self.store, st, folder, [t["key"] for t in tracks],
                                  lambda f: len(match_files(self.output_dir / f, tracks)))
             pl.folder = claim.folder
+            pl.foreign = claim.foreign
             if claim.folder != folder:
                 self.logger.info(f"📁 Another playlist is already called {folder}: this one's folder is {claim.folder}")
             st.update_meta(name=pl.name, folder=pl.folder, url=pl.link,
@@ -801,7 +821,8 @@ class YtDlpEngine:
                 # Exactly the context yt-dlp gives each entry when it walks a
                 # playlist itself, so %(playlist)s / %(playlist_index)s in the
                 # template come out as they always have.
-                extra_info={**pl.extra, "playlist_index": item.index, "playlist_autonumber": item.index})
+                extra_info={**pl.extra, "playlist_index": item.index, "playlist_autonumber": item.index,
+                            STAGE_FIELD: pl.state.key[-8:] if pl.state else "x"})
         except Exception as e:
             self._handle_failure(item, classify(e), issued, queue)
             return
@@ -866,7 +887,10 @@ class YtDlpEngine:
         a player used to cost three whole downloads, all thrown away (#70)."""
         assert item.pl.state is not None
         st = item.pl.state
-        path = self._promote(ready.staged, ready.target)
+        target = ready.target
+        if target is not None and is_foreign(target, item.pl.foreign):
+            target = free_name(target)      # another playlist's song: beside it, never over it
+        path = self._promote(ready.staged, target)
         # A re-download under a new name replaces the old copy, not joins it.
         replace_superseded(st, item.key, path)
         st.mark(item.key, DONE, file=path, **ready.record)
@@ -923,7 +947,7 @@ class YtDlpEngine:
                 rel = staged.resolve().relative_to(self.staging.resolve())
             except ValueError:
                 return staged   # already outside staging; leave it where it is
-            target = self.output_dir / rel
+            target = self.output_dir / Path(*rel.parts[1:])     # without the playlist's staging folder
         target.parent.mkdir(parents=True, exist_ok=True)
         replace_file(staged, target)
         return target

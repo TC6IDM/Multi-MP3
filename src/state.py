@@ -129,6 +129,12 @@ class RecordSaveError(RecordError):
     """A record that couldn't be written: what happens from here on is forgotten."""
 
 
+def folder_key(folder: str) -> str:
+    """Two folder names with one key can be one folder on disk: to Windows, "Gym",
+    "gym" and "Gym " often are."""
+    return folder.rstrip(" .").casefold()
+
+
 def _backup_of(path: Path) -> Path:
     return path.with_name(path.name + ".bak")
 
@@ -547,10 +553,10 @@ class StateStore:
         name that hasn't run since src/folders.py began to separate them.)
         Tidying then leaves files it doesn't know about alone — they may be the
         other playlist's."""
-        folder = st.folder.casefold()
+        folder = folder_key(st.folder)
         if not folder:
             return False
-        return any(o.folder.casefold() == folder and (o.provider, o.key) != (st.provider, st.key)
+        return any(folder_key(o.folder) == folder and (o.provider, o.key) != (st.provider, st.key)
                    for o in self.everyone())
 
     def reset(self, targets: list[tuple[str, str]] | None = None) -> int:
