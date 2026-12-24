@@ -88,7 +88,7 @@ import { readAnswer } from '../../hooks/permission-rules.mjs';
 import { ensureKeepAwake } from './keep-awake.mjs';
 
 import { REPO, REPO_NAME, OWNER, PROJECT, MILESTONE_ORDER as MILESTONES, LINKED_REPOS, linkedRepoOf, NAME, PREFIX, NEEDS_LIVE_TEXT } from './repo.mjs';
-import { STALE_HOURS, LOOP_STALE_HOURS, DEFAULT_SMALL_AT, DEFAULT_NEW_AT, DEFAULT_STOP_AT, DEFAULT_WEEKLY_NEW_AT, DEFAULT_WEEKLY_STOP_AT, FABLE_LINES, LARGE_WEEKLY_UNDER, DEFAULT_ISSUE_COST, defaultLines, largeSessionAt, until, judge, isLarge, largeAllowed, averageCost, finishRefusal, takenAway, USAGE_FIELD, MEASURED_AFTER, issueUsage, usageNote, sizeAverages, expectedCost, misSized, readingLine, usageLines, decisionsComment, answersSince, answeredTexts, openQuestions, numberQuestions, nowLine, stopReason, wakeAt, pauseLine, withDone, findStalls, stallSummary, transcriptSince, takeable, nothingLeft, TIERS, HANDED_OFF, WATCHED, WATCHED_LABEL, watchedLines, sprintRecord, readRecord, resumableSprint, resumeState, closedSettles, answerPrs, ciResult, bodyDue, labelChanges, sameBody, owedReviews, checksFor, dryWake, DRY_AFTER, clarifyComment, needsClarify, LOCK_FILE, conflictPlan } from './verdict.mjs';
+import { STALE_HOURS, LOOP_STALE_HOURS, DEFAULT_SMALL_AT, DEFAULT_NEW_AT, DEFAULT_STOP_AT, DEFAULT_WEEKLY_NEW_AT, DEFAULT_WEEKLY_STOP_AT, FABLE_LINES, LARGE_WEEKLY_UNDER, DEFAULT_ISSUE_COST, defaultLines, largeSessionAt, until, judge, isLarge, largeAllowed, averageCost, finishRefusal, takenAway, USAGE_FIELD, MEASURED_AFTER, issueUsage, usageNote, sizeAverages, expectedCost, misSized, readingLine, usageLines, decisionsComment, ANSWERERS, answersSince, answeredTexts, openQuestions, outsideQuestions, numberQuestions, nowLine, stopReason, wakeAt, pauseLine, withDone, findStalls, stallSummary, transcriptSince, takeable, nothingLeft, TIERS, HANDED_OFF, WATCHED, WATCHED_LABEL, watchedLines, sprintRecord, readRecord, resumableSprint, resumeState, closedSettles, answerPrs, ciResult, bodyDue, labelChanges, sameBody, owedReviews, checksFor, dryWake, DRY_AFTER, clarifyComment, needsClarify, LOCK_FILE, conflictPlan } from './verdict.mjs';
 // Values a repo may leave out of its config.mjs (DEVICE_LABEL, CHECKS): read by name, so none is an error.
 import * as config from './repo.mjs';
 const DIR = join(tmpdir(), `${PREFIX}-sprint`);
@@ -524,15 +524,24 @@ function openTree() {
 const approvedByOwner = (s, n) => (s?.outsideOk || []).some(a => a.n === n);
 const heldBack = (n, tree, s) => outsideWhy({ author: tree.get(n)?.author, owner: OWNER, isPrivate: tree.isPrivate, approved: approvedByOwner(s, n) });
 
-// What strangers opened and the owner has not said yes to. Numbers and logins only: a title is their text.
-function outsideLines(s, tree) {
-  if (tree.isPrivate === true) return [];
-  const found = [...tree.keys()].filter(n => heldBack(n, tree, s)).map(n => `issue #${n} by @${tree.get(n).author || '(deleted account)'}`);
+// What strangers have open: { list: [{ n, kind, who, approved }], prsRead }. Numbers and logins only: a title is their text.
+function outsideOpen(s, tree) {
+  if (tree.isPrivate === true) return { list: [], prsRead: true };
+  const list = [], add = (kind, n, author) => {
+    if (outsideWhy({ author, owner: OWNER })) list.push({ n, kind, who: author || '(deleted account)', approved: approvedByOwner(s, n) });
+  };
+  for (const n of tree.keys()) add('issue', n, tree.get(n).author);
   try {
-    for (const p of JSON.parse(sh('gh', ['pr', 'list', '--repo', REPO, '--state', 'open', '--limit', '100', '--json', 'number,author'], true) || '[]')) {
-      if (outsideWhy({ author: p.author?.login, owner: OWNER, approved: approvedByOwner(s, p.number) })) found.push(`PR #${p.number} by @${p.author?.login || '(deleted account)'}`);
-    }
-  } catch { found.push('(open PRs could not be read)'); }
+    for (const p of JSON.parse(sh('gh', ['pr', 'list', '--repo', REPO, '--state', 'open', '--limit', '100', '--json', 'number,author'], true) || '[]')) add('PR', p.number, p.author?.login);
+  } catch { return { list, prsRead: false }; }
+  return { list, prsRead: true };
+}
+
+// The ones the owner has not said yes to.
+function outsideLines(s, tree) {
+  const { list, prsRead } = outsideOpen(s, tree);
+  const found = list.filter(o => !o.approved).map(o => `${o.kind} #${o.n} by @${o.who}`);
+  if (!prsRead) found.push('(open PRs could not be read)');
   return found.length ? [`OUTSIDE, not opened by the owner: ${found.join(' · ')}. Tell the owner about each one not told yet, and leave them all alone (no build, checkout, push, merge or close) until they say yes to that number; then \`sprint.mjs approve <n> --said "<their words>"\`.`] : [];
 }
 
@@ -675,7 +684,7 @@ function lateAnswers(s) {
     if (!byTarget.has(k)) {
       try {
         byTarget.set(k, JSON.parse(sh('gh', [a.target[0], 'view', a.target[1], '--repo', REPO, '--json', 'comments'], true)).comments
-          .map(c => ({ login: c.author?.login, association: c.authorAssociation, at: c.createdAt, body: c.body })));
+          .map(c => ({ login: c.author?.login, association: c.authorAssociation, at: c.createdAt, body: c.body })).filter(c => ANSWERERS.has(c.association)));
       } catch { byTarget.set(k, null); }
     }
     const comments = byTarget.get(k);
@@ -981,7 +990,7 @@ if (action === 'aftercompact') {
     `[${PREFIX}-sprint] The conversation was just compacted in the middle of a sprint on ${s.branch}. Before anything else:`,
     `1. Re-read .claude/skills/${PREFIX}-sprint/SKILL.md (the loop, the checkpoint, what the sprint may and may not do).`,
     `2. Run \`node .claude/skills/${PREFIX}-sprint/sprint.mjs status\` and \`sprint.mjs budget\`, then \`git status\` and \`git diff --stat\` to see the work in progress.`,
-    s.current ? `3. Issue #${s.current.n} is in progress: \`gh issue view ${s.current.n}\` (its ticked boxes say what landed), then carry on from the summary's next step.` : '3. No issue is in progress: carry on with `sprint.mjs next`.',
+    s.current ? `3. Issue #${s.current.n} is in progress: \`node .claude/skills/${PREFIX}-issues/work.mjs read ${s.current.n}\` (its ticked boxes say what landed), then carry on from the summary's next step.` : '3. No issue is in progress: carry on with `sprint.mjs next`.',
   ].join('\n');
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } }));
   process.exit(0);
@@ -1217,7 +1226,7 @@ async function listNext(s) {
           writeState(s);
         }
       }
-    } catch { console.log('(the PR\'s comments could not be read; look for answers with gh pr view <PR> --comments)'); }
+    } catch { console.log('(the PR\'s comments could not be read; look for answers with work.mjs read <PR>)'); }
   }
   console.log([queue.length ? `named first: ${queue.map(n => `#${n}`).join(' ')}${only ? ' (only these)' : ''}` : '',
     only ? '' : greedyOn(s) ? 'then yours, unassigned ones, other developers\' who:claude ones, then Claude\'s part of the shared and the owner\'s issues (keep going; never one In Progress under someone else)'
@@ -1663,6 +1672,13 @@ if (action === 'checkpoint') {
         answered = new Set([...answered, ...answeredTexts(comments)]);
       } catch { console.log(`decisions: PR #${thread}'s comments could not be read; questions answered there may be asked again`); }
     }
+    // What strangers have open is asked about at every checkpoint, one question each (the owner, 2026-12-24).
+    try {
+      const outside = outsideOpen(s, openTree());
+      s.questions = outsideQuestions(s.questions || [], outside);
+      if (outside.list.length) console.log(`OUTSIDE, say this in the checkpoint message too: ${outside.list.map(o => `${o.kind} #${o.n} by @${o.who} (${o.approved ? 'the owner said yes to it: say where it stands, and ask for the merge if it is ready' : 'waits for the owner: ask what to do with it'})`).join(' · ')}`);
+      if (!outside.prsRead) console.log('OUTSIDE: the open PRs could not be read; look for ones from other people by hand');
+    } catch { console.log('OUTSIDE: the open issues and PRs could not be read; look for ones from other people by hand'); }
     for (const q of numberQuestions(s.questions || [])) {
       if (!q.answered && answered.has(String(q.text).trim())) q.answered = true;
       // Its issue closed: decided by the work itself, when the question is about that issue (claude-workflow#10).
