@@ -11,14 +11,24 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
-FINISHED = ("completed", "partial", "failed", "cancelled")
+from src.models import CODE_CANCELLED, CODE_OK, CODE_PARTIAL
+
+# How a job ends: these words are its status, its history entry and, as
+# "job.<word>", its last event. The page has labels for each.
+FINISHED = COMPLETED, PARTIAL, FAILED, CANCELLED = ("completed", "partial", "failed", "cancelled")
+
+
+def job_status(exit_code: int, cancelled: bool = False) -> str:
+    """The word for how a run ended. Stop wins: what it cut short isn't a failure."""
+    if cancelled:
+        return CANCELLED
+    return {CODE_OK: COMPLETED, CODE_PARTIAL: PARTIAL, CODE_CANCELLED: CANCELLED}.get(exit_code, FAILED)
 
 
 @dataclass
 class Job:
     job_id: str
-    # "queued", "running", "cancelling", "completed", "partial", "failed", "cancelled"
-    status: str
+    status: str     # "queued", "running", "cancelling", then one of FINISHED
     links: list[str] = field(default_factory=list)
     providers: list[str] = field(default_factory=list)
     parallel: bool = False
@@ -89,7 +99,7 @@ class JobManager:
                         if job.job_id in self._jobs and self._jobs[job.job_id].status not in FINISHED:
                             continue
                         if job.status not in FINISHED:
-                            job.status = "cancelled"
+                            job.status = CANCELLED
                         self._jobs[job.job_id] = job
             except Exception:
                 pass
@@ -167,21 +177,18 @@ class JobManager:
             except ValueError:
                 return 0
 
-    def complete_job(self, exit_code: int, counts: dict[str, int] | None = None) -> Job | None:
-        """Called by the job's own thread once every download has stopped."""
+    def complete_job(self, job_id: str, exit_code: int, counts: dict[str, int] | None = None) -> Job | None:
+        """Called by the job's own thread once every download has stopped.
+
+        Only the current job can end. A call for any other is ignored (None):
+        it used to close whichever job was running at the time.
+        """
         counts = counts or {}
         finished = None
         with self._lock:
-            if self._current_job_id and self._current_job_id in self._jobs:
-                job = self._jobs[self._current_job_id]
-                if self._cancel_event.is_set():
-                    job.status = "cancelled"
-                elif exit_code == 0:
-                    job.status = "completed"
-                elif exit_code == 2:
-                    job.status = "partial"     # some tracks left to do
-                else:
-                    job.status = "failed"
+            if job_id == self._current_job_id and job_id in self._jobs:
+                job = self._jobs[job_id]
+                job.status = job_status(exit_code, cancelled=self._cancel_event.is_set())
                 job.exit_code = exit_code
                 job.done = int(counts.get("done", 0))
                 job.failed = int(counts.get("failed", 0))
@@ -215,7 +222,7 @@ class JobManager:
                     self._queue.remove(target)
                 except ValueError:
                     pass
-                job.status = "cancelled"
+                job.status = CANCELLED
                 job.finished_at = time.time()
             else:
                 return False

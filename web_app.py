@@ -25,7 +25,8 @@ from src import health, loudness, maintenance
 from src import links as links_file
 from src.coordinator import Coordinator
 from src.event_bus import EventBus
-from src.job_manager import Job, JobManager
+from src.job_manager import Job, JobManager, job_status
+from src.models import CODE_FAILED
 from src.notify import notify, run_summary
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio
 from src.songfile import MEDIA_TYPES, is_song
@@ -233,18 +234,18 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
         exit_code = coord.process_all(input_file, job.providers)
     except Exception as e:
         logger.error(f"Job crashed: {e}")
-        exit_code = 1
+        exit_code = CODE_FAILED
     finally:
         input_file.unlink(missing_ok=True)
 
     counts = coord.totals()
-    finished = mgr.complete_job(exit_code, counts)
-    status = finished.status if finished else ("completed" if exit_code == 0 else "failed")
+    finished = mgr.complete_job(job_id, exit_code, counts)
+    status = finished.status if finished else job_status(exit_code)
     title, message = run_summary(status, counts)
     # "Update yt-dlp"-type suggestions ride along to the phone and the Live tab.
     notify(title, "\n".join([message, *coord.advice]), logger)
     bus.push(json.dumps({
-        "type": "job.completed" if status == "completed" else f"job.{status}",
+        "type": f"job.{status}",
         "job_id": job_id, "exit_code": exit_code, "status": status,
         "summary": message, "title": title, "advice": coord.advice,
     }))

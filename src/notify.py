@@ -18,6 +18,8 @@ import logging
 import os
 import urllib.request
 
+from src.job_manager import CANCELLED, COMPLETED, PARTIAL
+
 
 def notify(title: str, message: str, logger: logging.Logger | None = None,
            url: str | None = None) -> bool:
@@ -50,9 +52,9 @@ def run_summary(status: str, counts: dict[str, int]) -> tuple[str, str]:
     done, total = counts.get("done", 0), counts.get("total", 0)
     failed, pending = counts.get("failed", 0), counts.get("pending", 0)
     title = {
-        "completed": "Multi-MP3: all done",
-        "partial": "Multi-MP3: finished with tracks left",
-        "cancelled": "Multi-MP3: stopped",
+        COMPLETED: "Multi-MP3: all done",
+        PARTIAL: "Multi-MP3: finished with tracks left",
+        CANCELLED: "Multi-MP3: stopped",
     }.get(status, "Multi-MP3: run failed")
     if not total:
         return title, f"Run {status}."

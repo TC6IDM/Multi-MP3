@@ -87,7 +87,7 @@ def test_reset_is_refused_while_a_job_runs(client):
     try:
         assert client.post("/api/state/reset", json={}).status_code == 409
     finally:
-        mgr.complete_job(0)
+        mgr.complete_job(mgr.current_job_id, 0)
     assert mgr.get_job(job.job_id).status == "completed"
 
 
