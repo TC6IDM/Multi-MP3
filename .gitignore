@@ -21,3 +21,4 @@ __pycache__/
 # playwright-cli session folders and research scratch: `git add -A` in a sprint must not pick them up
 .playwright-cli/
 .research/
+OVERNIGHT_STATE.md
