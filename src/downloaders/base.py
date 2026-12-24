@@ -17,6 +17,7 @@ import psutil
 from src.downloaders.youtube import YouTubeMatcher
 from src.match import Scored, Want
 from src.settings import Audio
+from src.songfile import RECOVERING
 from src.utils import deno_path, subprocess_env
 
 # High-frequency subprocess output that must never reach the SSE stream.
@@ -295,7 +296,7 @@ class BaseDownloader(ABC):
         # Downloaded under a temporary name and moved into place only when
         # complete, so neither a stale copy nor a half-written file can pass
         # for a recovered track.
-        temp_stem = f".{stem}.recovering"
+        temp_stem = f".{stem}{RECOVERING}"
         temp = out_dir / f"{temp_stem}{self.audio.suffix}"
 
         # Retry chatter belongs to the playlist that owns the track, not the

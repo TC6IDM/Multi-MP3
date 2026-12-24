@@ -12,14 +12,13 @@ Music.
 
 from __future__ import annotations
 
-import os
 import shutil
 import threading
 from pathlib import Path
 
 from mutagen import MutagenError
 
-from src.songfile import is_song, write_tags
+from src.songfile import COPYING, is_song, replace_file, temp_path, write_tags
 from src.state import DONE, StateStore
 
 
@@ -72,7 +71,7 @@ def copy_track(src: Path, dst: Path, tags: dict[str, str] | None = None) -> Path
     the destination is only replaced by a complete copy.
     """
     dst.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dst.with_name(f".{dst.name}.copying")
+    tmp = temp_path(dst, COPYING)
     shutil.copy2(src, tmp)
     try:
         if is_song(src) and tags:
@@ -82,7 +81,7 @@ def copy_track(src: Path, dst: Path, tags: dict[str, str] | None = None) -> Path
                 # A damaged source. The callers skip a copy that fails with an
                 # OSError and download the song instead.
                 raise OSError(f"couldn't tag the copy: {e}") from e
-        os.replace(tmp, dst)
+        replace_file(tmp, dst)
     finally:
         tmp.unlink(missing_ok=True)
     return dst

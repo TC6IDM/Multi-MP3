@@ -35,7 +35,18 @@ from pathlib import Path
 from typing import Any
 
 from src import aac, loudness
-from src.songfile import is_song, read_tag, song_suffix, tags_differ, write_tags
+from src.songfile import (
+    COPYING,
+    FINISHING,
+    PARKED_PREFIX,
+    is_song,
+    read_tag,
+    replace_file,
+    song_suffix,
+    tags_differ,
+    temp_path,
+    write_tags,
+)
 from src.state import DONE, PENDING, PlaylistState
 
 WIDTH = 4
@@ -302,7 +313,7 @@ def finish_file(path: Path, tags: dict[str, str], *, level: bool,
             # measured again on every run to no effect.
             mark = f"+0 (left as is: {e})"
         all_tags[f"TXXX:{loudness.GAIN_TAG}"] = mark
-    tmp = path.with_name(f".{path.name}.finishing")
+    tmp = temp_path(path, FINISHING)
     try:
         tmp.write_bytes(buf)
         if applied and measured is not None:
@@ -318,7 +329,7 @@ def finish_file(path: Path, tags: dict[str, str], *, level: bool,
         now = path.stat()
         if (now.st_mtime_ns, now.st_size) != (before.st_mtime_ns, before.st_size):
             raise OSError("the file changed while it was being finished")
-        loudness.replace_file(tmp, path)
+        replace_file(tmp, path)
         # Keep the download date: it's what Explorer and the phone sort by.
         os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
     finally:
@@ -468,7 +479,7 @@ def _in_removed(path: Path, root: Path) -> bool:
 def _copy(src: Path, dst: Path) -> Path:
     """Copy without ever replacing an existing file, or leaving half of one."""
     dst.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dst.with_name(f".{dst.name}.copying")
+    tmp = temp_path(dst, COPYING)
     try:
         shutil.copy2(src, tmp)
         return _move(tmp, dst)
@@ -596,7 +607,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
         if dst.exists() and dst.resolve() in sources:
             try:
                 spot = _move(src, src.with_name(
-                    f".tidy-{hashlib.sha1(key.encode()).hexdigest()[:10]}{src.suffix}"))
+                    f"{PARKED_PREFIX}{hashlib.sha1(key.encode()).hexdigest()[:10]}{src.suffix}"))
             except OSError as e:
                 warn(f"⚠️ Couldn't rename {src.name}: {e}")
                 continue

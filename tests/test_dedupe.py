@@ -23,6 +23,26 @@ def test_copy_retags_album_and_track_for_the_new_playlist(tmp_path):
     assert not list((tmp_path / "B").glob(".*copying"))
 
 
+def test_a_copy_waits_for_a_player_to_let_go_of_the_old_file(tmp_path, monkeypatch):
+    from src import songfile
+
+    src, dst = tmp_path / "a.mp3", tmp_path / "b.mp3"
+    src.write_bytes(b"new")
+    dst.write_bytes(b"old")
+    real, tries = songfile.os.replace, []
+
+    def locked_once(a, b):
+        tries.append(b)
+        if len(tries) == 1:
+            raise PermissionError("in use")
+        real(a, b)
+
+    monkeypatch.setattr(songfile.os, "replace", locked_once)
+    monkeypatch.setattr(songfile.time, "sleep", lambda s: None)
+    copy_track(src, dst)
+    assert len(tries) == 2 and dst.read_bytes() == b"new"
+
+
 def test_done_index_finds_tracks_from_other_playlists_only(tmp_path):
     store = StateStore(tmp_path)
     st = store.open("soundcloud", "https://soundcloud.com/a/sets/one")

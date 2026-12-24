@@ -23,7 +23,6 @@ import os
 import re
 import shutil
 import subprocess
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -294,15 +293,3 @@ def target_lufs() -> float:
         return float(os.getenv("LEVEL_TARGET_LUFS", "") or DEFAULT_TARGET_LUFS)
     except ValueError:
         return DEFAULT_TARGET_LUFS
-
-
-def replace_file(tmp: Path, path: Path, attempts: int = 5) -> None:
-    """os.replace, retried: Windows refuses while a player has the file open."""
-    for attempt in range(attempts):
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            if attempt == attempts - 1:
-                raise
-            time.sleep(0.3 * (attempt + 1))

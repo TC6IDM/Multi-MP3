@@ -1,4 +1,4 @@
-"""Song files as the app sees them: which files are songs, and their tags.
+"""Song files as the app sees them: which files are songs, how one is replaced, and their tags.
 
 Two containers, one vocabulary. Tags are named by their ID3 frame everywhere
 (TIT2 title, TSOT sort title, …), because that is what the records and plans
@@ -9,6 +9,8 @@ all came through CopyTrans into Apple Music).
 
 from __future__ import annotations
 
+import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +28,43 @@ _FREEFORM = "----:com.apple.iTunes:"
 
 def is_song(path: Path) -> bool:
     return path.suffix.lower() in SONG_SUFFIXES
+
+
+# ── Files on their way somewhere ────────────────────────────────────────
+
+# Every rewrite goes to a hidden file beside the real one and is swapped in when
+# complete. A crash can leave one behind: half a copy of something that is still
+# there, so maintenance.cleanup deletes whatever temp_files() finds.
+FINISHING = ".finishing"        # tags and volume (tidy.finish_file)
+COPYING = ".copying"            # a copy into another playlist or folder
+RECOVERING = ".recovering"      # a YouTube search's download, with yt-dlp's own endings after it
+# Not one of them: a song parked while two swap names (tidy_playlist). It is the
+# only copy there is, so nothing may ever sweep it.
+PARKED_PREFIX = ".tidy-"
+
+
+def temp_path(path: Path, suffix: str) -> Path:
+    return path.with_name(f".{path.name}{suffix}")
+
+
+def temp_files(output_dir: Path) -> list[Path]:
+    """Leftover temp files in the playlist folders."""
+    found: list[Path] = []
+    for pattern in (f"*/.*{FINISHING}", f"*/.*{COPYING}", f"*/.*{RECOVERING}.*"):
+        found += [p for p in output_dir.glob(pattern) if not p.name.startswith(PARKED_PREFIX)]
+    return found
+
+
+def replace_file(tmp: Path, path: Path, attempts: int = 5) -> None:
+    """os.replace, retried: Windows refuses while a player has the file open."""
+    for attempt in range(attempts):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.3 * (attempt + 1))
 
 
 def song_suffix(name: str | Path | None) -> str:

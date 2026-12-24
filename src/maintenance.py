@@ -14,7 +14,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from src.songfile import is_song
+from src.songfile import is_song, temp_files
 from src.utils import deno_path, spotdl_command, spotdl_python
 
 # yt-dlp's extractors break whenever a site changes, and a fix usually ships
@@ -144,10 +144,9 @@ def cleanup(output_dir: Path, busy: bool = False, error_age_days: int = 30) -> d
             pass
     if not busy:
         # Half-written temp copies a crash left beside the real file (tagging,
-        # levelling, duplicate copies). The real file was never touched.
-        for pattern in ("*/.*.finishing", "*/.*.copying"):
-            for p in output_dir.glob(pattern):
-                rm(p)
+        # levelling, copies, a recovery download). The real file was never touched.
+        for p in temp_files(output_dir):
+            rm(p)
         # spotdl killed mid-song leaves its download (.webm) and cover art
         # (.webp) beside the MP3s, and never comes back for them. A day old,
         # so a spotdl run still going in another process keeps its files.
@@ -176,7 +175,7 @@ def folder_stats(folder: Path) -> tuple[int, int]:
     count = size = 0
     try:
         for p in folder.iterdir():
-            if is_song(p):
+            if is_song(p) and not p.name.startswith("."):
                 try:
                     size += p.stat().st_size
                     count += 1
