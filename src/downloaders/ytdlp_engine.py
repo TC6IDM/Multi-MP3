@@ -891,7 +891,7 @@ class YtDlpEngine:
         # which another playlist may have (src/folders.py).
         target = (self.output_dir / pl.folder / (plan.name or staged.name)) if pl.folder else None
         if finished:
-            record |= {"tagged": plan.sig, "gain": finished.gain}
+            record |= {"tagged": plan.sig, "gain": finished.gain, "target": finished.target}
         item.ready = _Ready(staged, target, record)
         item.attempts = 0       # the download worked: what follows is a new thing to try
         return self._place(item, item.ready)

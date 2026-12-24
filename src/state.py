@@ -374,6 +374,7 @@ class PlaylistState:
                     # and it came from the source unless `match=` says YouTube.
                     t.pop("tagged", None)
                     t.pop("gain", None)
+                    t.pop("target", None)
                     t.pop("match", None)
             elif status == FAILED:
                 t["attempts"] = int(t.get("attempts") or 0) + 1
@@ -397,18 +398,17 @@ class PlaylistState:
 
         `file=` re-points the track at a renamed or moved file.
         """
-        with self._lock:
-            t = self.data["tracks"].get(key)
-            if t is None:
-                return
-            for k, v in fields.items():
-                t[k] = self._rel(v) if k == "file" and v else v
+        self._note(self.data["tracks"], key, fields)
 
-    def note_removed(self, key: str, file: Path) -> None:
+    def note_removed(self, key: str, **fields: Any) -> None:
+        """The same, for a track that left the playlist."""
+        self._note(self.data.get("removed") or {}, key, fields)
+
+    def _note(self, tracks: dict[str, dict[str, Any]], key: str, fields: dict[str, Any]) -> None:
         with self._lock:
-            t = (self.data.get("removed") or {}).get(key)
+            t = tracks.get(key)
             if t is not None:
-                t["file"] = self._rel(file)
+                t.update({k: self._rel(v) if k == "file" and v else v for k, v in fields.items()})
 
     def heal(self) -> int:
         """Send done tracks whose file has since been deleted back to pending.

@@ -171,7 +171,8 @@ The files are made to be copied onto an iPhone and played in Apple Music:
 - **Title:** just the song's name. No uploader in front, and no `(Official Video)`, `[FREE DL]` or `.wav` left over from the upload. An `Artist - Song` upload title is split, and the artist goes in the artist tag.
 - **Sort title:** `(0001) Song`. Apple Music sorts by this, so a playlist sorted by title plays in playlist order, while the title you see stays clean.
 - **Album:** for SoundCloud and YouTube, the playlist is the album (with one album artist, so it doesn't split up), and the position is the track number. Spotify songs keep their real album and artwork.
-- **Volume:** every track is evened out to −14 LUFS, so a loud club master doesn't follow a quiet upload at twice the volume. It's done the way mp3gain and aacgain do it, by adjusting the file's own gain values in 1.5 dB steps: **lossless**, nothing is re-encoded, and it works in every player (Apple Music ignores ReplayGain tags, and Sound Check isn't run on files copied over with CopyTrans). The change is recorded in a `MULTIMP3_GAIN` tag and checked with ffmpeg before the file is replaced. Set `LEVEL_VOLUME=0` to turn it off, `LEVEL_TARGET_LUFS` to change the target.
+- **Volume:** every track is evened out to −14 LUFS, so a loud club master doesn't follow a quiet upload at twice the volume. It's done the way mp3gain and aacgain do it, by adjusting the file's own gain values in 1.5 dB steps: **lossless**, nothing is re-encoded, and it works in every player (Apple Music ignores ReplayGain tags, and Sound Check isn't run on files copied over with CopyTrans). The change is recorded in a `MULTIMP3_GAIN` tag and checked with ffmpeg before the file is replaced. Set `LEVEL_VOLUME=0` to turn it off, `LEVEL_TARGET_LUFS` to change the target: songs you have move to the new one the next time their playlist runs.
+- **Don't like it?** Set `LEVEL_VOLUME=0` in `.env`, restart, and press **Remove levelling** on the System tab. Every song gets back exactly the volume it was downloaded with.
 
 New downloads arrive finished. Files already on disk are renamed the next time their playlist runs, and are tagged and levelled in the background. That's a one-off for the library, at a second or two a song. **Stop** leaves the rest for the next run.
 
@@ -277,7 +278,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── ratelimit.py              # shared adaptive rate limiter
 │   ├── dedupe.py                 # download each track once, copy into other playlists
 │   ├── tidy.py                   # "(0001) Song.m4a", clean tags, _removed/, background finishing
-│   ├── loudness.py               # lossless volume levelling (global gain); aac.py does .m4a
+│   ├── loudness.py               # lossless volume levelling (global gain); aac.py does .m4a, unlevel.py undoes it
 │   ├── health.py                 # failure trends → "update yt-dlp" advice
 │   ├── links.py                  # links.txt ↔ the Links tab, keeping its shape
 │   ├── settings.py               # speed presets + environment overrides

@@ -71,7 +71,7 @@ def test_a_setting_that_isnt_a_number_is_the_default(monkeypatch):
     monkeypatch.setenv("LEVEL_WORKERS", "all")
     assert lane("youtube") == usual and settings.env_rate_override("youtube") is None
     assert lane("spotify").threads == 6
-    assert loudness.target_lufs() == loudness.DEFAULT_TARGET_LUFS and tidy._default_workers() >= 1
+    assert loudness.target_lufs() == loudness.DEFAULT_TARGET_LUFS and tidy.default_workers() >= 1
     for text, tries in (("many", 3), ("", 3), ("0", 1), ("-2", 1), (" 5 ", 5)):
         monkeypatch.setenv("YOUTUBE_MAX_ATTEMPTS", text)
         assert settings.env_int("YOUTUBE_MAX_ATTEMPTS", 3) == tries

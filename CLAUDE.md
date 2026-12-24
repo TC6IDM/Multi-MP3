@@ -109,6 +109,7 @@ main.py / web_app.py
 | `src/folders.py` | Which folder a playlist gets when another has its name (`claim_folder`). |
 | `src/songfile.py` | Which files count as songs (`.mp3`, `.m4a`), and reading/writing their tags in either container. |
 | `src/loudness.py` | Lossless levelling: ffmpeg ebur128 measure, MP3 global_gain shift (mp3gain's method). |
+| `src/unlevel.py` | System's "Remove levelling": every song on record back to its own volume, exactly. |
 | `src/aac.py` / `src/aac_tables.py` | The same for .m4a: walks the AAC bitstream to find each global gain (aacgain's method). |
 | `src/match.py` | Pure scoring of YouTube search results against a wanted song (title, length, artist, version words); `ACCEPT` threshold. |
 | `src/health.py` | Per-provider failure history in `.cache/health.json` → "update yt-dlp" advice. |
@@ -241,6 +242,10 @@ earlier versions are renamed the first time their playlist runs.
   run tries again; only real silence is `+0` (#120). New engine downloads are finished in staging before `_promote`;
   everything else goes through the `Finisher` pool, which the run waits for at
   the end (Stop leaves the rest for next run).
+- **Undoing it** (#131): the marker holds all steps applied and the target, so another
+  `LEVEL_TARGET_LUFS` levels a song again from where it is, and "Remove levelling" on System
+  takes the steps off again. Only with `LEVEL_VOLUME=0`: the next run would put them back.
+  Nothing else may write meanwhile, so runs and resets are refused until it is done.
 - **Levelling an .m4a** (`src/aac.py`): the second channel's gain sits after the first
   channel's last Huffman codeword, so each frame has to be read, ~1.5 s of pure Python a
   song. That was slower than two providers download, and it held up the web page, so it runs

@@ -29,7 +29,9 @@ import shutil
 import threading
 import time
 import unicodedata
+from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -287,6 +289,24 @@ class Finished:
     gain: int | None        # 1.5 dB steps applied (None: volume not looked at)
     changed: bool
     problem: str = ""       # why the volume couldn't be measured (tried again next run)
+    target: float | None = None     # the loudness it was levelled to
+
+
+@contextmanager
+def _rewritten(path: Path, before: os.stat_result) -> Iterator[Path]:
+    """A file to write the new version of this song in. Swapped in when the
+    block ends well and the song is still as it was `before`."""
+    tmp = temp_path(path, FINISHING)
+    try:
+        yield tmp
+        now = path.stat()
+        if (now.st_mtime_ns, now.st_size) != (before.st_mtime_ns, before.st_size):
+            raise OSError("the file changed while it was being finished")
+        replace_file(tmp, path)
+        # Keep the download date: it's what Explorer and the phone sort by.
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def finish_file(path: Path, tags: dict[str, str], *, level: bool,
@@ -295,12 +315,14 @@ def finish_file(path: Path, tags: dict[str, str], *, level: bool,
 
     The new version is built next to the file and swapped in only when it is
     complete — and, if the volume changed, only once ffmpeg confirms it
-    decodes exactly as much louder or quieter as intended.
+    decodes exactly as much louder or quieter as intended. A song levelled to
+    another target starts from the volume it has now.
     """
     gain = loudness.read_gain(path)
-    need_level = level and gain is None
+    was = None if gain is None else loudness.read_target(path)
+    need_level = level and was != target
     if not need_level and not tags_differ(path, tags):
-        return Finished(gain, False)
+        return Finished(gain, False, target=was)
 
     before = path.stat()
     measured, problem = None, ""
@@ -308,23 +330,22 @@ def finish_file(path: Path, tags: dict[str, str], *, level: bool,
         try:
             measured = loudness.measure(path)
         except loudness.MeasureError as e:
-            # The tags still go in, but no gain: unmarked, it is tried again.
+            # The tags still go in, but no new gain: unmarked, it is tried again.
             need_level, problem = False, str(e)
             if not tags_differ(path, tags):
-                return Finished(None, False, problem)
+                return Finished(gain, False, problem, was)
     buf = bytearray(path.read_bytes())
     applied, all_tags = 0, dict(tags)
     if need_level:
         try:
             applied = loudness.shift_gain(buf, loudness.plan_steps(measured, target)) if measured else 0
-            mark = loudness.gain_text(applied, measured)
+            mark = loudness.gain_text((gain or 0) + applied, measured, target=target)
         except aac.UnsupportedError as e:
             # A kind of AAC nobody serves today. Marked, or it would be
             # measured again on every run to no effect.
-            mark = loudness.gain_text(0, None, f"left as is: {e}")
+            mark = loudness.gain_text(gain or 0, None, f"left as is: {e}", target)
         all_tags[f"TXXX:{loudness.GAIN_TAG}"] = mark
-    tmp = temp_path(path, FINISHING)
-    try:
+    with _rewritten(path, before) as tmp:
         tmp.write_bytes(buf)
         if applied and measured is not None:
             after = loudness.measure(tmp)      # a MeasureError leaves the file as it was
@@ -335,17 +356,27 @@ def finish_file(path: Path, tags: dict[str, str], *, level: bool,
                 tmp.write_bytes(path.read_bytes())
                 applied = 0
                 all_tags[f"TXXX:{loudness.GAIN_TAG}"] = \
-                    loudness.gain_text(0, None, "left as is: level check failed")
+                    loudness.gain_text(gain or 0, None, "left as is: level check failed", target)
         write_tags(tmp, all_tags)
-        now = path.stat()
-        if (now.st_mtime_ns, now.st_size) != (before.st_mtime_ns, before.st_size):
-            raise OSError("the file changed while it was being finished")
-        replace_file(tmp, path)
-        # Keep the download date: it's what Explorer and the phone sort by.
-        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
-    finally:
-        tmp.unlink(missing_ok=True)
-    return Finished(applied if need_level else gain, True, problem)
+    if need_level:
+        gain, was = (gain or 0) + applied, target
+    return Finished(gain, True, problem, was)
+
+
+def unlevel_file(path: Path) -> bool:
+    """Give a song the volume it was downloaded with, and take the mark off.
+    False if levelling never changed it. Raises if it can't be done exactly."""
+    gain = loudness.read_gain(path)
+    if not gain:
+        return False
+    before = path.stat()
+    buf = bytearray(path.read_bytes())
+    if loudness.shift_gain(buf, -gain) != -gain:
+        raise OSError("its volume can't be turned back by as much as it was changed")
+    with _rewritten(path, before) as tmp:
+        tmp.write_bytes(buf)
+        write_tags(tmp, {f"TXXX:{loudness.GAIN_TAG}": ""})
+    return True
 
 
 # ── Tidying a playlist folder ───────────────────────────────────────────
@@ -525,7 +556,7 @@ def _reclaim_parked(st: PlaylistState, folder: Path, foreign: set[Path], warn: A
         if own is not None and own.is_file():
             continue            # it has a file: the one fetched again since
         if st.track(key) is None:
-            st.note_removed(key, path)
+            st.note_removed(key, file=path)
         else:
             if not t.get("file"):       # heal() took it for deleted (a reset keeps the name)
                 st.mark(key, DONE, save=False)
@@ -591,7 +622,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
         except OSError as e:
             warn(f"⚠️ Couldn't move {path.name} to {REMOVED_DIR}/: {e}")
             continue
-        st.note_removed(key, new)
+        st.note_removed(key, file=new)
         moved(path, new)
         report.removed += 1
 
@@ -770,7 +801,7 @@ def replace_superseded(st: PlaylistState, key: str, new: Path) -> None:
 
 # ── Finishing in the background ─────────────────────────────────────────
 
-def _default_workers() -> int:
+def default_workers() -> int:
     try:
         n = int(os.getenv("LEVEL_WORKERS", "") or 0)
     except ValueError:
@@ -797,7 +828,7 @@ class Finisher:
             logger.warning("⚠️ ffmpeg isn't on PATH, so songs are tagged but their volume isn't evened out. "
                            "Once it's there, the next run catches up.")
         self.target = loudness.target_lufs()
-        self._pool = ThreadPoolExecutor(max_workers=workers or _default_workers(),
+        self._pool = ThreadPoolExecutor(max_workers=workers or default_workers(),
                                         thread_name_prefix="finish")
         self._lock = threading.Lock()
         self._queued: set[tuple[str, str, str]] = set()
@@ -812,7 +843,8 @@ class Finisher:
     def needs(self, st: PlaylistState, t: dict[str, Any]) -> bool:
         if t.get("status") != DONE or not t.get("file"):
             return False
-        if self.level and t.get("gain") is None:
+        if self.level and (t.get("gain") is None or self.target != (
+                loudness.DEFAULT_TARGET_LUFS if t.get("target") is None else t["target"])):
             return True
         return t.get("tagged") != plan_for_file(st, t).sig
 
@@ -856,7 +888,7 @@ class Finisher:
             return
         if result.problem:
             self.logger.debug(f"Couldn't measure the volume of {path.name}: {result.problem}")
-        st.note(key, tagged=plan.sig, gain=result.gain)
+        st.note(key, tagged=plan.sig, gain=result.gain, target=result.target)
         with self._lock:
             self.done += 1
             if result.gain:

@@ -35,6 +35,7 @@ from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio
 from src.site_guard import SiteGuard
 from src.songfile import MEDIA_TYPES, is_song
 from src.state import FAILED, PENDING, UNAVAILABLE, StateStore
+from src.unlevel import Unleveller, levelled
 from src.utils import deno_path, get_spotify_creds, provider_for, spotdl_command
 from src.web_handler import SSELogHandler
 from src.web_progress import WebProgress
@@ -50,6 +51,7 @@ BUS_GRACE_SECONDS = 15 * 60
 SHUTDOWN_SECONDS = 45
 # The running job's thread, for a server that is closing to wait for.
 _job_thread: threading.Thread | None = None
+_unleveller = Unleveller()
 
 
 def _stop_for_good() -> None:
@@ -59,6 +61,7 @@ def _stop_for_good() -> None:
     doing. After "docker compose up --build" during a Spotify run, the songs it
     had set aside stayed out of their folder until the next one (#167).
     """
+    _unleveller.stop(SHUTDOWN_SECONDS)      # never beside a run, so there is only one to wait for
     mgr = JobManager()
     for job in mgr.queued():        # first, or the next one starts when this one ends
         mgr.cancel_job(job.job_id)
@@ -457,6 +460,7 @@ def api_put_links(data: dict[str, Any]):
 
 @app.post("/api/jobs")
 async def api_create_job(data: dict[str, Any]):
+    _refuse_while_unlevelling()
     mgr = JobManager()
     links_text = data.get("links", "")
     links = parse_link_text(links_text or _read_links())
@@ -586,7 +590,14 @@ def _refuse_while_running() -> None:
     # Records are written by the running job from its own in-memory copy, so
     # an edit made here meanwhile would be silently overwritten.
     if JobManager().is_running():
-        raise HTTPException(status_code=409, detail="Wait for the current download to finish")
+        raise HTTPException(status_code=409, detail="Wait for the current download to finish first.")
+    _refuse_while_unlevelling()
+
+
+def _refuse_while_unlevelling() -> None:
+    if _unleveller.running:
+        raise HTTPException(status_code=409, detail="Songs are being turned back to their own volume. "
+                                                    "Wait for that to finish first.")
 
 
 def _targets(data: dict[str, Any] | None) -> list[tuple[str, str]] | None:
@@ -777,7 +788,22 @@ def api_update_ytdlp():
 
 @app.post("/api/system/cleanup")
 def api_cleanup():
-    return maintenance.cleanup(DEFAULT_OUTPUT, busy=JobManager().is_running())
+    return maintenance.cleanup(DEFAULT_OUTPUT, busy=JobManager().is_running() or _unleveller.running)
+
+
+@app.get("/api/system/levelling")
+def api_levelling():
+    return {"enabled": loudness.enabled(), "songs": levelled(StateStore(DEFAULT_OUTPUT)), **_unleveller.status()}
+
+
+@app.post("/api/system/remove-levelling")
+def api_remove_levelling():
+    _refuse_while_running()
+    if loudness.enabled():
+        raise HTTPException(status_code=400, detail="Set LEVEL_VOLUME=0 and restart the app first, "
+                                                    "or the next run levels every song again.")
+    _unleveller.start(StateStore(DEFAULT_OUTPUT), logging.getLogger("multi-mp3"))
+    return _unleveller.status()
 
 
 @app.post("/api/system/test-notification")

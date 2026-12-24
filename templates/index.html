@@ -139,6 +139,15 @@
   </div>
 
   <div class="sys-block">
+    <h2>Volume levelling</h2>
+    <p id="level-text">Loading…</p>
+    <div class="sys-actions">
+      <button id="btn-unlevel" class="btn" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-rotate"/></svg>Remove levelling</button>
+      <span id="level-result" class="result" role="status"></span>
+    </div>
+  </div>
+
+  <div class="sys-block">
     <h2>Housekeeping</h2>
     <p>Removes leftovers: finished jobs' input files, spotdl error lists older than 30 days, and downloads interrupted part-way. Your music and progress records are never touched.</p>
     <div class="sys-actions">
@@ -229,7 +238,6 @@ function extLink(href, text, cls) {
   return a;
 }
 // 409: the server refuses to touch records or yt-dlp while a run uses them.
-function apiErrorText(e) { return e.status === 409 ? 'Wait for the current download to finish first.' : e.message; }
 
 function confirmDialog({ title, body, ok = 'OK' }) {
   const dlg = $('confirm');
@@ -1553,7 +1561,7 @@ async function retryAndRun(items) {
   try {
     const r = await api('/api/state/retry', { method: 'POST', body: { targets: items.map(i => ({ provider: i.provider, key: i.key })) } });
     toast(`Retrying ${plural(r.tracks, 'track')}.`);
-  } catch (e) { toast(apiErrorText(e), 'bad'); return; }
+  } catch (e) { toast(e.message, 'bad'); return; }
   const byProvider = [...new Set(items.map(i => i.provider))];
   launchJob(items.map(i => i.url).join('\n'), byProvider);
 }
@@ -1570,7 +1578,7 @@ async function resetProgress(targets, name) {
   try {
     const r = await api('/api/state/reset', { method: 'POST', body: targets ? { targets } : {} });
     toast(`Reset ${plural(r.reset, 'playlist')}. Run it again to re-download.`);
-  } catch (e) { toast(apiErrorText(e), 'bad'); }
+  } catch (e) { toast(e.message, 'bad'); }
   loadLibrary(true);
 }
 $('btn-reset-all').addEventListener('click', () => resetProgress(null));
@@ -1699,7 +1707,40 @@ async function loadSystem(check) {
     health.appendChild(n);
   }
   renderNotifyButton();
+  loadLevelling();
 }
+let _levelTimer = 0;
+async function loadLevelling() {
+  clearTimeout(_levelTimer);
+  let v;
+  try { v = await api('/api/system/levelling'); } catch (e) { setText($('level-text'), e.message); return; }
+  setText($('level-text'), v.enabled
+    ? 'Every song is turned up or down to the same loudness, without re-encoding it. To undo that, set LEVEL_VOLUME=0 in .env and restart the app: a button here then gives every song its own volume back.'
+    : v.songs ? `Levelling is off, but ${plural(v.songs, 'song')} still ${v.songs === 1 ? 'has' : 'have'} the volume it gave them. They can get their own back, exactly as downloaded. Songs already on your phone don’t change: copy them again.`
+    : 'Levelling is off, and every song has its own volume.');
+  $('btn-unlevel').hidden = v.enabled || !(v.songs || v.running);
+  $('btn-unlevel').disabled = v.running;
+  const out = $('level-result');
+  out.className = 'result' + (v.running || !v.total ? '' : v.failed ? ' bad' : ' ok');
+  if (v.running) {
+    setText(out, 'Turning songs back…');
+    setText($('level-text'), `${v.done} of ${plural(v.total, 'song')} checked.`);
+    if (!$('panel-system').hidden) _levelTimer = setTimeout(loadLevelling, 1000);
+  } else if (v.total) {
+    setText(out, `Turned back ${plural(v.restored, 'song')}.` + (v.failed
+      ? ` ${plural(v.failed, 'song')} couldn’t be changed. Close them in your player or CopyTrans, then try again.` : ''));
+  }
+}
+$('btn-unlevel').addEventListener('click', async () => {
+  const ok = await confirmDialog({
+    title: 'Give every song its own volume back?',
+    body: 'Loud songs will be loud again and quiet ones quiet. Nothing is downloaded or re-encoded. Downloads wait until it is done.',
+    ok: 'Remove levelling',
+  });
+  if (!ok) return;
+  try { await api('/api/system/remove-levelling', { method: 'POST' }); } catch (e) { toast(e.message, 'bad'); }
+  loadLevelling();
+});
 $('btn-check-update').addEventListener('click', () => loadSystem(true));
 $('btn-update-ytdlp').addEventListener('click', async () => {
   const out = $('update-result');
@@ -1714,7 +1755,7 @@ $('btn-update-ytdlp').addEventListener('click', async () => {
       : 'Update failed: ' + r.error);
   } catch (e) {
     out.className = 'result bad';
-    setText(out, apiErrorText(e));
+    setText(out, e.message);
   }
   $('btn-update-ytdlp').disabled = false;
   loadSystem();

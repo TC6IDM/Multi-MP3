@@ -12,8 +12,9 @@ i.e. 1.5 dB. Shifting every granule by the same amount turns the whole track up
 or down in 1.5 dB steps with no decoding or re-encoding — nothing is lost, and
 every player hears the result. AAC (.m4a) has the same gain in 1.5 dB steps,
 only harder to find: src/aac.py. The step count goes into a TXXX tag
-(MULTIMP3_GAIN), which marks the file as levelled and would let the change be
-undone exactly.
+(MULTIMP3_GAIN) with the loudness it was levelled to, which marks the file as
+done, lets another target start over from there, and lets the change be undone
+exactly (src/unlevel.py).
 """
 
 from __future__ import annotations
@@ -276,15 +277,23 @@ def read_gain(path: Path) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def gain_text(steps: int, loudness: Loudness | None, note: str = "") -> str:
-    """The tag value: steps applied, then what the file measured beforehand, or
-    a note on why it was left as it is. read_gain needs the number first."""
-    if note:
-        return f"{steps:+d} ({note})"
-    if loudness is None:
-        return f"{steps:+d} (silent)"
-    db = f"{steps * STEP_DB:+.1f} dB"
-    return f"{steps:+d} ({db}; was {loudness.lufs:.1f} LUFS, peak {loudness.peak_dbfs:.1f} dBFS)"
+def read_target(path: Path) -> float:
+    """The loudness a levelled file was levelled to. Files from before it was
+    written down (#131) got the default, unless someone had changed it: those
+    are measured once more, and found to be right."""
+    m = re.search(r"target (-?\d+(?:\.\d+)?)\)$", read_tag(path, f"TXXX:{GAIN_TAG}"))
+    return float(m.group(1)) if m else DEFAULT_TARGET_LUFS
+
+
+def gain_text(steps: int, loudness: Loudness | None, note: str = "",
+              target: float = DEFAULT_TARGET_LUFS) -> str:
+    """The tag value: all steps applied so far, then what the file measured
+    before this time, or a note on why it was left as it is, and the target.
+    read_gain needs the number first, read_target the target last."""
+    if not note:
+        note = "silent" if loudness is None else (
+            f"{steps * STEP_DB:+.1f} dB; was {loudness.lufs:.1f} LUFS, peak {loudness.peak_dbfs:.1f} dBFS")
+    return f"{steps:+d} ({note}; target {target:g})"
 
 
 def enabled() -> bool:
