@@ -2,6 +2,10 @@ name: Feature or change
 description: Something new, or a change to how something works
 labels: ["type:feature"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Everybody can read this page, and a screenshot shows your playlist names: crop it if you mind.
   - type: textarea
     id: what
     attributes:
