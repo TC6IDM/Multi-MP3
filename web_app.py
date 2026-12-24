@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import functools
 import hashlib
 import json
 import logging
 import os
 import secrets
 import threading
+import time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -406,8 +408,14 @@ def playlist_page(name: str):
 
 # ── Status & links ───────────────────────────────────────────────────
 
+@functools.lru_cache(maxsize=1)
+def _spotdl_found(_minute: int) -> bool:
+    """Looked for once a minute, not at every poll of every open page (#159)."""
+    return bool(spotdl_command())
+
+
 @app.get("/api/status")
-async def api_status():
+def api_status():
     mgr = JobManager()
     job = mgr.get_job(mgr.current_job_id) if mgr.current_job_id else None
     return {
@@ -417,7 +425,7 @@ async def api_status():
         "queue": [{"job_id": j.job_id, "links": len(j.links), "providers": j.providers,
                    "speed": j.speed, "created_at": j.created_at} for j in mgr.queued()],
         "queue_paused": mgr.queue_paused,
-        "spotdl": bool(spotdl_command()),
+        "spotdl": _spotdl_found(int(time.monotonic() // 60)),
         "deno": bool(deno_path()),
         "providers": list(PROVIDERS),
         "speeds": list(SPEEDS),

@@ -416,6 +416,19 @@ async function pollStatus() {
   firstPoll = false;
 }
 
+// Every 3 s while somebody looks or a run is on. A tab nobody sees, on a phone in
+// a pocket too, asked just as often around the clock.
+let pollRound = 0;
+async function keepPolling() {
+  const round = ++pollRound;          // a new start ends the old one, also halfway through an answer
+  await pollStatus();
+  const wait = document.visibilityState === 'visible' || isBusy() ? 3000 : 30000;
+  setTimeout(() => { if (round === pollRound) keepPolling(); }, wait);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') keepPolling();
+});
+
 let envKey = '';
 function renderEnvWarnings(s) {
   const warnings = [];
@@ -1869,9 +1882,8 @@ $('btn-test-notify').addEventListener('click', async () => {
 
 loadLinks();
 selectTab(START_TAB || 'links');
-pollStatus();
 loadReportCount();
-setInterval(pollStatus, 3000);
+keepPolling();
 </script>
 </body>
 </html>
