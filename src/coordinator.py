@@ -212,6 +212,8 @@ class Coordinator:
         """Suggest a yt-dlp update when tracks failed far more than usual."""
         try:
             from src.maintenance import versions
+            if not health.assess(self.output_dir, None, None, providers):
+                return              # asking for the versions starts two programs (#77)
             v = versions()
             found = health.assess(self.output_dir, v.get("yt_dlp"), v.get("spotdl_yt_dlp"), providers)
         except Exception as e:

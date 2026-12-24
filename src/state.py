@@ -579,6 +579,11 @@ class PlaylistState:
 _summaries: dict[Path, tuple[tuple[int, int, int], dict[str, Any]]] = {}
 
 
+def _file_id(path: Path) -> tuple[int, int, int]:
+    stat = path.stat()
+    return stat.st_mtime_ns, stat.st_size, stat.st_ino
+
+
 class StateStore:
     """All playlist records under one output directory."""
 
@@ -587,6 +592,8 @@ class StateStore:
         self.root = output_dir.resolve()
         self.dir = self.root / STATE_DIR
         self._open: dict[tuple[str, str], PlaylistState] = {}
+        # Records nobody here opened, as everyone() read them, and what their file was then.
+        self._others: dict[Path, tuple[tuple[int, int, int], PlaylistState | None]] = {}
         self._lock = threading.Lock()
         # Which folder each playlist was given in this run (src/folders.py).
         self.claims: dict[tuple[str, str], str] = {}
@@ -641,11 +648,10 @@ class StateStore:
         path = self.path_for(provider, key)
         try:
             # Before reading: a save in between then only means reading it once more.
-            stat = path.stat()
+            seen = _file_id(path)
         except OSError:
             _summaries.pop(path, None)
             return None
-        seen = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
         known = _summaries.get(path)
         if known is None or known[0] != seen:
             st = self._saved(path, provider, key)
@@ -661,10 +667,27 @@ class StateStore:
 
     def everyone(self) -> list[PlaylistState]:
         """Every record: this run's own copies, which can be ahead of the disk,
-        and the rest as saved."""
+        and the rest as saved. Those are only to be read: the next caller gets them too.
+
+        Each playlist of a run asks for this three times. With 61 playlists of 1,000
+        songs, reading them all took a second every time (#77)."""
         with self._lock:
             live = dict(self._open)
-        return [*live.values(), *(st for st in self.all() if (st.provider, st.key) not in live)]
+        found = list(live.values())
+        for path in self._files():
+            if (path.parent.name, path.stem) in live:
+                continue
+            try:
+                seen = _file_id(path)
+            except OSError:
+                continue
+            known = self._others.get(path)
+            if known is None or known[0] != seen:
+                st = self._saved(path, path.parent.name, path.stem)
+                known = self._others[path] = (seen, None if st is None or st.is_new else st)
+            if known[1] is not None:
+                found.append(known[1])
+        return found
 
     def shares_folder(self, st: PlaylistState) -> bool:
         """Does another playlist's record use this playlist's folder too?

@@ -127,3 +127,19 @@ def test_a_source_renamed_during_the_copy_is_still_trusted(tmp_path):
     idx.moved(old, new)
     idx.drop("soundcloud", "111", old)                     # the copy of the old name failed
     assert idx.find("soundcloud", "111") == new
+
+
+def test_the_index_follows_a_file_through_its_renames(tmp_path):
+    a, b, c = (tmp_path / f"{n}.mp3" for n in "abc")
+    c.write_bytes(b"x")
+    idx = DoneIndex(StateStore(tmp_path))
+    idx.add("youtube", "1", a)
+    idx.add("youtube", "2", a)
+    idx.add("youtube", "1", tmp_path / "later.mp3")         # the first copy stays
+    idx.moved(a, b)
+    idx.moved(tmp_path / "unknown.mp3", a)
+    idx.moved(b, c)
+    assert idx.find("youtube", "1") == idx.find("youtube", "2") == c
+    idx.drop("youtube", "1", c)
+    idx.moved(c, a)
+    assert idx.find("youtube", "1") is None and len(idx) == 1

@@ -31,7 +31,10 @@ class DoneIndex:
     def __init__(self, store: StateStore) -> None:
         self._lock = threading.Lock()
         self._files: dict[tuple[str, str], Path] = {}
-        for st in store.all():
+        # The same the other way around. Every rename used to look through all of
+        # the library's songs, and the first tidy renames them all (#77).
+        self._ids: dict[Path, set[tuple[str, str]]] = {}
+        for st in store.everyone():
             self.add_all(st)
 
     def add_all(self, st: PlaylistState) -> None:
@@ -54,9 +57,11 @@ class DoneIndex:
         return path
 
     def add(self, provider: str, track_id: str | None, path: Path) -> None:
-        if track_id:
-            with self._lock:
-                self._files.setdefault((provider, str(track_id)), path)
+        key = (provider, str(track_id))
+        with self._lock:
+            if track_id and key not in self._files:
+                self._files[key] = path
+                self._ids.setdefault(path, set()).add(key)
 
     def drop(self, provider: str, track_id: str | None, path: Path) -> None:
         """Stop trusting a source that could not be copied or retagged (#72).
@@ -67,13 +72,15 @@ class DoneIndex:
         with self._lock:
             if track_id and self._files.get(key) == path:
                 del self._files[key]
+                self._ids[path].discard(key)
 
     def moved(self, old: Path, new: Path) -> None:
         """Follow a file that was renamed or moved (tidying, _removed/)."""
         with self._lock:
-            for k, p in self._files.items():
-                if p == old:
-                    self._files[k] = new
+            keys = self._ids.pop(old, set())
+            self._files.update(dict.fromkeys(keys, new))
+            if keys:
+                self._ids.setdefault(new, set()).update(keys)
 
     def __len__(self) -> int:
         return len(self._files)

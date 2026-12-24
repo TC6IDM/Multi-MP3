@@ -364,3 +364,26 @@ def test_songs_can_be_marked_while_the_record_is_written(tmp_path, monkeypatch):
     assert st.track("1")["status"] == DONE and saver.is_alive()
     go_on.set()
     saver.join()
+
+
+def test_the_other_records_are_read_once_until_they_change(tmp_path, monkeypatch):
+    links = [f"https://soundcloud.com/a/sets/{i}" for i in range(4)]
+    writer = StateStore(tmp_path)
+    for i, link in enumerate(links):
+        st = writer.open("soundcloud", link)
+        st.update_meta(folder=f"F{i}")
+        st.sync_tracks(_tracks(2))
+        st.save()
+    reads, read = [], state._read_record
+    monkeypatch.setattr(state, "_read_record", lambda path, log: (reads.append(path.stem), read(path, log))[1])
+    store = StateStore(tmp_path)
+    mine = store.open("soundcloud", links[0])
+    assert not store.shares_folder(mine) and not store.shares_folder(mine)
+    assert len(reads) == 4 and len(store.everyone()) == 4 and store.everyone()[0] is mine
+
+    other = writer.open("soundcloud", links[2])             # another program's run, say
+    other.update_meta(folder="F0")
+    other.save()
+    assert store.shares_folder(mine) and len(reads) == 5
+    other.path.unlink()
+    assert not store.shares_folder(mine) and len(store.everyone()) == 3
