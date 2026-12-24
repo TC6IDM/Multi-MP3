@@ -167,7 +167,6 @@ main { max-width: var(--measure); margin: 0 auto; padding: 32px var(--gutter) 96
 /* Full row (so it sits under the heading), but text held to a readable measure. */
 .panel-head .lede { color: var(--text-2); flex: 1 1 100%; padding-right: max(0px, calc(100% - 64ch)); }
 .panel-head .actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.section-title { margin: 36px 0 12px; }
 .empty { color: var(--text-3); padding: 40px 0; }
 
 /* ── Buttons ── */
@@ -218,11 +217,13 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .link-row.off .link-label { color: var(--text-3); }
 .link-row.off .brand-svg { filter: grayscale(1); }
 .link-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.link-label {
-  background: transparent !important; border-color: transparent !important; padding: 2px 6px !important;
-  margin-left: -6px; min-height: 0 !important; font: 600 1rem var(--font-ui); width: 100%;
+/* .link-row in front, so these win over input[type="text"]'s box, here and in
+   the touch rules at the end. */
+.link-row .link-label {
+  background: transparent; border-color: transparent; padding: 2px 6px;
+  margin-left: -6px; min-height: 0; font: 600 1rem var(--font-ui); width: 100%;
 }
-.link-label:hover { background: var(--surface) !important; }
+.link-row .link-label:hover { background: var(--surface); }
 .link-url {
   color: var(--text-3); font-size: 0.82rem; text-decoration: none; line-height: 24px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; width: fit-content;
@@ -254,7 +255,6 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .parse-preview { color: var(--text-3); font-size: 0.85rem; display: inline-flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .parse-preview strong { color: var(--text); }
 .pp-count { display: inline-flex; gap: 4px; align-items: center; }
-.pp-off { opacity: 0.4; text-decoration: line-through; }
 
 .run-bar {
   position: sticky; bottom: 0; z-index: 4;
@@ -282,7 +282,8 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .chip:has(input:not(:checked)) .brand-svg { filter: grayscale(1); opacity: 0.5; }
 .chip:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chip .num { color: var(--text-3); }
-.segmented { background: var(--surface); border: 1px solid var(--line) !important; border-radius: var(--r-sm); padding: 4px !important; gap: 4px !important; }
+/* .run-bar in front: it is a fieldset, and .run-bar fieldset strips the box. */
+.run-bar .segmented { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 4px; gap: 4px; }
 .segmented label { position: relative; cursor: pointer; }
 .segmented input { position: absolute; opacity: 0; pointer-events: none; }
 .segmented span {
