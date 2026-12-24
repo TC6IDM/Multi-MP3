@@ -589,7 +589,7 @@ test('record: an entry finished before the PR existed takes the PR number on res
 });
 
 // The board's Ready and Awaiting decision columns (PTrainr #1372).
-import { readThread } from '../skills/mmp-issues/ready-rules.mjs';
+import { readThread, finishedReviews } from '../skills/mmp-issues/ready-rules.mjs';
 
 test("a stranger's words never reach Claude as an answer or as part of an issue", () => {
   const post = { association: 'OWNER', at: '2026-01-01', body: DECISIONS_MARK };
@@ -840,4 +840,22 @@ test('a conflict with main: the newer lock is taken, anything else is named (cla
   assert.deepEqual(conflictPlan([LOCK_FILE], { ours: lock('0.19.1'), theirs: lock('0.20.0') }), { take: 'theirs' });
   assert.match(conflictPlan(['src/a.js', LOCK_FILE], { ours: lock('0.1.0'), theirs: lock('0.2.0') }).say, /src\/a\.js, .*undone.*by hand/s);
   assert.match(conflictPlan([LOCK_FILE, '.claude/skills/x/SKILL.md'], { synced: ['.claude/skills/x/SKILL.md'], prefix: 'demo' }).say, /demo-workflow-sync/);
+});
+
+test('an issue in review with nothing left to merge is closed, and only then', () => {
+  const now = Date.parse('2026-12-24T12:00:00Z');
+  const review = (note, over = {}) => ({ body: `**Done, waiting for the merge.** ${note}`, authorAssociation: 'OWNER', createdAt: '2026-12-20T12:00:00Z', ...over });
+  const item = (over = {}) => ({ n: 7, state: 'OPEN', status: 'In Review', labels: [], openSubIssues: 0, comments: [review('Decided and built.')], ...over });
+  const closes = (over, options = {}) => finishedReviews([item(over)], { now, ...options }).length === 1;
+  assert.equal(closes({}), true);
+  assert.equal(closes({}, { openPrText: 'Fixes #7' }), false, 'an open PR names it');
+  assert.equal(closes({}, { openPrText: 'Fixes #70' }), true, 'another number that starts the same');
+  assert.equal(closes({ comments: [review('Built; PR #3')] }, { prState: () => 'MERGED' }), true);
+  for (const state of ['OPEN', 'CLOSED', null]) assert.equal(closes({ comments: [review('Built; PR #3')] }, { prState: () => state }), false, `its PR is ${state}`);
+  assert.equal(closes({ comments: [review('x', { createdAt: '2026-12-24T09:00:00Z' })] }), false, 'today: its PR may not be open yet');
+  assert.equal(closes({ comments: [review('x', { authorAssociation: 'NONE' })] }), false, 'an outsider cannot close it');
+  assert.equal(closes({ comments: [] }), false);
+  assert.equal(closes({ status: 'In Progress' }), false);
+  assert.equal(closes({ openSubIssues: 1 }), false);
+  assert.equal(closes({ labels: ['inbox'] }), false);
 });
