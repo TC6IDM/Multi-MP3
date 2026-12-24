@@ -431,7 +431,7 @@ export function nowLine(s, running, now = Date.now()) {
   }
   const reason = s.ended ? 'ended' : s.status?.reason || 'checkpoint';
   const at = s.status?.at;
-  // Both times (the owner, 2026-11-23): the next wake-up (every 55 minutes, to keep the
+  // Both times (the owner, 2026-11-23): the next wake-up (every 50 minutes, to keep the
   // prompt cache warm, or 30 with nothing left; set by checkpoint --wake-in and by
   // `sprint.mjs wake`), and, stopped by a limit, the check-up at its reset, when work resumes.
   const next = s.ended ? '' : s.nextWake ? `next wake-up ${resetLabel(s.nextWake, new Date(now))}${s.windDown ? ', starting nothing new' : ''}` : 'no wake-up scheduled';
@@ -447,7 +447,9 @@ export function nowLine(s, running, now = Date.now()) {
   const waiting = (s.handedOff || []).length;
   const decisions = (s.questions || []).filter(q => !q.settled && !q.answered).length;
   const dry = reason === 'nothing-left' && (s.dry || 0) >= DRY_AFTER ? `nothing new in the last ${s.dry} checks, so it looks less often` : '';
-  const tail = [next, dry, resets, `${done} done`, waiting ? `${waiting} waiting on a person` : '', decisions ? `${decisions} decision${decisions === 1 ? '' : 's'} open (see the latest "Decisions waiting" comment)` : ''].filter(Boolean).join(' · ');
+  // When it last did anything, beside the next wake-up: the gap between two wakes is not the wait (claude-workflow#34).
+  const active = next && s.nextWake && s.activeAt ? `last active ${clock(s.activeAt)}` : '';
+  const tail = [active, next, dry, resets, `${done} done`, waiting ? `${waiting} waiting on a person` : '', decisions ? `${decisions} decision${decisions === 1 ? '' : 's'} open (see the latest "Decisions waiting" comment)` : ''].filter(Boolean).join(' · ');
   return `**Status:** ${STOP_REASONS[reason]}${at ? ` ${clock(at)}` : ''} · ${tail}`;
 }
 
@@ -519,6 +521,38 @@ export async function transcriptSince(path, since) {
     entries.push(e);
   }
   return entries.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+}
+
+/**
+ * Whether the prompt cache was still warm after the last pause of `minMinutes` or more (claude-workflow#34):
+ * { at, minutes, read, written, before, cold, what }, or null when there was none. Cold means the request after
+ * the pause wrote most of the earlier context again. Reads the token counts Claude Code writes with each reply.
+ */
+export function cacheReturn(entries, { minMinutes = 20 } = {}) {
+  const seen = new Set();
+  let prev = null, found = null;
+  for (const e of entries) {
+    const u = e.message?.usage;
+    if (e.type !== 'assistant' || !u || e.isSidechain) continue;
+    const at = Date.parse(e.timestamp);
+    if (seen.has(e.message.id)) { if (prev) prev.at = at; continue; }
+    seen.add(e.message.id);
+    const read = u.cache_read_input_tokens || 0, written = u.cache_creation_input_tokens || 0;
+    if (prev && prev.size && at - prev.at >= minMinutes * 60000) found = { from: prev.at, at, minutes: Math.round((at - prev.at) / 6000) / 10, read, written, before: prev.size, cold: written > prev.size / 2 };
+    prev = { at, size: read + written + (u.input_tokens || 0) };
+  }
+  if (!found) return null;
+  const stall = findStalls(entries, { minMinutes }).filter(g => Date.parse(g.at) <= found.at).at(-1);
+  return { ...found, what: stall?.what || '' };
+}
+
+/** That, as the line `next` and `budget` print after a wake. */
+export function cacheLine(c) {
+  if (!c) return null;
+  const k = n => `${Math.round(n / 1000)}k`;
+  return c.cold
+    ? `CACHE COLD: ${c.minutes} min without a request, so ${k(c.written)} tokens were written again (${k(c.read)} read from cache).${c.what ? ` Waited on: ${c.what}.` : ''} Say so to the person, and fix what made the wait longer than ${CACHE_WAIT / 60} minutes.`
+    : `cache warm: ${c.minutes} min since the last request, ${k(c.read)} tokens read from cache, ${k(c.written)} written`;
 }
 
 /** One tool call as a short label: `Bash: node sprint.mjs finish 723 --note "…` */
@@ -802,14 +836,20 @@ export function checksFor(checks = [], files = []) {
 }
 
 /**
- * How long a /loop sprint with nothing left waits: half an hour, and 55 minutes once DRY_AFTER wakes in
+ * The longest wait between two wakes, in seconds (the owner, 2026-12-24: the prompt cache is always kept warm).
+ * The cache lasts an hour from the last request; a 55-minute wait came back after 55.9, so 50 leaves room for a late wake.
+ */
+export const CACHE_WAIT = 3000;
+
+/**
+ * How long a /loop sprint with nothing left waits: half an hour, and 50 minutes once DRY_AFTER wakes in
  * a row found nothing new (the prompt cache lasts an hour). It never ends by itself.
  */
 export const DRY_AFTER = 4;
-export const dryWake = dry => (dry >= DRY_AFTER ? 3300 : 1800);
+export const dryWake = dry => (dry >= DRY_AFTER ? CACHE_WAIT : 1800);
 
 /** Seconds between the wakes of a wound-down /loop sprint: they only keep the prompt cache (an hour) warm. */
-export const WOUND_DOWN_WAKE = 3300;
+export const WOUND_DOWN_WAKE = CACHE_WAIT;
 
 /**
  * What `next` says once the person asked to wind down: finish, checkpoint, and then, under /loop only,

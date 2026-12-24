@@ -84,9 +84,9 @@ test('a stalled read gives up at its limit and is tried again', () => {
   const s = standIn(1);
   try {
     const began = Date.now();
-    assert.equal(ghWith(s.program, ['issue', 'view', '5'], { timeoutMs: 3000, logTo: null }), 'answered 2');
+    assert.equal(ghWith(s.program, ['issue', 'view', '5'], { timeoutMs: 8000, logTo: null }), 'answered 2'); // 8 s: on a busy machine the answering try alone took over 3
     assert.equal(s.runs(), 2);
-    assert.ok(Date.now() - began < 15000, 'nowhere near the minute a stall without a limit would take');
+    assert.ok(Date.now() - began < 40000, 'nowhere near the minute a stall without a limit would take');
   } finally { s.done(); }
 });
 
