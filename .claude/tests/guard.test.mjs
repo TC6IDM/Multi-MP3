@@ -2,7 +2,7 @@
 // Run: node --test .claude/tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { decide, gitDirs, normPath, sprintBranch, STALE_HOURS, LOOP_STALE_HOURS } from '../hooks/guard-rules.mjs';
 import * as verdict from '../skills/mmp-sprint/verdict.mjs';
@@ -85,13 +85,23 @@ test('other commands are left to the normal permission rules', () => {
   for (const cmd of ['git status', 'git log --oneline', 'npm test', '', '   ']) assert.equal(d(cmd), null, JSON.stringify(cmd));
 });
 
-test('claude-workflow sync-all asks once for the whole run; its --dry plan is left alone', () => {
-  const r = decide('node ../../claude-workflow/sync-all.mjs --message-file m.txt --bump patch', { now: NOW, branch: 'feature' });
+test('claude-workflow sync-all runs on the standing yes, but a release that changes the guard is asked about', () => {
+  assert.equal(d('node ../../claude-workflow/sync-all.mjs --message-file m.txt --bump patch'), null);
+  assert.equal(d('node ../claude-workflow/sync-all.mjs --dry --guards'), null);
+  const r = decide('node ../../claude-workflow/sync-all.mjs --bump minor --guards', { now: NOW, branch: 'feature' });
   assert.equal(r?.decision, 'ask');
-  assert.match(r.reason, /one yes covers it all/);
-  assert.equal(d('node ../claude-workflow/sync-all.mjs --dry'), null);
+  assert.match(r.reason, /changes the commit guard/);
   // asked even during a sprint, whatever branch the session is on
-  assert.equal(d('node C:/x/claude-workflow/sync-all.mjs', { state: sprint(), branch: sprint().branch }), 'ask');
+  assert.equal(d('node C:/x/claude-workflow/sync-all.mjs --guards', { state: sprint(), branch: sprint().branch }), 'ask');
+  // and what follows it in the same command is still judged
+  assert.equal(d('node ../claude-workflow/sync-all.mjs && git push --force origin x'), 'deny');
+});
+
+test('the hook itself reaches the question about --guards (it once left before it)', () => {
+  const hook = fileURLToPath(new URL('../hooks/guard.mjs', import.meta.url));
+  const ask = command => execFileSync(process.execPath, [hook], { input: JSON.stringify({ tool_input: { command } }), encoding: 'utf8' });
+  assert.match(ask('node ../claude-workflow/sync-all.mjs --guards'), /"permissionDecision":"ask"/);
+  assert.equal(ask('node ../claude-workflow/sync-all.mjs --bump patch'), '');
 });
 
 // #57: one sprint works EzAutoApply and the linked ai-job-search worktree.

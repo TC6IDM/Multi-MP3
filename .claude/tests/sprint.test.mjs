@@ -312,7 +312,10 @@ test('answers are the comments after the last decisions post, minus the ones see
   assert.deepEqual(answersSince(list.slice(0, 1)), []);
 });
 
-import { nowLine, withDone, findStalls, stallSummary, toolLabel } from '../skills/mmp-sprint/verdict.mjs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { nowLine, withDone, findStalls, stallSummary, toolLabel, transcriptSince } from '../skills/mmp-sprint/verdict.mjs';
 
 test('the PR names the issue being built while the sprint runs, and drops the line at a checkpoint', () => {
   const at = new Date(Date.now() - 42 * 60000).toISOString();
@@ -393,6 +396,31 @@ test('stalls: a hung tool, an ended turn and a slow reply are told apart', () =>
   assert.match(stalls[1].what, /the turn ended with ScheduleWakeup 3300 s, leaving Bash: \.\/gradlew :app:testDebugUnitTest \(in the background\); woken by the loop prompt/);
   const summary = stallSummary(stalls, 90).join('\n');
   assert.match(summary, /^session span: 1 h 30 min\nidle, the turn had ended: 55 min\nwaiting on a tool: 24 min\nwaiting on Claude's reply: 8 min\nlongest:/);
+});
+
+test('stalls: a transcript is read line by line, in time order, without what tools returned', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'stalls-'));
+  const file = join(dir, 'session.jsonl');
+  const lines = [prompt(0, 'too old'), result(30), toolUse(20, 'Poll', {}), toolUse(10, 'REPL', { description: 'Compare the screens', code: 'private' }), result(11)];
+  writeFileSync(file, [...lines.map(l => JSON.stringify(l)), 'not json "timestamp"', ''].join('\n'));
+  const entries = await transcriptSince(file, Date.parse(at(5)));
+  assert.deepEqual(entries.map(e => e.timestamp), [10, 11, 20, 30].map(at));
+  assert.ok(!('content' in entries[1].message.content[0]), 'a tool result is dropped');
+  assert.deepEqual(findStalls(entries, { minMinutes: 10 }).map(g => g.what), ['Poll, for REPL: Compare the screens']);
+  // Sent together: the first answers at once, the second is what took the time.
+  const together = [toolUse(0, 'REPL', { description: 'Run the sweep' }), toolUse(0, 'Poll', {}), result(0), result(9)];
+  assert.deepEqual(findStalls(together, { minMinutes: 5 }).map(g => [g.cause, g.what]), [['tool', 'Poll, for REPL: Run the sweep']]);
+  // What a script called is logged as virtual lines when it ends: no step of its own, but its wake counts.
+  const inside = [toolUse(0, 'REPL', { description: 'Pause' }), { ...toolUse(9, 'ScheduleWakeup', { delaySeconds: 3300 }), isVirtual: true }, { ...result(9), isVirtual: true }, result(9), reply(9), prompt(64, 'go on')];
+  assert.deepEqual(findStalls(inside, { minMinutes: 5 }).map(g => [g.minutes, g.cause, g.what]), [[9, 'tool', 'REPL: Pause'], [55, 'idle', 'the turn ended with ScheduleWakeup 3300 s; woken by a message from the person']]);
+  rmSync(dir, { recursive: true });
+});
+
+test('stalls: a whole transcript is never read into one string', () => {
+  const src = readFileSync(new URL('../skills/mmp-sprint/sprint.mjs', import.meta.url), 'utf8');
+  const stalls = src.slice(src.indexOf("if (action === 'stalls')"), src.indexOf("if (action === 'budget')"));
+  assert.match(stalls, /await transcriptSince\(/);
+  assert.doesNotMatch(stalls, /readFileSync\(join\(projects/);
 });
 
 test('stalls: labels say what ran, never what a file or message held', () => {

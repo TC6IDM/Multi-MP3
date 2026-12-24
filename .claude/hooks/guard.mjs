@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { decide, gitDirs, isCommit, isPush, isMerge } from './guard-rules.mjs';
+import { decide, gitDirs, isCommit, isPush, isMerge, changesGuards } from './guard-rules.mjs';
 import * as repo from './repo.mjs';
 
 const read = async () => {
@@ -29,7 +29,7 @@ try { cmd = JSON.parse(payload)?.tool_input?.command ?? ''; } catch { process.ex
 if (typeof cmd !== 'string' || !cmd.trim()) process.exit(0);
 // Only git commit/push and gh pr merge need git or the state file read; the repo's own denials need only the text.
 const deny = repo.GUARD_DENY ?? [];
-if (!isCommit(cmd) && !isPush(cmd) && !isMerge(cmd) && !deny.some(d => new RegExp(d.re).test(cmd))) process.exit(0);
+if (!isCommit(cmd) && !isPush(cmd) && !isMerge(cmd) && !changesGuards(cmd) && !deny.some(d => new RegExp(d.re).test(cmd))) process.exit(0);
 
 const git = (args, cwd) => { try { return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
 let state = null;
