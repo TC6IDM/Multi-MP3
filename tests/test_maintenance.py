@@ -88,6 +88,7 @@ class Machine:
 @pytest.fixture
 def machine(monkeypatch):
     m = Machine()
+    maintenance._version_lately.cache_clear()
     monkeypatch.setattr(maintenance, "_run", m.run)
     monkeypatch.setattr(maintenance, "spotdl_python", lambda: "spotdl-python")
     monkeypatch.setattr(maintenance.shutil, "which", lambda name: f"/bin/{name}" if m.uv else None)
@@ -131,6 +132,20 @@ def test_versions_see_an_update_this_server_hasnt_loaded(machine, monkeypatch):
     maintenance.update_ytdlp()
     v = maintenance.versions()
     assert (v["yt_dlp"], v["yt_dlp_loaded"], v["restart_required"]) == ("2026.12.20", "2026.8.19", True)
+
+
+def test_versions_are_asked_for_once_a_minute(machine, monkeypatch):
+    clock = [600.0]
+    monkeypatch.setattr(maintenance, "_deno_version", lambda: None)
+    monkeypatch.setattr(maintenance.time, "monotonic", lambda: clock[0])
+    maintenance.versions()
+    assert len(machine.asked) == 3                  # each one starts a Python
+    clock[0] += 50
+    maintenance.versions()
+    assert len(machine.asked) == 3
+    clock[0] += 20
+    maintenance.versions()
+    assert len(machine.asked) == 6
 
 
 def test_a_python_that_isnt_there_has_no_version(monkeypatch):

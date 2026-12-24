@@ -39,6 +39,13 @@ def _package_version(python: str, package: str) -> str | None:
         return None
 
 
+@functools.lru_cache(maxsize=8)
+def _version_lately(python: str, package: str, _minute: int) -> str | None:
+    """_package_version, asked once a minute: it starts a Python each time, and
+    the System tab and the end of every run wait for three of them (#130)."""
+    return _package_version(python, package)
+
+
 @functools.lru_cache(maxsize=1)
 def _deno_version() -> str | None:
     deno = deno_path()
@@ -61,16 +68,17 @@ def versions() -> dict[str, Any]:
     import yt_dlp.version
 
     spotdl_py = spotdl_python()
+    minute = int(time.monotonic() // 60)
     loaded = _norm_version(yt_dlp.version.__version__)
-    installed = _norm_version(_package_version(sys.executable, "yt-dlp")) or loaded
+    installed = _norm_version(_version_lately(sys.executable, "yt-dlp", minute)) or loaded
     return {
         "python": platform.python_version(),
         "yt_dlp": installed,
         "yt_dlp_loaded": loaded,
         # Updated on disk but this server still runs the old one in memory.
         "restart_required": installed != loaded,
-        "spotdl": _package_version(spotdl_py, "spotdl") if spotdl_py else None,
-        "spotdl_yt_dlp": _package_version(spotdl_py, "yt-dlp") if spotdl_py else None,
+        "spotdl": _version_lately(spotdl_py, "spotdl", minute) if spotdl_py else None,
+        "spotdl_yt_dlp": _version_lately(spotdl_py, "yt-dlp", minute) if spotdl_py else None,
         "spotdl_found": bool(spotdl_command()),
         "deno": _deno_version(),
         "ffmpeg": bool(shutil.which("ffmpeg")),
@@ -113,6 +121,7 @@ def update_ytdlp(logger: logging.Logger | None = None) -> dict[str, Any]:
         sok, serr = _install(spotdl_py, "yt-dlp")
         result["spotdl"] = {"ok": sok, "error": serr, "before": before,
                             "after": _package_version(spotdl_py, "yt-dlp")}
+    _version_lately.cache_clear()       # the System tab shows the new ones at once
     if logger:
         logger.info(f"⬆️ yt-dlp {result['before']} → {result['after']}")
     result["restart_required"] = result["after"] != result["before"]
