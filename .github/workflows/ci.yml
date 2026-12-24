@@ -6,14 +6,28 @@ on:
   pull_request:
     branches: [main]
 
+# Actions are pinned by commit, not by a tag that somebody can move, and get a token
+# that can only read. Dependabot proposes the newer ones (#172).
+permissions:
+  contents: read
+
+# A newer push makes the run of the one before it pointless
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.14.0"
+
 jobs:
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 15         # a test that hangs ran into GitHub's own limit, 6 hours
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          version: "0.13.0"
+          version: ${{ env.UV_VERSION }}
       - name: Install ffmpeg (the loudness tests encode real MP3s)
         run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
       - name: Install (exactly what uv.lock pins)
@@ -32,11 +46,12 @@ jobs:
   # lose an existing file" depends on them (#173).
   tests-windows:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          version: "0.13.0"
+          version: ${{ env.UV_VERSION }}
       - name: Install ffmpeg (the loudness tests encode real MP3s)
         run: choco install ffmpeg -y --no-progress
       - name: Install (exactly what uv.lock pins)
@@ -50,11 +65,12 @@ jobs:
   # blank and passed (#49). On the demo library, with the Chrome that is already here.
   browser:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          version: "0.13.0"
+          version: ${{ env.UV_VERSION }}
       - name: Install (exactly what uv.lock pins)
         run: uv sync --frozen --extra web --extra browser --python 3.13
       - name: Every tab opens and works
@@ -67,16 +83,17 @@ jobs:
 
   docker-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
-      - uses: docker/setup-buildx-action@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # As somebody on Linux would: the app runs as you, and the folders are yours (#168)
       - id: me
         run: |
           echo "uid=$(id -u)" >> "$GITHUB_OUTPUT"
           mkdir downloads .spotdl
       - name: Build CLI Docker image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           target: cli
@@ -86,7 +103,7 @@ jobs:
           cache-from: type=gha,scope=cli
           cache-to: type=gha,scope=cli,mode=max
       - name: Build Web Docker image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           target: web
