@@ -8,7 +8,9 @@ from dotenv import load_dotenv
 
 from src import links
 from src.coordinator import Coordinator
+from src.job_manager import job_status
 from src.models import PROVIDERS
+from src.notify import ping, run_end
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS
 from src.utils import get_spotify_creds, setup_logging
 
@@ -105,8 +107,8 @@ def main() -> None:
         use_tui=args.tui,
     )
     exit_code = coord.process_all(args.input, providers)
-    # No ping to NOTIFY_URL from here: only the web page's runs send one, until
-    # the owner says otherwise (#248). notify.run_end and notify.ping would do it.
+    # Every run pings, like the web page's (#248).
+    ping(run_end(job_status(exit_code), coord.totals(), coord.advice), logger)
     sys.exit(exit_code)
 
 
