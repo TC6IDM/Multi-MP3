@@ -46,6 +46,25 @@ jobs:
           REQUIRE_FFMPEG: "1"
         run: uv run pytest -q -rs
 
+  # The page is one big script that no other test runs: a mistake in it left a tab
+  # blank and passed (#49). On the demo library, with the Chrome that is already here.
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.0"
+      - name: Install (exactly what uv.lock pins)
+        run: uv sync --frozen --extra web --extra browser --python 3.13
+      - name: Every tab opens and works
+        run: uv run --frozen --extra web --extra browser python tests/browser_smoke.py
+      - name: The Impeccable detector finds nothing
+        run: |
+          sh .claude/skills/impeccable/scripts/impeccable detect --json \
+            templates/index.html templates/playlist.html static/style.css | tee findings.json
+          python3 -c "import json; assert json.load(open('findings.json')) == []"
+
   docker-build:
     runs-on: ubuntu-latest
     steps:

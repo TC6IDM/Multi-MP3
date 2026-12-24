@@ -1,0 +1,191 @@
+"""Open every tab of the web page in a real browser, on a made-up library, and
+fail if anything in it breaks.
+
+The page is one big script without a build step: a mistake in it leaves a tab
+blank, and no other test would notice (#49). CI runs this; by hand:
+
+    uv run --extra web --extra browser python -X utf8 tests/browser_smoke.py --channel msedge
+
+Not a pytest file: it needs a browser. Nothing is downloaded and nothing of the
+owner's is read. The library is the redesign skill's demo one, the running
+download is its pretend one, and the browser may only talk to this server.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import Page, Route, sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+DEMO = ROOT / ".claude" / "skills" / "mmp-visual-redesign" / "demo"
+# What each tab fills in once its data is there.
+TABS = {"links": "#link-list", "live": "#provider-accordion", "library": "#file-list",
+        "history": "#history-list", "system": "#sys-facts"}
+VIEWS = ((1280, 900, "dark"), (390, 844, "light"))
+
+
+class Problems(list[str]):
+    where = ""
+
+    def add(self, what: str) -> None:
+        print(f"  ✗ {self.where}: {what}")
+        self.append(f"{self.where}: {what}")
+
+
+def watch(page: Page, base: str, problems: Problems) -> None:
+    def only_here(route: Route) -> None:
+        if route.request.url.startswith(base):
+            route.continue_()
+        else:
+            problems.add(f"the page asked for {route.request.url}")
+            route.abort()
+
+    page.route("**/*", only_here)
+    page.on("pageerror", lambda e: problems.add(f"script error: {e}"))
+    page.on("console", lambda m: problems.add(f"console: {m.text}") if m.type == "error" else None)
+    page.on("response", lambda r: problems.add(f"{r.status} for {r.url}") if r.status >= 400 else None)
+
+
+def visit(page: Page, url: str, filled: str, problems: Problems) -> None:
+    page.goto("about:blank")        # from one #tab to the next nothing would be loaded again
+    page.goto(url)
+    try:
+        page.wait_for_function(
+            "s => { const el = document.querySelector(s);"
+            " return el && el.checkVisibility() && el.children.length && !/Loading/.test(el.textContent); }",
+            arg=filled, timeout=15_000)
+    except Exception:
+        problems.add(f"{filled} was never filled in")
+    fits(page, problems)
+
+
+def fits(page: Page, problems: Problems) -> None:
+    wide = page.evaluate("document.documentElement.scrollWidth - innerWidth")
+    if wide > 0:
+        problems.add(f"wider than the screen by {wide}px")
+
+
+def pretend_run(page: Page, base: str, problems: Problems) -> None:
+    """The Live tab in the middle of a run: see demo/live.js."""
+    script = (DEMO / "live.js").read_text(encoding="utf-8")
+    page.route("**/api/jobs/demo-live/events", lambda r: r.fulfill(status=204, body=""))
+    page.goto("about:blank")
+    page.goto(f"{base}/#live")
+    page.evaluate(script)
+    status = page.evaluate("window.MMP_DEMO_STATUS")
+    page.route("**/api/status", lambda r: r.fulfill(json=status))
+    page.evaluate("mmpDemoLive()")
+    if (n := page.locator("#provider-accordion .playlist, #provider-accordion [aria-controls]").count()) < 5:
+        problems.add(f"only {n} parts of the run are shown")
+    closed = page.locator('#provider-accordion button[aria-expanded="false"]:not([disabled])')
+    while closed.count():
+        closed.first.click()
+    page.locator(".run-log summary").click()
+    if "Paper Hearts" not in page.locator("#provider-accordion").inner_text():
+        problems.add("an opened playlist doesn't list its songs")
+    fits(page, problems)
+    page.unroute("**/api/status")
+    page.unroute("**/api/jobs/demo-live/events")
+
+
+def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
+    for tab, filled in TABS.items():
+        problems.where = f"{view}, {tab}"
+        visit(page, f"{base}/#{tab}", filled, problems)
+        if page.locator(f"#tab-{tab}").get_attribute("aria-selected") != "true":
+            problems.add("isn't the open tab")
+
+    problems.where = f"{view}, a run"
+    pretend_run(page, base, problems)
+
+    problems.where = f"{view}, the text editor"
+    visit(page, f"{base}/#links", TABS["links"], problems)
+    page.locator("#raw-editor summary").click()
+    if "http" not in page.locator("#links-input").input_value():
+        problems.add("links.txt isn't in it")
+
+    problems.where = f"{view}, the failed tracks"
+    visit(page, f"{base}/#library", TABS["library"], problems)
+    page.locator("#btn-report").click()
+    page.locator("#failed-report a").first.wait_for()
+    fits(page, problems)
+
+    problems.where = f"{view}, a question"
+    page.locator("#btn-reset-all").click()
+    page.locator("dialog[open]").wait_for()
+    page.keyboard.press("Escape")               # and never OK
+
+    problems.where = f"{view}, a playlist's page"
+    link = page.locator('#file-list a[href^="/playlist/"]').first.get_attribute("href")
+    page.goto(f"{base}{link}")
+    page.locator("main button, main a").first.wait_for()
+    fits(page, problems)
+
+
+def serve(folder: Path) -> tuple[subprocess.Popen[bytes], str]:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    # Set, not left out: web_app reads .env for whatever is missing.
+    env = {**os.environ, "OUTPUT_DIR": str(folder / "downloads"), "LINKS_FILE": str(folder / "links.txt"),
+           "NOTIFY_URL": "", "WEB_USERNAME": "", "WEB_PASSWORD": "", "ALLOWED_HOSTS": ""}
+    server = subprocess.Popen([sys.executable, "-X", "utf8", "-m", "uvicorn", "web_app:app", "--host", "127.0.0.1",
+                               "--port", str(port), "--log-level", "warning"], cwd=ROOT, env=env)
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(150):
+        try:
+            urllib.request.urlopen(f"{base}/api/status", timeout=5).close()
+            return server, base
+        except OSError:
+            if server.poll() is not None:
+                break
+            time.sleep(0.2)
+    server.kill()
+    raise SystemExit("the web server didn't start")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    ap.add_argument("--channel", default="chrome", help="which installed browser: chrome (default) or msedge")
+    args = ap.parse_args()
+    problems = Problems()
+    with tempfile.TemporaryDirectory(prefix="mmp-smoke-", ignore_cleanup_errors=True) as tmp:
+        demo = Path(tmp) / "demo"
+        subprocess.run([sys.executable, "-X", "utf8", str(DEMO / "seed_demo.py"), str(demo)], check=True,
+                       stdout=subprocess.DEVNULL)
+        server, base = serve(demo)
+        try:
+            with sync_playwright() as p:
+                browser = p.chromium.launch(channel=args.channel)
+                for width, height, theme in VIEWS:
+                    view = f"{width}px {theme}"
+                    print(view)
+                    page = browser.new_page(viewport={"width": width, "height": height},
+                                            color_scheme="dark" if theme == "dark" else "light")
+                    page.set_default_timeout(10_000)
+                    watch(page, base, problems)
+                    try:
+                        look_around(page, base, problems, view)
+                    except Exception as e:      # a button that isn't there: the other view still gets its turn
+                        problems.add(re.sub(r"\s+", " ", str(e))[:400])
+                    page.close()
+                browser.close()
+        finally:
+            server.terminate()
+            server.wait(20)
+    print(f"{len(problems)} problem(s)" if problems else "Every tab works.")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

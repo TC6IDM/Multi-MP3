@@ -62,6 +62,7 @@ executable (`SPOTDL_BIN`) without the handshake.
 .venv\Scripts\python -m ruff check src/ main.py web_app.py tests/
 .venv\Scripts\python -m mypy src/ main.py web_app.py --ignore-missing-imports
 .claude\skills\impeccable\scripts\impeccable.cmd detect --json templates/index.html templates/playlist.html static/style.css
+uv run --extra web --extra browser python -X utf8 tests/browser_smoke.py --channel msedge   # every tab, in Edge
 ```
 
 CI runs the same on Python 3.13 via `uv sync --frozen`. The loudness tests
