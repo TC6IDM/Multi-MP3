@@ -28,6 +28,10 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:] = [p for p in sys.path if os.path.abspath(p or os.getcwd()) != _HERE]
 
+# Copies: this file can't import the app. MARKER is SONGS_MARKER in base.py, and
+# FIELDS has to cover what spotify.py (tracks_from_songs, folder_for, list_name)
+# and coordinator.py (cover_url) read from a song; one missing here reaches them
+# as None, with no error. tests/test_spotdl_runner.py checks both.
 MARKER = "@@MULTIMP3_SONGS@@"
 FIELDS = ("url", "song_id", "name", "artists", "duration", "album_name", "track_number",
           "disc_number", "list_name", "list_url", "list_position", "list_length", "cover_url")

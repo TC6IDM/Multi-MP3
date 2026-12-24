@@ -15,7 +15,6 @@ from src.state import DONE, FAILED, PENDING, SETTLED, PlaylistState, StateStore
 from src.utils import spotdl_command, spotdl_python
 
 SPOTDL_RUNNER = Path(__file__).with_name("spotdl_runner.py")
-SONGS_MARKER = "@@MULTIMP3_SONGS@@"
 
 # spotdl's output template per kind of link. The leading number is what lets a
 # file be matched back to its track: list position for playlists, the album's
