@@ -1,5 +1,9 @@
 import json
+import os
 import threading
+from pathlib import Path
+
+import pytest
 
 from src.state import (
     DONE,
@@ -7,6 +11,7 @@ from src.state import (
     PENDING,
     UNAVAILABLE,
     PlaylistState,
+    RecordError,
     StateStore,
     index_files,
     playlist_key,
@@ -77,9 +82,11 @@ def test_save_leaves_no_temp_file_behind(tmp_path):
     st = StateStore(tmp_path).open("youtube", "https://youtube.com/playlist?list=PL1")
     st.sync_tracks(_tracks(2))
     st.save()
-    files = list((tmp_path / ".state" / "youtube").iterdir())
-    assert [f.suffix for f in files] == [".json"]
-    json.loads(files[0].read_text(encoding="utf-8"))   # complete, valid JSON
+    st.save()
+    files = sorted((tmp_path / ".state" / "youtube").iterdir())
+    assert [f.suffix for f in files] == [".json", ".bak"]
+    for f in files:
+        json.loads(f.read_text(encoding="utf-8"))   # complete, valid JSON
 
 
 def test_sync_keeps_status_and_learned_titles(tmp_path):
@@ -170,6 +177,57 @@ def test_corrupt_record_is_treated_as_new(tmp_path):
     path.parent.mkdir(parents=True)
     path.write_text("{not json", encoding="utf-8")
     assert store.open("soundcloud", SC_LINK).is_new
+    [kept] = path.parent.iterdir()
+    assert ".json.corrupt-" in kept.name and kept.read_text(encoding="utf-8") == "{not json"
+
+
+@pytest.mark.parametrize("damage", ["", "{not json", '{"tracks": 3}', "[]"])
+@pytest.mark.parametrize("links", [True, False])
+def test_a_damaged_record_falls_back_to_the_one_before(tmp_path, monkeypatch, caplog, damage, links):
+    if not links:       # an exFAT disk
+        def refuses(*args):
+            raise OSError("not supported")
+        monkeypatch.setattr(os, "link", refuses)
+    st = StateStore(tmp_path).open("soundcloud", SC_LINK)
+    st.sync_tracks(_tracks(3))
+    st.mark("1", UNAVAILABLE, error="gone")
+    st.mark("2", DONE)
+    st.path.write_text(damage, encoding="utf-8")            # a power cut in the middle of the last save
+
+    assert [s.summary()["unavailable"] for s in StateStore(tmp_path).all()] == [1]      # the Library
+    assert "was damaged" in caplog.text
+    st = StateStore(tmp_path).open("soundcloud", SC_LINK)
+    assert not st.is_new and st.track("1")["status"] == UNAVAILABLE and st.track("2")["status"] == PENDING
+    assert len(list(st.path.parent.glob("*.corrupt-*"))) == 1
+
+
+def test_only_a_few_damaged_records_are_kept(tmp_path, monkeypatch):
+    st = StateStore(tmp_path).open("soundcloud", SC_LINK)
+    for i in range(6):
+        monkeypatch.setattr("src.state.time.strftime", lambda fmt, i=i: f"2026-{i}")
+        st.path.parent.mkdir(parents=True, exist_ok=True)
+        st.path.write_text(f"bad {i}", encoding="utf-8")
+        StateStore(tmp_path).open("soundcloud", SC_LINK)
+    assert [p.read_text() for p in sorted(st.path.parent.iterdir())] == ["bad 3", "bad 4", "bad 5"]
+
+
+@pytest.mark.parametrize("why", ["locked", "newer"])
+def test_a_good_record_that_cant_be_used_is_never_written_over(tmp_path, monkeypatch, caplog, why):
+    st = StateStore(tmp_path).open("soundcloud", SC_LINK)
+    st.sync_tracks(_tracks(2))
+    if why == "newer":
+        st.data["version"] = 99
+    st.save()
+    before = st.path.read_bytes()
+    if why == "locked":
+        def locked(self, **kwargs):
+            raise PermissionError("in use")
+        monkeypatch.setattr(Path, "read_text", locked)
+    store = StateStore(tmp_path)
+    with pytest.raises(RecordError, match=why if why == "newer" else "in use"):
+        store.open("soundcloud", SC_LINK)
+    assert store.all() == [] and "Left out of the library" in caplog.text
+    assert st.path.read_bytes() == before
 
 
 # ── Migration helpers ─────────────────────────────────────────────────

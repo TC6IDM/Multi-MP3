@@ -51,7 +51,7 @@ class Coordinator:
         self.audio = audio(quality, logger)
         self.progress = progress or DownloadProgress(enabled=use_tui)
         self.cancel = cancel_event or threading.Event()
-        self.store = StateStore(self.output_dir)
+        self.store = StateStore(self.output_dir, logger)
         # Every track already downloaded anywhere, so a song that's in several
         # playlists is fetched once and copied into the rest.
         self.done_index = DoneIndex(self.store)

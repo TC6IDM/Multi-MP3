@@ -15,10 +15,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import os
 import re
+import shutil
 import threading
 import time
 from collections.abc import Iterable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -41,6 +45,8 @@ SETTLED = (DONE, UNAVAILABLE)
 STATUSES = (PENDING, DONE, FAILED, UNAVAILABLE)
 
 _VERSION = 1
+_KEEP_DAMAGED = 3       # damaged records kept per playlist
+_LOG = logging.getLogger("multi_mp3")
 
 
 def playlist_key(provider: str, link: str) -> str:
@@ -115,10 +121,72 @@ def index_files(folder: Path) -> dict[int, Path]:
     return {n: p for n, (_, p) in found.items()}
 
 
+class RecordError(Exception):
+    """A progress record that can't be used as it is, and mustn't be written over."""
+
+
+def _backup_of(path: Path) -> Path:
+    return path.with_name(path.name + ".bak")
+
+
+def _parse_record(path: Path) -> dict[str, Any] | None:
+    """What a record file holds, or None if it is damaged."""
+    for attempt in range(5):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            break
+        except ValueError:
+            return None
+        except OSError as e:
+            # Not damaged, only out of reach: starting a new record now would
+            # overwrite a good one.
+            if attempt == 4:
+                raise RecordError(f"can't read the progress record {path.name}: {e}") from e
+            time.sleep(0.05 * (attempt + 1))
+    if not isinstance(data, dict) or not isinstance(data.get("tracks"), dict):
+        return None
+    version = data.get("version", _VERSION)
+    if isinstance(version, int) and version > _VERSION:
+        raise RecordError(f"the progress record {path.name} was made by a newer Multi-MP3. Update this copy to use it")
+    return data
+
+
+def _read_record(path: Path, logger: logging.Logger) -> dict[str, Any] | None:
+    """The record at `path`, or None if there isn't one.
+
+    A damaged one used to be replaced without a word, and with it went what the
+    files on disk can't tell: which songs are gone for good, which came from
+    YouTube, what a reset asked for (#68). Now it is kept under another name,
+    and the copy from before its last save takes its place.
+    """
+    if not path.is_file():
+        return None
+    data = _parse_record(path)
+    if data is not None:
+        return data
+    aside = path.with_name(f"{path.name}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}")
+    with suppress(OSError):
+        path.replace(aside)
+        for old in sorted(path.parent.glob(f"{path.name}.corrupt-*"))[:-_KEEP_DAMAGED]:
+            old.unlink(missing_ok=True)
+    backup = _backup_of(path)
+    data = _parse_record(backup) if backup.is_file() else None
+    if data is None:
+        logger.warning(f"⚠️ The progress record {path.name} is damaged and has no good copy. "
+                       f"Starting a new one from the files on disk; the old one is kept as {aside.name}")
+        return None
+    with suppress(OSError):         # the next save writes it anyway
+        write_safely(path, backup.read_bytes())
+    logger.warning(f"⚠️ The progress record {path.name} was damaged, so the copy from just before its last "
+                   f"save is used. The damaged one is kept as {aside.name}")
+    return data
+
+
 class PlaylistState:
     """The record for one playlist. Thread-safe; every mutation is saved."""
 
-    def __init__(self, path: Path, root: Path, provider: str, key: str, url: str = "") -> None:
+    def __init__(self, path: Path, root: Path, provider: str, key: str, url: str = "",
+                 logger: logging.Logger = _LOG) -> None:
         self.path = path
         self.root = root
         self._lock = threading.RLock()
@@ -132,14 +200,10 @@ class PlaylistState:
         # first time is seeded from whatever is already downloaded; a reset one
         # deliberately is not (see reset()).
         self.is_new = True
-        if path.is_file():
-            try:
-                loaded = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                loaded = None   # corrupt → treated as new, re-seeded from disk
-            if isinstance(loaded, dict) and isinstance(loaded.get("tracks"), dict):
-                self.data.update(loaded)
-                self.is_new = False
+        loaded = _read_record(path, logger)
+        if loaded is not None:
+            self.data.update(loaded)
+            self.is_new = False
         if url:
             self.data["url"] = url
 
@@ -378,8 +442,22 @@ class PlaylistState:
 
     def save(self) -> None:
         with self._lock:
+            self._keep_backup()
             write_safely(self.path, json.dumps(self.data, indent=1, ensure_ascii=False).encode("utf-8"))
             self.is_new = False
+
+    def _keep_backup(self) -> None:
+        """The record as it is now, for _read_record. A second name for the same
+        file costs nothing: the save puts a new file in the first name's place."""
+        if not self.path.is_file():
+            return
+        backup = _backup_of(self.path)
+        try:
+            backup.unlink(missing_ok=True)
+            os.link(self.path, backup)
+        except OSError:                     # exFAT and some mounts have no links
+            with suppress(OSError):
+                shutil.copyfile(self.path, backup)
 
     def _rel(self, file: Path | str) -> str:
         p = Path(file)
@@ -392,7 +470,8 @@ class PlaylistState:
 class StateStore:
     """All playlist records under one output directory."""
 
-    def __init__(self, output_dir: Path) -> None:
+    def __init__(self, output_dir: Path, logger: logging.Logger = _LOG) -> None:
+        self.logger = logger
         self.root = output_dir.resolve()
         self.dir = self.root / STATE_DIR
         self._open: dict[tuple[str, str], PlaylistState] = {}
@@ -414,7 +493,7 @@ class StateStore:
         with self._lock:
             st = self._open.get((provider, key))
             if st is None:
-                st = PlaylistState(self.path_for(provider, key), self.root, provider, key, link)
+                st = PlaylistState(self.path_for(provider, key), self.root, provider, key, link, self.logger)
                 self._open[(provider, key)] = st
             return st
 
@@ -429,15 +508,22 @@ class StateStore:
         path = self.path_for(provider, key)
         if not path.is_file():
             return None
-        return PlaylistState(path, self.root, provider, key)
+        return self._saved(path, provider, key)
+
+    def _saved(self, path: Path, provider: str, key: str) -> PlaylistState | None:
+        try:
+            return PlaylistState(path, self.root, provider, key, logger=self.logger)
+        except RecordError as e:
+            self.logger.warning(f"⚠️ Left out of the library for now: {e}")
+            return None
 
     def all(self) -> list[PlaylistState]:
         states: list[PlaylistState] = []
         if not self.dir.is_dir():
             return states
         for path in sorted(self.dir.glob("*/*.json")):
-            st = PlaylistState(path, self.root, path.parent.name, path.stem)
-            if not st.is_new:
+            st = self._saved(path, path.parent.name, path.stem)
+            if st is not None and not st.is_new:
                 states.append(st)
         return states
 

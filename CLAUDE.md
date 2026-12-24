@@ -192,7 +192,7 @@ Committed direction, verified with the Impeccable and Hallmark audits
 downloads/
 ├── <Playlist>/(0001) Song.mp3          every provider (Spotify albums: track number)
 ├── _removed/<Playlist>/                songs that left the source playlist
-├── .state/<provider>/<slug>-<hash>.json  progress records
+├── .state/<provider>/<slug>-<hash>.json  progress records (.bak: before the last save; .corrupt-<time>: a damaged one, kept)
 ├── .archive/      legacy SoundCloud archives — imported into .state once
 ├── .cache/        soundcloud-client-id.txt, ratelimit-<provider>[-careful].json, yt-dlp/
 ├── .partial/      engine staging (<provider>/) + spotify-set-aside/<key>/
