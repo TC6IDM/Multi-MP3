@@ -783,3 +783,10 @@ def test_no_spelling_of_a_path_gets_out(client, path):
     r = client.get(f"/api/files/{quote(path, safe='')}/download")
     assert b"secret" not in r.content and b"[fonts]" not in r.content
     assert r.status_code == 404 or r.content == b"ID3fake"          # the song itself, spelled oddly
+
+
+def test_a_run_doesnt_start_when_nothing_can_be_saved(client, monkeypatch):
+    monkeypatch.setattr(web_app.maintenance, "cant_write", lambda folder: "The app can't write in there")
+    r = client.post("/api/jobs", json={"links": MIXED})
+    assert r.status_code == 503 and r.json()["detail"] == "The app can't write in there"
+    assert client.get("/api/jobs").json() == []

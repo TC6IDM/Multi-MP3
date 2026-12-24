@@ -85,6 +85,8 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     # Load the job history once here; GET/POST /api/jobs used to re-read and
     # re-parse jobs.json on every request.
     JobManager().set_history_path(web_file(DEFAULT_OUTPUT, "jobs.json"))
+    if problem := maintenance.cant_write(DEFAULT_OUTPUT):
+        logging.getLogger("uvicorn.error").error(f"💥 {problem}")
     # No job of ours can be running yet, and cleanup sees to those of others.
     maintenance.cleanup(DEFAULT_OUTPUT)
     links_file.create_missing(DEFAULT_LINKS)
@@ -523,6 +525,8 @@ def api_create_job(data: JobRequest):
             detail=f"No links for the selected provider(s): {', '.join(providers) or 'none'}",
         )
 
+    if problem := maintenance.cant_write(DEFAULT_OUTPUT):
+        raise HTTPException(status_code=503, detail=problem)
     with _starting:
         _refuse_while_changing()
         existing = mgr.same_job(links, providers, speed, quality)

@@ -51,7 +51,16 @@ def test_every_place_builds_a_stage_that_exists():
     compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     for text, image in ((compose, "image"), (ci, "tags")):
-        assert re.findall(rf"target: (\w+)\n(?: +load: true\n)? +{image}: multi-mp3-(\w+):latest", text)
+        assert re.findall(rf"target: (\w+)\n(?: +(?!{image}).+\n)*? +{image}: multi-mp3-(\w+):latest", text)
         assert all(target == name for target, name in re.findall(
-            rf"target: (\w+)\n(?: +load: true\n)? +{image}: multi-mp3-(\w+):latest", text))
+            rf"target: (\w+)\n(?: +(?!{image}).+\n)*? +{image}: multi-mp3-(\w+):latest", text))
         assert set(re.findall(r"target: (\w+)$", text, re.M)) == {"web", "cli"}
+
+
+def test_the_app_isnt_root_and_its_folders_are_its_own():
+    before, after = DOCKERFILE.split("\nUSER app\n")
+    assert "useradd" in before and "uv venv" not in before and "uv sync" not in before      # made by the app's user
+    assert "USER" not in after
+    for name in ("docker-compose.yml", "run.sh", "run.ps1"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert "/root/" not in text and ".spotdl:/home/app/.config/spotdl" in text, name

@@ -25,6 +25,9 @@ Older versions made one when the file was missing. Delete the empty folder and m
 **Docker: "Mounts denied", or the downloads folder stays empty**
 Docker Desktop on a Mac has to be allowed to use the folder: Settings → Resources → File sharing.
 
+**Docker on Linux: "The app can't write in …"**
+The app runs as a normal user, number 1000, and the folder belongs to somebody else: often to root, from an older version. In the app's folder: `sudo chown -R 1000 downloads .spotdl`. If `id -u` says that you aren't 1000, put `APP_UID=` and your number in `.env`, use that number in the command, and build again.
+
 **It says that only one of WEB_USERNAME and WEB_PASSWORD is set, and stops**
 Set both, or neither. With Docker, put 'single quotes' around a value with a `$` or `#` in it.
 

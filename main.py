@@ -11,6 +11,7 @@ from src import links
 from src.coordinator import Coordinator
 from src.in_use import is_in_use
 from src.job_manager import job_status
+from src.maintenance import cant_write
 from src.models import PROVIDER_LABELS, PROVIDERS
 from src.notify import ping, run_end
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS
@@ -147,6 +148,9 @@ def main() -> None:
                 stream.reconfigure(encoding="utf-8", errors="replace")
         sys.exit(show_status(args.output) if args.status else reset_playlists(args.output, args.reset))
 
+    if problem := cant_write(args.output):
+        print(problem, file=sys.stderr)
+        sys.exit(1)
     logger = setup_logging(args.output)
 
     if args.input == Path("links.txt") and links.create_missing(args.input):

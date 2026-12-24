@@ -70,11 +70,17 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: docker/setup-buildx-action@v4
+      # As somebody on Linux would: the app runs as you, and the folders are yours (#168)
+      - id: me
+        run: |
+          echo "uid=$(id -u)" >> "$GITHUB_OUTPUT"
+          mkdir downloads .spotdl
       - name: Build CLI Docker image
         uses: docker/build-push-action@v7
         with:
           context: .
           target: cli
+          build-args: APP_UID=${{ steps.me.outputs.uid }}
           load: true
           tags: multi-mp3-cli:latest
           cache-from: type=gha,scope=cli
@@ -84,6 +90,7 @@ jobs:
         with:
           context: .
           target: web
+          build-args: APP_UID=${{ steps.me.outputs.uid }}
           load: true
           tags: multi-mp3-web:latest
           cache-from: type=gha,scope=web
@@ -111,6 +118,12 @@ jobs:
           python3 -c "import json; s = json.load(open('status.json')); assert s['spotdl'] and s['deno'], s"
           test ! -e .env          # Docker used to make a folder of that name (#166)
           docker compose port web 8080 | grep -x 127.0.0.1:8080
+      - name: It isn't root, what it writes is mine, and it can update yt-dlp
+        run: |
+          test "$(docker compose exec -T web id -u)" = "$(id -u)"
+          docker compose exec -T web sh -c 'touch /app/downloads/x ~/.config/spotdl/x && test -w /opt/spotdl/lib'
+          test -O downloads/x && test -O .spotdl/x
+          docker compose exec -T web sh -c 'test -w "$(python -c "import yt_dlp; print(yt_dlp.__path__[0])")"'
       - name: And closes by itself, well before Docker would kill it
         run: |
           docker compose stop web

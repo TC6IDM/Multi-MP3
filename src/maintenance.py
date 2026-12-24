@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+import uuid
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -145,6 +146,21 @@ def _update(python: str, spec: str) -> dict[str, Any]:
                  else f"{problem} The version from before couldn't be put back, so downloads fail until "
                       "yt-dlp is installed again.")
     return {"before": before, "after": _package_version(python, "yt-dlp"), "ok": ok, "error": error}
+
+
+def cant_write(folder: Path) -> str | None:
+    """Why nothing can be saved in the downloads folder, if that is so. In Docker on
+    Linux it can belong to root: from an older image, or because Docker made it (#168)."""
+    probe = folder / f".write-test-{uuid.uuid4().hex[:12]}"     # two requests can ask at once
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        probe.touch()
+        probe.unlink()
+    except OSError as e:
+        hint = (". On Linux, with Docker: run `sudo chown -R 1000 downloads .spotdl` in the app's folder "
+                "(or your APP_UID)" if isinstance(e, PermissionError) and os.name != "nt" else "")
+        return f"The app can't write in {folder}: {e.strerror or e}{hint}"
+    return None
 
 
 def update_ytdlp(logger: logging.Logger | None = None) -> dict[str, Any]:

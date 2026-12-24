@@ -4,10 +4,14 @@ set -e
 IMAGE_NAME="multi-mp3-cli"
 
 # Build image (cached if unchanged)
-docker build --target cli -t "$IMAGE_NAME" .
+# It runs as you, so that what it downloads is yours. (Below 1000 are root and the
+# system's own, a Mac's 501 included, where it doesn't matter.)
+APP_UID="$(id -u)"
+[ "$APP_UID" -ge 1000 ] || APP_UID=1000
+docker build --target cli --build-arg APP_UID="$APP_UID" -t "$IMAGE_NAME" .
 
-# Ensure downloads folder exists
-mkdir -p downloads
+# Made here: Docker would make them as root, and then the app can't write in them
+mkdir -p downloads .spotdl
 
 # Use links.txt by default, or first arg if provided
 INPUT_FILE="${1:-links.txt}"
@@ -32,7 +36,7 @@ if [ -f .env ]; then
 fi
 
 docker run --rm ${ENV_MOUNT[@]+"${ENV_MOUNT[@]}"} \
-  -v "$(pwd)/.spotdl:/root/.config/spotdl" \
+  -v "$(pwd)/.spotdl:/home/app/.config/spotdl" \
   -v "$(pwd)/$INPUT_FILE:/app/input_links.txt:ro" \
   -v "$(pwd)/downloads:/app/music" \
   "$IMAGE_NAME" \

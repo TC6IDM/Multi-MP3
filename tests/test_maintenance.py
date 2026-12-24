@@ -264,3 +264,15 @@ def test_the_newest_version_is_unknown_when_pypi_doesnt_answer(monkeypatch):
 
     monkeypatch.setattr(maintenance.urllib.request, "urlopen", broken)
     assert maintenance.latest_ytdlp() is None
+
+
+def test_a_folder_that_cant_be_written_is_said_in_a_sentence(tmp_path, monkeypatch):
+    assert maintenance.cant_write(tmp_path / "new") is None and list((tmp_path / "new").iterdir()) == []
+    (tmp_path / "file").write_text("x")
+    assert str(tmp_path / "file") in maintenance.cant_write(tmp_path / "file")
+
+    def refused(self, *args, **kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(maintenance.Path, "touch", refused)
+    assert "Permission denied" in maintenance.cant_write(tmp_path)

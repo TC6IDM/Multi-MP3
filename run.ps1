@@ -36,7 +36,7 @@ if (Test-Path "./.env" -PathType Leaf) {
 }
 
 docker run --rm @envMount `
-  -v "${projectPath}/.spotdl:/root/.config/spotdl" `
+  -v "${projectPath}/.spotdl:/home/app/.config/spotdl" `
   -v "${linksPath}:/app/input_links.txt:ro" `
   -v "${downloads}:/app/music" `
   $ImageName `

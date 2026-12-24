@@ -32,6 +32,8 @@ Copy-Item ..\links-copy.txt links.txt
 
 From then on git leaves it alone.
 
+**Once, with Docker on Linux:** the app no longer runs as root, so give it the folders that root made: `sudo chown -R 1000 downloads .spotdl` (with your own `id -u`, see [Troubleshooting](troubleshooting.md#starting), if that isn't 1000). On Windows and Mac there is nothing to do.
+
 **Once, with Docker:** the images have new names, `multi-mp3-web` and `multi-mp3-cli`. The old ones take up space until you delete them: `docker image rm playlist-downloader playlist-downloader-web`.
 
 **Going back a version:** `git log` shows the versions, `git checkout <version>` goes to one, and the same commands as above install it. Copy `links.txt` aside first.

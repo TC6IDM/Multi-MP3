@@ -8,9 +8,19 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends ffmpeg && \
     rm -rf /var/lib/apt/lists/*
 
+# Not root: on Linux everything it downloads would belong to root, and it reads files
+# and pages from strangers (#168). On a computer where your own id isn't 1000 (`id -u`
+# says it), build with --build-arg APP_UID=…, or it can't write in your folders.
+ARG APP_UID=1000
+RUN useradd --create-home --uid "$APP_UID" app && \
+    install -d -o app -g app /app /opt/spotdl /home/app/.config /home/app/.config/spotdl
+
 # uv installs exactly what uv.lock pins, in seconds rather than minutes.
 COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
 ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never
+
+# Both environments are its own, or the System tab couldn't update yt-dlp in them.
+USER app
 
 # spotdl gets its own virtualenv: every release pins uvicorn<0.24 and
 # rich<14, which would hold the whole web stack back. The app
