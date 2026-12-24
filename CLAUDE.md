@@ -112,6 +112,7 @@ main.py / web_app.py
 | `src/health.py` | Per-provider failure history in `.cache/health.json` → "update yt-dlp" advice. |
 | `src/links.py` | links.txt ⇄ entries (label, on/off, markdown) preserving raw lines. |
 | `src/event_bus.py` | Replayable log: every event has a seq; readers keep cursors. |
+| `src/events.py` | Every event type, and which ones may be shed. |
 | `src/job_manager.py` | Singleton: current job, FIFO queue, cancel event, history. |
 | `src/notify.py` | ntfy / Discord ping on run end (`NOTIFY_URL`). |
 | `src/maintenance.py` | Versions, one-click yt-dlp update (pip, or uv in uv-built envs), cleanup. |
@@ -148,8 +149,8 @@ connection replays from 0 (that's how a refreshed page rebuilds the Live tab),
 - `log {message}` — global log.
 - `job.completed|partial|failed|cancelled {status, title, summary, advice}`, then `done`.
 
-`EventBus` only keeps every event for types in `_CONTROL_MARKERS` (log lines
-are capped); a new state-carrying type must be added there.
+The types are listed once, in `src/events.py`: `EventBus` keeps every state event and
+caps the log lines. Add a new type there and to `handleLiveEvent`; the tests check both.
 
 ### UI rules (`index.html`)
 

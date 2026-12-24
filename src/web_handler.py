@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import time
 
 from src.event_bus import EventBus
+from src.events import LOG
 
 
 class SSELogHandler(logging.Handler):
@@ -25,12 +25,6 @@ class SSELogHandler(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         try:
             msg = self.format(record)
-            payload = json.dumps({
-                "type": "log",
-                "ts": time.time(),
-                "level": record.levelname,
-                "message": msg,
-            })
-            self._bus.push(payload)
+            self._bus.push(LOG, ts=time.time(), level=record.levelname, message=msg)
         except Exception:
             self.handleError(record)

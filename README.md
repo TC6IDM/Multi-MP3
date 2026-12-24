@@ -270,6 +270,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── links.py                  # links.txt ↔ the Links tab, keeping its shape
 │   ├── settings.py               # speed presets + environment overrides
 │   ├── event_bus.py              # replayable event log behind the live stream
+│   ├── events.py                 # the types of event it carries
 │   ├── job_manager.py            # job lifecycle, queue, history
 │   ├── notify.py                 # ntfy / Discord notifications
 │   ├── maintenance.py            # versions, yt-dlp update, cleanup

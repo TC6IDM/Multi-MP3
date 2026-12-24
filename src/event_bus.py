@@ -18,21 +18,17 @@ Two lanes:
   * control — lifecycle/state events (link.*, track.progress, job.*). Kept in
     full (up to a generous cap): replaying them is how the UI rebuilds state.
   * bulk    — log lines. Only the most recent few hundred are kept.
+Which type goes where is src/events.py's to say.
 """
 
 from __future__ import annotations
 
+import json
 import threading
 from bisect import bisect_right
+from typing import Any
 
-# Event types that carry state — losing one leaves the UI showing a stale
-# state (e.g. a card stuck on "Downloading" forever).
-_CONTROL_MARKERS = (
-    '"type": "link.',
-    '"type": "job.',
-    '"type": "provider.',         # rate-limiter cooldowns / rate changes
-    '"type": "track.progress"',   # per-track state; "track.log" is sheddable
-)
+from src.events import LOG_EVENTS
 
 
 class _Lane:
@@ -68,18 +64,15 @@ class EventBus:
         self._closed = False
         self._dropped = 0
 
-    @staticmethod
-    def _is_control(payload: str) -> bool:
-        head = payload[:64]
-        return any(m in head for m in _CONTROL_MARKERS)
-
-    def push(self, payload: str) -> None:
-        """Append an event. Safe to call from any thread."""
+    def push(self, kind: str, /, **data: Any) -> None:
+        """Append an event of one of the types in src/events.py. Safe to call from any thread."""
+        payload = json.dumps({"type": kind, **data})
         with self._lock:
             if self._closed:
                 return
             self._seq += 1
-            lane = self._control if self._is_control(payload) else self._bulk
+            # A type nobody listed is kept: the page may be waiting for it.
+            lane = self._bulk if kind in LOG_EVENTS else self._control
             self._dropped += lane.append(self._seq, payload)
 
     def read(self, after: int = 0, limit: int = 500) -> list[tuple[int, str]]:

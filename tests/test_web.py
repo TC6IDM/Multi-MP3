@@ -5,7 +5,10 @@ from fastapi.testclient import TestClient
 
 import web_app
 from src.job_manager import FINISHED, JobManager
+from src.models import CODE_PARTIAL
 from src.state import DONE, FAILED, StateStore
+
+LINK = "https://www.youtube.com/playlist?list=PL1"
 
 
 @pytest.fixture
@@ -123,12 +126,10 @@ def test_second_job_is_queued_instead_of_refused(client):
 
 
 def _bus_with(job_id, n):
-    import json as _json
-
     from src.event_bus import EventBus
     bus = EventBus()
     for i in range(n):
-        bus.push(_json.dumps({"type": "track.progress", "i": i}))
+        bus.push("track.progress", i=i)
     bus.close()
     web_app._buses()[job_id] = bus
     return bus
@@ -313,3 +314,32 @@ def test_the_page_has_words_for_every_way_a_run_ends(client):
     table = table[:table.index("\n};")]
     for status in FINISHED:
         assert re.search(rf"^  {status}: .*run: '", table, re.M), status
+
+
+def _run(client, monkeypatch, code, totals, advice=()):
+    """One run through run_download_job, with a coordinator that downloads nothing."""
+    class Coordinator:
+        def __init__(self, *args, **kwargs):
+            self.advice = list(advice)
+
+        def process_all(self, input_file, providers):
+            assert input_file.read_text(encoding="utf-8") == LINK
+            return code
+
+        def totals(self):
+            return totals
+
+    monkeypatch.setattr(web_app, "Coordinator", Coordinator)
+    monkeypatch.setattr(web_app, "notify", lambda *args: False)     # NOTIFY_URL may be a real one here
+    job_id = client.post("/api/jobs", json={"links": LINK}).json()["job_id"]
+    web_app.run_download_job(JobManager().get_job(job_id), web_app.DEFAULT_OUTPUT, web_app._buses()[job_id])
+    return _sse_data(client.get(f"/api/jobs/{job_id}/events").text)
+
+
+def test_a_run_starts_and_ends_with_its_job_events(client, monkeypatch):
+    first, *_, last, done = _run(client, monkeypatch, CODE_PARTIAL,
+                                  {"done": 1, "total": 2, "pending": 1}, ["Update yt-dlp."])
+    assert first["type"] == "job.started" and first["links"]["youtube"] == [LINK]
+    assert (last["type"], last["status"], last["advice"]) == ("job.partial", "partial", ["Update yt-dlp."])
+    assert last["summary"] == "1/2 tracks downloaded · 1 still to do"
+    assert (done["type"], done["status"]) == ("done", "partial")

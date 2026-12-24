@@ -21,7 +21,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from src import health, loudness, maintenance
+from src import events, health, loudness, maintenance
 from src import links as links_file
 from src.coordinator import Coordinator
 from src.event_bus import EventBus
@@ -224,8 +224,8 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
 
     # The link list rides on the first event so a page that connects (or
     # reconnects) later can lay out every playlist before replaying progress.
-    bus.push(json.dumps({"type": "job.started", "job_id": job_id, "speed": job.speed,
-                         "links": _group_links(job.links, job.providers)}))
+    bus.push(events.JOB_STARTED, job_id=job_id, speed=job.speed,
+             links=_group_links(job.links, job.providers))
 
     input_file = output_dir / ".web" / f"input_{job_id}.txt"
     input_file.parent.mkdir(parents=True, exist_ok=True)
@@ -250,11 +250,8 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
     # which has its own link to the button.
     where = ["The button is on the web page's System tab."] if coord.advice else []
     notify(title, "\n".join([message, *coord.advice, *where]), logger)
-    bus.push(json.dumps({
-        "type": f"job.{status}",
-        "job_id": job_id, "exit_code": exit_code, "status": status,
-        "summary": message, "title": title, "advice": coord.advice,
-    }))
+    bus.push(events.JOB_ENDED[status], job_id=job_id, exit_code=exit_code, status=status,
+             summary=message, title=title, advice=coord.advice)
     bus.close()
     timer = threading.Timer(BUS_GRACE_SECONDS, lambda: _buses().pop(job_id, None))
     timer.daemon = True
@@ -432,7 +429,7 @@ async def api_cancel_job(job_id: str):
 def _done_event(job_id: str, **extra: str) -> str:
     """The last message of every stream. "unknown": this server has no such job."""
     job = JobManager().get_job(job_id)
-    return f"data: {json.dumps({'type': 'done', 'status': job.status if job else 'unknown', **extra})}\n\n"
+    return f"data: {json.dumps({'type': events.DONE, 'status': job.status if job else 'unknown', **extra})}\n\n"
 
 
 @app.get("/api/jobs/{job_id}/events")
