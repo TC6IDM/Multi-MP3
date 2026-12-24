@@ -327,9 +327,9 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 
 ```bash
 uv sync --extra web --extra dev
-uv run pytest -q                                      # ~3s, offline
+uv run pytest -q                                      # a minute or two, offline
 uv run ruff check src/ main.py web_app.py tests/
-uv run mypy src/ main.py web_app.py --ignore-missing-imports
+uv run mypy src/ main.py web_app.py
 ```
 
 CI runs lint, type checks and tests on Python 3.13, the tests on Windows as well, and builds and starts both Docker images. `CLAUDE.md` has the architecture notes and the problems each provider has caused so far.

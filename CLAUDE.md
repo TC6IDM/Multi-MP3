@@ -60,7 +60,7 @@ executable (`SPOTDL_BIN`) without the handshake.
 ```powershell
 .venv\Scripts\python -m pytest -q                 # tests/ — ~1 min, offline; --cov: what they miss
 .venv\Scripts\python -m ruff check src/ main.py web_app.py tests/
-.venv\Scripts\python -m mypy src/ main.py web_app.py --ignore-missing-imports
+.venv\Scripts\python -m mypy src/ main.py web_app.py
 .claude\skills\impeccable\scripts\impeccable.cmd detect --json templates/index.html templates/playlist.html static/style.css
 uv run --extra web --extra browser python -X utf8 tests/browser_smoke.py --channel msedge   # every tab, in Edge
 ```

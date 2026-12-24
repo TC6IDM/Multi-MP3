@@ -21,7 +21,7 @@ jobs:
       - name: Lint
         run: uv run ruff check src/ main.py web_app.py tests/
       - name: Type check
-        run: uv run mypy src/ main.py web_app.py --ignore-missing-imports
+        run: uv run mypy src/ main.py web_app.py
       - name: Tests
         env:
           REQUIRE_FFMPEG: "1"     # fail, don't skip, the loudness tests if ffmpeg is missing
