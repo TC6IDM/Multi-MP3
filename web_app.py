@@ -363,7 +363,7 @@ def api_put_links(data: dict[str, Any]):
         text = links_file.apply_edits(current, entries)
     else:
         text = str(data.get("text", ""))
-    DEFAULT_LINKS.write_text(text, encoding="utf-8")
+    links_file.save(DEFAULT_LINKS, text)
     return {"saved": True, "text": text, "parsed": parse_link_counts(text),
             "entries": _link_entries(text)}
 

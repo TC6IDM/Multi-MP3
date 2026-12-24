@@ -87,3 +87,43 @@ def test_a_playlist_pasted_twice_runs_once_and_the_first_link_wins(tmp_path, cap
     path.write_text(text, encoding="utf-8")
     assert links.read_links(path, LOG) == {"spotify": [], "youtube": [b], "soundcloud": [f"{a}?si=1"]}
     assert caplog.text.count("this run already has") == 2
+
+
+HAND_WRITTEN = """\ufeff# My lists
+# old: https://soundcloud.com/a/sets/b
+[X](https://www.youtube.com/playlist?list=PL1) trailing note
+https://soundcloud.com/a/sets/c\t# tab    and   spaces
+   ##  https://open.spotify.com/playlist/AAA   indented
+note first https://open.spotify.com/playlist/BBB
+
+
+# the end"""
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("ending", ["", "\n", "\n\n"])
+def test_a_save_leaves_every_other_line_as_it_was(tmp_path, newline, ending):
+    path = tmp_path / "some.txt"
+    before = (HAND_WRITTEN + ending).replace("\n", newline).encode("utf-8")
+    path.write_bytes(before)
+
+    def save(change):
+        text = path.read_text(encoding="utf-8")
+        edited = [e.to_dict() for e in links.entries(text)]
+        change(edited)
+        links.save(path, links.apply_edits(text, edited))
+
+    save(lambda edited: None)
+    assert path.read_bytes() == before
+    save(lambda edited: edited[2].update(enabled=False))
+    after = path.read_bytes().split(newline.encode())
+    old = before.split(newline.encode())
+    assert [i for i, (a, b) in enumerate(zip(old, after, strict=True)) if a != b] == [3]
+    save(lambda edited: edited.append({"url": "https://soundcloud.com/new/sets/x"}))
+    assert path.read_bytes().endswith(newline.encode() + b"https://soundcloud.com/new/sets/x" + newline.encode())
+    assert path.read_bytes().split(newline.encode())[:9] == after[:9]
+
+
+def test_removing_everything_leaves_an_empty_file():
+    assert links.apply_edits("https://soundcloud.com/a/sets/b\n", []) == ""
+    assert links.apply_edits("", [{"url": "https://soundcloud.com/a/sets/b"}]) == "https://soundcloud.com/a/sets/b\n"

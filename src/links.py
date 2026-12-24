@@ -2,8 +2,9 @@
 
 The file stays plain text you can still edit by hand: one link per line, an
 optional label after it (or a Markdown `[label](url)`), and a leading `#` to
-switch a link off. Comments and blank lines are kept exactly where they were,
-so the grouping you've given the file survives the Dashboard editing it.
+switch a link off. Every line the Dashboard didn't change is written back exactly
+as it was, links included: a note before a link used to be moved behind it by
+any save (#117).
 
 Everything that reads links.txt goes through parse(): the Links tab, a run from
 the page and one from the command line. Each used to have its own reader, and a
@@ -13,6 +14,7 @@ playlist the tab showed as switched off was downloaded all the same (#115).
 from __future__ import annotations
 
 import logging
+import os
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -35,15 +37,22 @@ class LinkEntry:
     enabled: bool
     markdown: bool       # written back as [label](url)
     key: str             # the playlist's record key
+    raw: str = ""        # the line as it is in the file
 
     def to_dict(self) -> dict[str, object]:
-        return asdict(self)
+        d = asdict(self)
+        del d["raw"]
+        return d
+
+    def same_as(self, other: LinkEntry) -> bool:
+        return ((self.url, self.label.split(), self.enabled, self.markdown)
+                == (other.url, other.label.split(), other.enabled, other.markdown))
 
 
 def parse(text: str) -> list[LinkEntry | str]:
     """Each line → a LinkEntry, or the raw line itself (comments, blanks)."""
     out: list[LinkEntry | str] = []
-    for i, raw in enumerate(text.splitlines()):
+    for i, raw in enumerate(text.split("\n")):
         stripped = raw.strip().lstrip("\ufeff").strip()     # the mark an older Notepad starts a file with
         enabled = not stripped.startswith("#")
         body = stripped.lstrip("#").strip()
@@ -59,7 +68,7 @@ def parse(text: str) -> list[LinkEntry | str]:
             label = body.replace(url, "", 1).strip()
             markdown = False
         out.append(LinkEntry(line=i, url=url, provider=provider, label=label, enabled=enabled,
-                             markdown=markdown, key=playlist_key(provider, url)))
+                             markdown=markdown, key=playlist_key(provider, url), raw=raw))
     return out
 
 
@@ -150,10 +159,22 @@ def apply_edits(text: str, edited: list[dict[str, object]]) -> str:
 
     lines: list[str] = []
     for i, e in enumerate(parsed):
-        if isinstance(e, LinkEntry):
-            if i in wanted:
-                lines.append(render_entry(wanted[i]))
-        else:
+        if not isinstance(e, LinkEntry):
             lines.append(e)
-    lines.extend(render_entry(e) for e in added)
-    return "\n".join(lines) + ("\n" if lines else "")
+        elif i in wanted:
+            lines.append(e.raw if e.same_as(wanted[i]) else render_entry(wanted[i]))
+    if added:
+        if lines and not lines[-1]:
+            lines.pop()             # what follows the file's last line break
+        lines += [*map(render_entry, added), ""]
+    return "\n".join(lines)
+
+
+def save(path: Path, text: str) -> None:
+    """Write links.txt with the line breaks it already has, Windows' or not."""
+    try:
+        old = path.read_bytes()
+    except FileNotFoundError:
+        old = b""
+    newline = ("\r\n" if b"\r\n" in old else "\n") if b"\n" in old else os.linesep
+    path.write_bytes(text.replace("\r\n", "\n").replace("\n", newline).encode("utf-8"))
