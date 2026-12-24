@@ -221,13 +221,15 @@ Fine-tune the balanced preset (`fast` is derived from it; `careful` ignores thes
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `SOUNDCLOUD_WORKERS` / `YOUTUBE_WORKERS` | 3 | Tracks in flight at once |
+| `SOUNDCLOUD_WORKERS` / `YOUTUBE_WORKERS` | 3 | Tracks in flight at once, 1 to 16 |
 | `SOUNDCLOUD_RATE` / `YOUTUBE_RATE` | 20 / 30 | Starting tracks per minute (overrides the learned rate) |
 | `SOUNDCLOUD_MAX_RATE` / `YOUTUBE_MAX_RATE` | 40 / 60 | Ceiling for the adaptive rate |
 | `SOUNDCLOUD_MAX_ATTEMPTS` / `YOUTUBE_MAX_ATTEMPTS` | 3 | Tries per track before it's recorded as failed |
 | `SPOTIFY_WORKERS` / `SPOTIFY_THREADS` | 2 / 6 | Playlists at once / spotdl `--threads` |
 | `SOUNDCLOUD_AUTH_TOKEN` | — | Optional OAuth token. A signed-in session gets much higher limits |
 | `SOUNDCLOUD_CLIENT_ID` / `SOUNDCLOUD_CLIENT_ID_TIMEOUT` | — / 90 | Skip, or allow more time (seconds, in all) for, the client-id lookup |
+
+A value that makes no sense, like `SOUNDCLOUD_WORKERS=300`, is replaced by the default. The start of the run's log and *System* say so, and show what is in use.
 
 ### Age-restricted YouTube videos
 

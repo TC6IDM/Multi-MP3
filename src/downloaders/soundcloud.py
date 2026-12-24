@@ -14,7 +14,7 @@ import yt_dlp
 from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine
 from src.layout import cache_file
 from src.ratelimit import AdaptiveRateLimiter
-from src.settings import Audio, Lane, env_int
+from src.settings import Audio, Lane, read_env
 from src.utils import BROWSER_UA
 
 
@@ -78,7 +78,7 @@ class SoundCloudDownloader:
         return EngineProfile(
             provider="soundcloud", ydl_args=args, outtmpl=self.OUTTMPL,
             workers=lane.workers, limiter=limiter,
-            max_attempts=env_int("SOUNDCLOUD_MAX_ATTEMPTS", 3),
+            max_attempts=read_env("SOUNDCLOUD_MAX_ATTEMPTS"),
             forbidden_is_rate_limit=True, legacy_archive=True,
             before_run=self._seed_client_id, refresh_auth=self._refresh_client_id,
             backfill=self._backfill_titles,
@@ -222,7 +222,7 @@ class SoundCloudDownloader:
         The timeout is for all of it together. It was per file, and with ten of
         those a slow SoundCloud could hold a run up for a quarter of an hour.
         """
-        deadline = time.monotonic() + env_int("SOUNDCLOUD_CLIENT_ID_TIMEOUT", 90)
+        deadline = time.monotonic() + read_env("SOUNDCLOUD_CLIENT_ID_TIMEOUT")
         try:
             home = self._http_get("https://soundcloud.com", deadline - time.monotonic())
         except Exception as e:

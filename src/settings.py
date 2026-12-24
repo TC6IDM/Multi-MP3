@@ -8,9 +8,12 @@ under its rate limit also slowed Spotify and YouTube to one track at a time.
 
 from __future__ import annotations
 
-import logging
+import math
 import os
 from dataclasses import dataclass, replace
+from typing import Any
+
+from src.models import PROVIDER_LABELS
 
 SPEEDS = ("careful", "balanced", "fast")
 DEFAULT_SPEED = "balanced"
@@ -93,43 +96,126 @@ class Audio:
         return ["--format", self.format, "--bitrate", _QUALITY[self.quality][1]]
 
 
-def _env_choice(name: str, choices: tuple[str, ...], default: str,
-                logger: logging.Logger | None) -> str:
-    raw = os.getenv(name, "").strip().lower()
-    if raw and raw not in choices:
-        if logger is not None:
-            logger.warning(f"⚠️ {name}={raw} isn't one of {', '.join(choices)}. Using {default}.")
-        return default
-    return raw or default
+# ── The environment ──────────────────────────────────────────────────
+#
+# Every value is read through read_env, which knows what each may be. A wrong one
+# means the default, and problems() says so once, at the start of a run and on
+# the System tab. A typo used to be ignored in silence, or to show an hour into a
+# run: LEVEL_TARGET_LUFS=nan failed every song, SOUNDCLOUD_WORKERS=30 got the
+# whole address blocked (#132).
+
+DEFAULT_TARGET_LUFS = -14.0                   # what Spotify and YouTube aim for
 
 
-def audio(quality: str | None = None, logger: logging.Logger | None = None) -> Audio:
+@dataclass(frozen=True)
+class _Number:
+    default: float
+    low: float
+    high: float
+    whole: bool = True
+
+
+_NUMBERS = {
+    "LEVEL_TARGET_LUFS": _Number(DEFAULT_TARGET_LUFS, -30, -5, whole=False),
+    "LEVEL_WORKERS": _Number(max(1, min(4, (os.cpu_count() or 2) // 2)), 1, 16),
+    "SOUNDCLOUD_CLIENT_ID_TIMEOUT": _Number(90, 1, 600),
+}
+for _name, _lane in _BALANCED.items():
+    _p = _name.upper()
+    _NUMBERS[f"{_p}_WORKERS"] = _Number(_lane.workers, 1, 16)
+    if _lane.threads:
+        _NUMBERS[f"{_p}_THREADS"] = _Number(_lane.threads, 1, 16)
+    if _lane.rate:                              # tracks a minute
+        _NUMBERS[f"{_p}_RATE"] = _Number(_lane.rate, 0.1, 120, whole=False)
+        _NUMBERS[f"{_p}_MIN_RATE"] = _Number(_lane.min_rate, 0.1, 120, whole=False)
+        _NUMBERS[f"{_p}_MAX_RATE"] = _Number(_lane.max_rate, 0.1, 120, whole=False)
+        _NUMBERS[f"{_p}_MAX_ATTEMPTS"] = _Number(3, 1, 10)
+_CHOICES = {"AUDIO_QUALITY": (QUALITIES, DEFAULT_QUALITY), "AUDIO_FORMAT": (FORMATS, DEFAULT_FORMAT)}
+_SWITCHES = {"LEVEL_VOLUME": True}
+_ON = ("1", "true", "yes", "y", "on", "enable", "enabled")
+_OFF = ("0", "false", "no", "n", "off", "disable", "disabled")
+
+
+def _read(name: str) -> tuple[Any, str]:
+    """(the value to use, what is wrong with the one that is set)."""
+    raw = os.getenv(name, "").strip()
+    if name in _CHOICES:
+        choices, default = _CHOICES[name]
+        return (raw.lower(), "") if raw.lower() in choices else (
+            default, f"isn't one of {', '.join(choices)}" if raw else "")
+    if name in _SWITCHES:
+        if raw.lower() in _ON + _OFF:
+            return raw.lower() in _ON, ""
+        return _SWITCHES[name], "isn't 1 (on) or 0 (off)" if raw else ""
+    number = _NUMBERS[name]
+    usual = int(number.default) if number.whole else number.default
+    if not raw:
+        return usual, ""
+    try:
+        value = float(raw)
+    except ValueError:
+        return usual, "isn't a number"
+    if not math.isfinite(value) or not number.low <= value <= number.high:
+        return usual, f"has to be from {number.low:g} to {number.high:g}"
+    if number.whole and value != int(value):
+        return usual, "has to be a whole number"
+    return (int(value) if number.whole else value), ""
+
+
+def read_env(name: str) -> Any:
+    """A setting's value: what .env says if that makes sense, else the default."""
+    return _read(name)[0]
+
+
+def _rates(provider: str) -> tuple[float, float]:
+    """(slowest, fastest) tracks a minute. The usual ones if they were set the wrong way round."""
+    low, high = (read_env(f"{provider.upper()}_{end}_RATE") for end in ("MIN", "MAX"))
+    base = _BALANCED[provider]
+    return (low, high) if low <= high else (base.min_rate, base.max_rate)
+
+
+def problems() -> list[str]:
+    """What is wrong with the settings in the environment, a sentence for each."""
+    found = []
+    for name in (*_NUMBERS, *_CHOICES, *_SWITCHES):
+        value, wrong = _read(name)
+        if wrong:
+            shown = "on" if value is True else f"{value:g}" if isinstance(value, float) else value
+            found.append(f"{name}={os.getenv(name, '').strip()} {wrong}. Using {shown}.")
+    for provider, base in _BALANCED.items():
+        p = provider.upper()
+        if base.rate and read_env(f"{p}_MIN_RATE") > read_env(f"{p}_MAX_RATE"):
+            found.append(f"{p}_MIN_RATE is higher than {p}_MAX_RATE. Using {base.min_rate:g} and {base.max_rate:g}.")
+    return found
+
+
+def effective(speed: str = DEFAULT_SPEED, max_workers: int | None = None) -> dict[str, str]:
+    """What a run uses, in words, for its log and the System tab."""
+    said = {}
+    for provider in ("soundcloud", "youtube", "spotify"):
+        cfg = lane(provider, speed, max_workers)
+        what = "playlist" if provider == "spotify" else "song"
+        text = f"{cfg.workers} {what}{'' if cfg.workers == 1 else 's'} at once"
+        if cfg.max_rate:
+            text += f", {cfg.min_rate:g} to {cfg.max_rate:g} a minute"
+            if env_rate_override(provider) is not None and speed != "careful":
+                text += f", starting at {cfg.rate:g}"
+        said[PROVIDER_LABELS[provider]] = text
+    return said
+
+
+def audio(quality: str | None = None) -> Audio:
     """The run's audio settings: the quality asked for (CLI flag, web job),
     else AUDIO_QUALITY, else standard. The format is AUDIO_FORMAT's."""
-    return Audio(
-        quality=quality if quality in QUALITIES
-        else _env_choice("AUDIO_QUALITY", QUALITIES, DEFAULT_QUALITY, logger),
-        format=_env_choice("AUDIO_FORMAT", FORMATS, DEFAULT_FORMAT, logger),
-    )
-
-
-def _env_num(name: str, default: float) -> float:
-    raw = os.getenv(name, "").strip()
-    if not raw:
-        return default
-    try:
-        return max(0.0, float(raw))
-    except ValueError:
-        return default
+    return Audio(quality=quality if quality in QUALITIES else read_env("AUDIO_QUALITY"),
+                 format=read_env("AUDIO_FORMAT"))
 
 
 def env_rate_override(provider: str) -> float | None:
     """The explicitly configured starting rate, if any (beats the learned one)."""
-    raw = os.getenv(f"{provider.upper()}_RATE", "").strip()
-    try:
-        return float(raw) if raw else None
-    except ValueError:
-        return None
+    name = f"{provider.upper()}_RATE"
+    value, wrong = _read(name)
+    return float(value) if os.getenv(name, "").strip() and not wrong else None
 
 
 def lane(provider: str, speed: str = DEFAULT_SPEED, max_workers: int | None = None) -> Lane:
@@ -145,14 +231,12 @@ def lane(provider: str, speed: str = DEFAULT_SPEED, max_workers: int | None = No
     else:
         p = provider.upper()
         base = _BALANCED[provider]
-        result = replace(
-            base,
-            workers=int(_env_num(f"{p}_WORKERS", base.workers)) or base.workers,
-            rate=_env_num(f"{p}_RATE", base.rate),
-            min_rate=_env_num(f"{p}_MIN_RATE", base.min_rate),
-            max_rate=_env_num(f"{p}_MAX_RATE", base.max_rate),
-            threads=int(_env_num(f"{p}_THREADS", base.threads)) or base.threads,
-        )
+        result = replace(base, workers=read_env(f"{p}_WORKERS"))
+        if base.threads:
+            result = replace(result, threads=read_env(f"{p}_THREADS"))
+        if base.rate:
+            low, high = _rates(provider)
+            result = replace(result, rate=read_env(f"{p}_RATE"), min_rate=low, max_rate=high)
         if speed == "fast":
             result = replace(
                 result,
@@ -166,10 +250,3 @@ def lane(provider: str, speed: str = DEFAULT_SPEED, max_workers: int | None = No
     if result.max_rate:
         result = replace(result, rate=min(max(result.rate, result.min_rate), result.max_rate))
     return result
-
-
-def env_int(name: str, default: int, minimum: int = 1) -> int:
-    try:
-        return max(minimum, int(os.getenv(name, "").strip() or default))
-    except ValueError:
-        return default

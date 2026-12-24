@@ -16,7 +16,7 @@ from src.layout import cache_file
 from src.links import read_links
 from src.models import CODE_FAILED, CODE_GONE, CODE_OK, ENGINE_PROVIDERS, PROVIDER_LABELS, PROVIDERS, LinkResult
 from src.ratelimit import AdaptiveRateLimiter
-from src.settings import DEFAULT_SPEED, Lane, audio, env_rate_override, lane
+from src.settings import DEFAULT_SPEED, Lane, audio, effective, env_rate_override, lane, problems
 from src.state import StateStore
 from src.tidy import Finisher
 from src.tui import DownloadProgress
@@ -49,7 +49,7 @@ class Coordinator:
         self.spotify_client_secret = spotify_client_secret
         self.speed = speed
         self.max_workers = max_workers
-        self.audio = audio(quality, logger)
+        self.audio = audio(quality)
         self.progress = progress or DownloadProgress(enabled=use_tui)
         self.cancel = cancel_event or threading.Event()
         self.store = StateStore(self.output_dir, logger)
@@ -157,8 +157,13 @@ class Coordinator:
         # or on the command line: then it's looked for even if it was gone.
         self._look_again = sum(len(links) for _, links in active) == 1
         youtube_cookies(self.output_dir, self.logger)       # says so, once, if the file is no use
+        for problem in problems():
+            self.logger.warning(f"⚠️ {problem}")
         self.logger.info(f"⚙️ Speed: {self.speed} · Quality: {self.audio.quality} · "
                          f"{len(self.done_index)} tracks already on disk")
+        volume = f"levelled to {self.finisher.target:g} LUFS" if self.finisher.level else "left as it is"
+        lanes = " · ".join(f"{name}: {text}" for name, text in effective(self.speed, self.max_workers).items())
+        self.logger.info(f"⚙️ {lanes} · New songs: .{self.audio.format}, volume {volume}")
         exit_code = 0
         with in_use(self.output_dir), self.progress:
             with ThreadPoolExecutor(max_workers=len(active), thread_name_prefix="lane") as executor:

@@ -58,25 +58,67 @@ def test_max_workers_override_and_unknown_speed():
 
 
 def test_starting_rate_is_clamped_into_range(monkeypatch):
-    monkeypatch.setenv("SOUNDCLOUD_RATE", "500")
+    monkeypatch.setenv("SOUNDCLOUD_RATE", "100")
     assert lane("soundcloud", "balanced").rate == 40
 
 
-def test_a_setting_that_isnt_a_number_is_the_default(monkeypatch):
-    usual = lane("youtube")
-    for name in ("WORKERS", "RATE", "MIN_RATE", "MAX_RATE"):
-        monkeypatch.setenv(f"YOUTUBE_{name}", "lots")
-    monkeypatch.setenv("SPOTIFY_THREADS", "0")
-    monkeypatch.setenv("LEVEL_TARGET_LUFS", "loud")
-    monkeypatch.setenv("LEVEL_WORKERS", "all")
-    assert lane("youtube") == usual and settings.env_rate_override("youtube") is None
-    assert lane("spotify").threads == 6
-    assert loudness.target_lufs() == loudness.DEFAULT_TARGET_LUFS and tidy.default_workers() >= 1
-    for text, tries in (("many", 3), ("", 3), ("0", 1), ("-2", 1), (" 5 ", 5)):
-        monkeypatch.setenv("YOUTUBE_MAX_ATTEMPTS", text)
-        assert settings.env_int("YOUTUBE_MAX_ATTEMPTS", 3) == tries
-    monkeypatch.setenv("YOUTUBE_RATE", "-5")
-    assert lane("youtube").rate == usual.min_rate
+def test_a_setting_that_makes_no_sense_is_the_default_and_is_said(monkeypatch):
+    usual = {p: lane(p) for p in PROVIDERS}
+    assert settings.problems() == []
+    for name, value, why in (
+            ("YOUTUBE_WORKERS", "lots", "isn't a number. Using 3"),
+            ("SOUNDCLOUD_WORKERS", "30", "has to be from 1 to 16. Using 3"),       # was the way to a block
+            ("SPOTIFY_WORKERS", "inf", "has to be from 1 to 16. Using 2"),         # ended the run
+            ("SPOTIFY_THREADS", "2.5", "has to be a whole number. Using 6"),
+            ("SOUNDCLOUD_RATE", "0", "has to be from 0.1 to 120. Using 20"),
+            ("YOUTUBE_RATE", "-5", "has to be from 0.1 to 120. Using 30"),
+            ("YOUTUBE_MAX_ATTEMPTS", "0", "has to be from 1 to 10. Using 3"),
+            ("LEVEL_TARGET_LUFS", "nan", "has to be from -30 to -5. Using -14"),   # failed every song
+            ("LEVEL_TARGET_LUFS", "14", "has to be from -30 to -5. Using -14"),
+            ("LEVEL_TARGET_LUFS", "-14dB", "isn't a number. Using -14"),
+            ("LEVEL_VOLUME", "maybe", "isn't 1 (on) or 0 (off). Using on"),
+            ("LEVEL_WORKERS", "all", "isn't a number"),
+            ("AUDIO_FORMAT", "opus", "isn't one of mp3, m4a. Using m4a")):         # Apple Music can't play it
+        with monkeypatch.context() as m:
+            m.setenv(name, value)
+            [said] = settings.problems()
+            assert said.startswith(f"{name}={value} {why}")
+            assert {p: lane(p) for p in PROVIDERS} == usual and audio() == Audio()
+            assert settings.env_rate_override("youtube") is None and settings.env_rate_override("soundcloud") is None
+            assert loudness.target_lufs() == loudness.DEFAULT_TARGET_LUFS and loudness.enabled()
+            assert 1 <= tidy.default_workers() <= 4
+
+
+def test_rates_the_wrong_way_round_are_the_usual_ones(monkeypatch):
+    monkeypatch.setenv("YOUTUBE_MIN_RATE", "50")
+    monkeypatch.setenv("YOUTUBE_MAX_RATE", "10")
+    assert (lane("youtube").min_rate, lane("youtube").max_rate) == (6, 60)
+    assert settings.problems() == ["YOUTUBE_MIN_RATE is higher than YOUTUBE_MAX_RATE. Using 6 and 60."]
+
+
+def test_every_usual_way_to_say_yes_and_no(monkeypatch):
+    for text, on in (("0", False), ("No", False), ("disabled", False), ("n", False), ("off", False), ("FALSE", False),
+                     ("1", True), ("yes", True), ("Enabled", True), ("", True), (" 0 ", False)):
+        monkeypatch.setenv("LEVEL_VOLUME", text)
+        assert loudness.enabled() is on and settings.problems() == []
+
+
+def test_a_run_says_what_it_uses(tmp_path, monkeypatch, caplog):
+    monkeypatch.setenv("SOUNDCLOUD_WORKERS", "300")
+    monkeypatch.setenv("YOUTUBE_RATE", "12.5")
+    assert settings.effective() == {
+        "SoundCloud": "3 songs at once, 4 to 40 a minute",
+        "YouTube": "3 songs at once, 6 to 60 a minute, starting at 12.5", "Spotify": "2 playlists at once"}
+    assert settings.effective("careful")["YouTube"] == "1 song at once, 4 to 20 a minute"
+    links = tmp_path / "some-links.txt"
+    links.write_text("https://soundcloud.com/a/sets/b", encoding="utf-8")
+    coord = Coordinator(tmp_path / "out", LOG, progress=DownloadProgress(enabled=False))
+    monkeypatch.setattr(coord, "_run_lane", lambda provider, links: [])
+    caplog.set_level(logging.INFO)
+    coord.process_all(links)
+    assert caplog.text.count("SOUNDCLOUD_WORKERS=300 has to be from 1 to 16. Using 3.") == 1
+    assert "SoundCloud: 3 songs at once, 4 to 40 a minute · YouTube: " in caplog.text
+    assert "New songs: .m4a, volume" in caplog.text
 
 
 # ── Audio quality ─────────────────────────────────────────────────────
@@ -100,13 +142,6 @@ def test_a_chosen_quality_beats_the_environment(monkeypatch):
     assert audio().quality == "small"
     assert audio("best").quality == "best"
     assert audio("nonsense").quality == "small"
-
-
-def test_a_typo_in_the_environment_falls_back_and_says_so(monkeypatch, caplog):
-    monkeypatch.setenv("AUDIO_QUALITY", "huge")
-    monkeypatch.setenv("AUDIO_FORMAT", "opus")      # Apple Music can't play it
-    assert audio(logger=LOG) == Audio("standard", "m4a")
-    assert "AUDIO_QUALITY=huge" in caplog.text and "AUDIO_FORMAT=opus" in caplog.text
 
 
 @pytest.mark.parametrize("quality,ytdlp,spotdl", [("small", "5", "96k"), ("standard", "1", "128k"), ("best", "0", "0")])

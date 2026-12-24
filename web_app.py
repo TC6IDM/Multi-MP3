@@ -35,7 +35,7 @@ from src.layout import ICONS_DIR, REMOVED_DIR, WEB_DIR, web_file
 from src.match import Want
 from src.models import CODE_FAILED, PROVIDERS
 from src.notify import configured, notify, ping, run_end
-from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio
+from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio, effective, problems
 from src.site_guard import SafeHeaders, SiteGuard
 from src.songfile import MEDIA_TYPES, is_song
 from src.state import FAILED, PENDING, UNAVAILABLE, StateStore
@@ -826,6 +826,8 @@ def api_system(check: bool = False):
     info["health"] = health.assess(DEFAULT_OUTPUT, info.get("yt_dlp"), info.get("spotdl_yt_dlp"))
     info["level"] = {"enabled": loudness.enabled() and bool(info.get("ffmpeg")),
                      "target_lufs": loudness.target_lufs()}
+    info["settings"] = {**effective(), "New songs": f".{audio().format}"}      # on Balanced
+    info["problems"] = problems()
     return info
 
 

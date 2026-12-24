@@ -39,6 +39,7 @@ from typing import Any, NamedTuple
 
 from src import aac, loudness
 from src.layout import REMOVED_DIR
+from src.settings import read_env
 from src.songfile import (
     COPYING,
     FINISHING,
@@ -892,11 +893,7 @@ def replace_superseded(st: PlaylistState, key: str, new: Path) -> None:
 # ── Finishing in the background ─────────────────────────────────────────
 
 def default_workers() -> int:
-    try:
-        n = int(os.getenv("LEVEL_WORKERS", "") or 0)
-    except ValueError:
-        n = 0
-    return n if n > 0 else max(1, min(4, (os.cpu_count() or 2) // 2))
+    return int(read_env("LEVEL_WORKERS"))
 
 
 # A song that couldn't be finished gets this many runs, and then waits until its

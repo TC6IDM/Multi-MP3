@@ -1786,13 +1786,15 @@ async function loadSystem(check) {
   fact('Volume levelling', v.level && v.level.enabled
     ? `On · ${String(v.level.target_lufs).replace('-', '−')} LUFS, lossless`
     : 'Off');
+  for (const [name, text] of Object.entries(v.settings || {})) fact(name, text);
   fact('Python', v.python);
   const health = $('sys-health');
   health.textContent = '';
-  for (const h of v.health || []) {
+  const wrong = (v.problems || []).map(text => `In .env: ${text} Restart the app after changing it.`);
+  for (const text of [...(v.health || []).map(h => h.message), ...wrong]) {
     const n = mk('p', 'notice');
     n.appendChild(icon('alert'));
-    n.appendChild(mk('span', '', h.message));
+    n.appendChild(mk('span', '', text));
     health.appendChild(n);
   }
   renderNotifyButton();

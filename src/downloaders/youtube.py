@@ -14,7 +14,7 @@ from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine, classify, w
 from src.layout import ytdlp_cache
 from src.match import Candidate, Scored, Want, best
 from src.ratelimit import AdaptiveRateLimiter
-from src.settings import Audio, Lane, env_int
+from src.settings import Audio, Lane, read_env
 from src.utils import deno_path
 
 # One cookie in a cookies.txt: domain, subdomains, path, https, expiry, name, value.
@@ -89,7 +89,7 @@ class YouTubeDownloader:
         return EngineProfile(
             provider="youtube", uses_track_tag=True, ydl_args=youtube_args(self.audio, self.logger),
             outtmpl=self.OUTTMPL, workers=lane.workers, limiter=limiter,
-            max_attempts=env_int("YOUTUBE_MAX_ATTEMPTS", 3), cookies=youtube_cookies(self.output_dir),
+            max_attempts=read_env("YOUTUBE_MAX_ATTEMPTS"), cookies=youtube_cookies(self.output_dir),
         )
 
 

@@ -386,7 +386,11 @@ until its replacement is complete. This bit us once:
 | `SOUNDCLOUD_CLIENT_ID` / `_TIMEOUT` / `_AUTH_TOKEN` | — / 90 / — | client-id override, lookup timeout, OAuth |
 | `YOUTUBE_COOKIES` | — | A cookies.txt for age-restricted videos (#52), relative to the cwd or `downloads/`. Each yt-dlp instance gets a copy in memory: given the file, yt-dlp rewrites it |
 | `AUDIO_QUALITY` / `AUDIO_FORMAT` | standard / m4a | `small`, `standard`, `best` (MP3 only); the map is `_QUALITY` in `src/settings.py`. Format: `mp3` or `m4a`, see below |
-| `LEVEL_VOLUME` / `LEVEL_TARGET_LUFS` / `LEVEL_WORKERS` | 1 / −14 / ≤4 | Lossless volume levelling on/off, target, parallel ffmpeg |
+| `LEVEL_VOLUME` / `LEVEL_TARGET_LUFS` / `LEVEL_WORKERS` | 1 / −14 / half the cores, ≤4 | Lossless volume levelling on/off, target (−30 to −5), parallel ffmpeg (1 to 16) |
+
+Numbers, choices and switches go through `settings.read_env`, whose tables hold each one's default and range:
+add a new one there. A value that makes no sense means the default, and `problems()` says so at the start of
+a run and on System (#132).
 
 **Format:** AAC .m4a since #219; `AUDIO_FORMAT=mp3` goes back to MP3. The owner tested AAC
 .m4a (and Apple Lossless) through CopyTrans → Apple Music on 2026-12-19: plays, clean title,

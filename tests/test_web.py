@@ -407,6 +407,7 @@ def test_system_reports_health_and_levelling(client, monkeypatch):
     info = client.get("/api/system").json()
     assert [h["provider"] for h in info["health"]] == ["youtube"]
     assert info["level"]["enabled"] is True
+    assert info["settings"]["New songs"] == ".m4a" and info["problems"] == []
 
 
 def test_failed_report_and_retry(client):

@@ -20,7 +20,6 @@ exactly (src/unlevel.py).
 from __future__ import annotations
 
 import math
-import os
 import re
 import shutil
 import subprocess
@@ -28,12 +27,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from src import aac
+from src.settings import DEFAULT_TARGET_LUFS, read_env
 from src.songfile import read_tag
 from src.utils import subprocess_env
 
 GAIN_TAG = "MULTIMP3_GAIN"
 STEP_DB = 20 * math.log10(2 ** 0.25)          # one global_gain step: 1.505 dB
-DEFAULT_TARGET_LUFS = -14.0                   # what Spotify and YouTube aim for
 # A quiet track is only turned up as far as its loudest sample allows without
 # clipping. Turning down never clips.
 PEAK_CEILING_DBFS = -1.0
@@ -298,11 +297,8 @@ def gain_text(steps: int, loudness: Loudness | None, note: str = "",
 
 
 def enabled() -> bool:
-    return os.getenv("LEVEL_VOLUME", "1").strip().lower() not in ("0", "false", "no", "off")
+    return bool(read_env("LEVEL_VOLUME"))
 
 
 def target_lufs() -> float:
-    try:
-        return float(os.getenv("LEVEL_TARGET_LUFS", "") or DEFAULT_TARGET_LUFS)
-    except ValueError:
-        return DEFAULT_TARGET_LUFS
+    return float(read_env("LEVEL_TARGET_LUFS"))
