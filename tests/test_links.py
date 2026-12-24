@@ -21,6 +21,16 @@ not a link at all
 """
 
 
+def test_a_missing_file_starts_as_the_example(tmp_path):
+    path = tmp_path / "links.txt"
+    assert links.create_missing(path) and path.read_bytes() == links.EXAMPLE.read_bytes()
+    assert links.entries(path.read_text(encoding="utf-8")) == []      # its sample links showed up in the Links tab
+    path.write_text("https://soundcloud.com/me/sets/mine\n")
+    assert not links.create_missing(path)
+    assert path.read_text() == "https://soundcloud.com/me/sets/mine\n"
+    assert not links.create_missing(tmp_path / "gone" / "links.txt")
+
+
 def test_parse_reads_labels_toggles_and_markdown():
     entries = links.entries(TEXT)
     assert [(e.provider, e.enabled, e.label, e.markdown) for e in entries] == [

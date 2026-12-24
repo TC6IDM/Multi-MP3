@@ -6,6 +6,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from src import links
 from src.coordinator import Coordinator
 from src.models import PROVIDERS
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS
@@ -85,6 +86,10 @@ def main() -> None:
 
     logger = setup_logging(args.output)
 
+    if args.input == Path("links.txt") and links.create_missing(args.input):
+        logger.error("📝 There was no links.txt, so here is an empty one. "
+                     "Put your playlist links in it, then run this again.")
+        sys.exit(1)
     if not args.input.is_file():
         logger.error(f"❌ Input file not found: {args.input}")
         sys.exit(1)

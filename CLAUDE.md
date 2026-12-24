@@ -8,7 +8,7 @@ order, and even volume (see "Apple Music output"). Two front ends share one
 engine: a CLI (`main.py`) and a FastAPI web UI (`web_app.py`).
 
 The owner runs it on Windows 11, natively (`.venv`) and through Docker
-(`run.ps1`, `docker compose`). Their playlists are in `links.txt`, which they
+(`run.ps1`, `docker compose`). Their playlists are in `links.txt` (not in git since #165), which they
 edit constantly — never rewrite or reformat it except through the Links tab's
 own save path (`src/links.py`, which preserves comments and blank lines).
 

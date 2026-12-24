@@ -18,7 +18,7 @@ Two ways to run it:
 
 ## Quick Start
 
-**1. Add your links** to `links.txt` (one per line), or paste them into the web UI's **Links** tab:
+**1. Copy `links.example.txt` to `links.txt`** and add your links to it (one per line), or paste them into the web UI's **Links** tab. `links.txt` is yours alone: git ignores it. Without Docker, the app makes the file by itself.
 
 ```text
 # Comments and blank lines are kept as they are

@@ -10,7 +10,12 @@ services:
       - "8080:8080"
     volumes:
       - ./.spotdl:/root/.config/spotdl
-      - ./links.txt:/app/links.txt
+      # Without a links.txt this stops with an error. The short form made a folder of that name.
+      - type: bind
+        source: ./links.txt
+        target: /app/links.txt
+        bind:
+          create_host_path: false
       - ./downloads:/app/downloads
     # Not a mount: where there is no .env, Docker made a folder of that name, and
     # copying .env-example to it then failed (#166). Needs Compose 2.24 or later.
@@ -31,7 +36,12 @@ services:
     image: playlist-downloader:latest
     volumes:
       - ./.spotdl:/root/.config/spotdl
-      - ./links.txt:/app/input_links.txt:ro
+      - type: bind
+        source: ./links.txt
+        target: /app/input_links.txt
+        read_only: true
+        bind:
+          create_host_path: false
       - ./downloads:/app/music
     env_file: *settings
     environment:

@@ -1,4 +1,6 @@
 downloads/
+# Everyone's own playlists; the app makes one from links.example.txt (#165)
+/links.txt
 .env
 /.spotdl/*
 examplecmd.py

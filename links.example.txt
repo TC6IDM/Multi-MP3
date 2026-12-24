@@ -1,15 +1,8 @@
-# Multi-MP3 Input File
-# Lines starting with # are ignored
-# Supported formats: plain URLs and markdown links
+# Your playlists, one link on each line. Lines starting with # are ignored.
+# A link can have a name after it, or be written as [name](link).
+# A # in front of a link switches that playlist off.
+#
+# Spotify: a playlist, album, track or artist
+# YouTube: a playlist or channel
+# SoundCloud: a playlist, or everything a user has uploaded
 
-# Spotify — playlist, album, track, or artist
-# https://open.spotify.com/playlist/...
-# [My Playlist](https://open.spotify.com/playlist/...)
-
-# YouTube — playlist or channel
-# https://www.youtube.com/playlist?list=...
-# [My Playlist](https://www.youtube.com/playlist?list=...)
-
-# SoundCloud — playlist or user tracks
-# https://soundcloud.com/user/sets/...
-# [My Playlist](https://soundcloud.com/user/sets/...)

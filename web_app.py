@@ -51,6 +51,7 @@ BUS_GRACE_SECONDS = 15 * 60
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     # Housekeeping that's always safe at startup: no job can be running yet.
     maintenance.cleanup(DEFAULT_OUTPUT)
+    links_file.create_missing(DEFAULT_LINKS)
     if _login() is None:
         logging.getLogger("uvicorn.error").info(
             "🔓 No login: anyone who can reach this port can use the page. "

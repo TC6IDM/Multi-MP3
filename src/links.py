@@ -27,6 +27,7 @@ from src.utils import clean_url, provider_for, write_safely
 _MD_LINK = re.compile(r"^\[(?P<label>[^\]]*)\]\((?P<url>[^)\s]+)\)\s*(?P<rest>.*)$")
 
 BACKUPS = 3
+EXAMPLE = Path(__file__).parent.parent / "links.example.txt"
 _ICONS = {"spotify": "📀", "youtube": "📺", "soundcloud": "🔊"}
 
 
@@ -170,6 +171,21 @@ def apply_edits(text: str, edited: list[dict[str, object]]) -> str:
             lines.pop()             # what follows the file's last line break
         lines += [*map(render_entry, added), ""]
     return "\n".join(lines)
+
+
+def create_missing(path: Path) -> bool:
+    """A first links.txt, from the example beside the app. True if it was made.
+
+    links.txt isn't in the repo any more: a fresh copy came with the owner's own
+    playlists and downloaded those (#165). One that is there is never touched.
+    """
+    try:
+        example = EXAMPLE.read_bytes()
+        with path.open("xb") as f:
+            f.write(example)
+    except OSError:         # there already, no example (Docker), or nowhere to write it
+        return False
+    return True
 
 
 def save(path: Path, text: str, backups: Path) -> None:

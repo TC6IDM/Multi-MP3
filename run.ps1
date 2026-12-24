@@ -21,6 +21,11 @@ if ($Parallel) {
 }
 
 # .env is optional, and Docker makes a folder in the place of a file that isn't there.
+if ($InputFile -eq "links.txt" -and -not (Test-Path $linksPath)) {
+    Copy-Item "./links.example.txt" $linksPath
+    Write-Host "There was no links.txt, so here is an empty one. Put your playlist links in it, then run this again."
+    exit 1
+}
 if (-not (Test-Path $linksPath -PathType Leaf)) {
     Write-Error "There is no $InputFile here. Make one with a playlist link on each line."
     exit 1
