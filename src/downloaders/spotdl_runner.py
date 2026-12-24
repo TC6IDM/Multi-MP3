@@ -14,8 +14,9 @@ Protocol:
     stdout  @@MULTIMP3_SONGS@@ [{"url": ..., "name": ..., ...}, ...]
     stdin   {"skip": ["https://open.spotify.com/track/...", ...], "folder": "Music (2)"}
 
-"folder" is only sent when another playlist already has this one's name; the
-files then go there instead of into spotdl's {list-name}.
+The first song also has a "folder": the one spotdl would write to. The answer has
+one only when the files are to go somewhere else (another playlist already has
+that name, or an earlier run spelled it differently).
 
 {"abort": true}, or anything else that isn't such an answer, ends the run before
 the first download. It used to mean "skip nothing", and the app runs spotdl with
@@ -48,6 +49,17 @@ def in_folder(template: str, folder: str) -> str:
     return folder + "/" + template.split("/", 1)[1]
 
 
+def own_folder(song) -> str:
+    """The folder spotdl gives this link, worked out by spotdl itself."""
+    try:
+        from spotdl.utils.formatter import create_file_name
+        template = sys.argv[sys.argv.index("--output") + 1]
+        parts = create_file_name(song, template, "mp3").parts
+        return parts[0] if len(parts) > 1 else ""
+    except Exception:       # another version of spotdl: the app works it out
+        return ""
+
+
 def read_answer(line: str) -> "dict | None":
     """The app's answer with "skip" as a set, or None when there isn't one."""
     try:
@@ -70,6 +82,8 @@ def main() -> None:
     def get_simple_songs_and_ask(*args, **kwargs):
         songs = original(*args, **kwargs)
         listing = [{f: getattr(s, f, None) for f in FIELDS} for s in songs]
+        if songs:
+            listing[0]["folder"] = own_folder(songs[0])
         # ASCII-escaped, so the line survives whatever encoding stdout has.
         sys.stdout.write(MARKER + " " + json.dumps(listing) + "\n")
         sys.stdout.flush()

@@ -65,6 +65,27 @@ def test_find_folder_finds_a_name_ending_in_a_space_or_dot(tmp_path):
     assert d.find_folder("New one") == "New one"
 
 
+def test_a_removed_character_leaves_no_double_space(tmp_path):
+    assert spotdl_folder_name("Summer | 2024") == "Summer 2024"
+    d = SpotifyDownloader(tmp_path, LOG)
+    assert d.find_folder("Gym / Hype") == "Gym Hype"
+    (tmp_path / "Gym  Hype").mkdir()                    # an older spotdl's folder is still found
+    assert d.find_folder("Gym / Hype") == "Gym  Hype"
+    assert d.find_folder("Gym / Hype", "Gym Hype") == "Gym  Hype"
+    assert d.find_folder("Whatever", "As spotdl says") == "As spotdl says"
+
+
+@pytest.mark.parametrize("on_disk, told", [("Summer 2024", None), ("Summer  2024", "Summer  2024")])
+def test_spotdl_writes_where_the_record_looks(tmp_path, on_disk, told):
+    (tmp_path / on_disk).mkdir()
+    listing = songs(2, list_name="Summer | 2024")
+    listing[0]["folder"] = "Summer 2024"
+    fake = FakeSpotdl(tmp_path / "Summer 2024", listing)
+    result, coord = run_spotify(tmp_path, fake)
+    assert result.code == CODE_OK and fake.folder.name == (told or "Summer 2024")
+    assert coord.store.open("spotify", LINK).folder == on_disk
+
+
 def test_runner_is_launched_isolated(tmp_path, monkeypatch):
     # Without -I the runner's own folder shadows spotdl's `soundcloud` library
     # with our soundcloud.py, and spotdl dies on import.

@@ -43,9 +43,18 @@ def link_kind(link: str) -> str:
 
 
 def spotdl_folder_name(name: str) -> str:
-    """The folder name spotdl derives from {list-name} (its sanitize_string)."""
+    """The folder name spotdl derives from {list-name} (its sanitize_string).
+
+    Only for when the runner couldn't ask spotdl itself. It missed that spotdl
+    closes the gap a removed character leaves, so "Summer | 2024" was looked for
+    in "Summer  2024", found empty, and every song was marked failed (#90).
+    """
+    return re.sub(r"\s{2,}", " ", _without_forbidden(name)).strip()
+
+
+def _without_forbidden(name: str) -> str:
     out = "".join(c for c in name if c not in "/?\\*|<>")
-    return out.replace('"', "'").replace(":", "-").strip()
+    return out.replace('"', "'").replace(":", "-")
 
 
 def _norm(text: str) -> str:
@@ -157,7 +166,12 @@ class SpotifyDownloader(BaseDownloader):
             return ""
         first = songs[0]
         name = (first.get("name") if kind == "track" else first.get("list_name")) or ""
-        return self.find_folder(name)
+        return self.find_folder(name, self.spotdls_folder(songs))
+
+    @staticmethod
+    def spotdls_folder(songs: list[dict[str, Any]]) -> str:
+        """What spotdl itself calls this link's folder, as the runner reports it."""
+        return str(songs[0].get("folder") or "") if songs else ""
 
     @staticmethod
     def list_name(songs: list[dict[str, Any]], kind: str, fallback: str) -> str:
@@ -166,11 +180,13 @@ class SpotifyDownloader(BaseDownloader):
         first = songs[0]
         return str((first.get("name") if kind == "track" else first.get("list_name")) or fallback)
 
-    def find_folder(self, name: str) -> str:
+    def find_folder(self, name: str, spotdls: str = "") -> str:
         """spotdl's folder for `name`, preferring one that already exists
         (case-insensitively — Windows doesn't care, and older runs used a
         slightly different sanitiser)."""
-        candidates = [spotdl_folder_name(name),
+        candidates = [spotdls.strip() or spotdl_folder_name(name),
+                      spotdl_folder_name(name),
+                      _without_forbidden(name).strip(),
                       "".join(c for c in name if c not in '<>:"/\\|?*').strip(),
                       name.strip()]
         folders = self._folders()

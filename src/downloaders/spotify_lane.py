@@ -175,8 +175,11 @@ class SpotifyLane:
                              f"until their re-downloads finish")
         self.progress.link_started(PROVIDER, ln.url, ln.name, len(ln.tracks))
         self.progress.link_metadata(PROVIDER, ln.url, ui_tracks(st, failed="failed"))
+        # Where spotdl would write by itself, unless told otherwise. That isn't
+        # always own_folder, which can be an older run's spelling of the name.
+        spotdls = self.downloader.spotdls_folder(songs) or own_folder
         return {"skip": self.downloader.skip_urls(st, ln.stuck),
-                **({"folder": ln.folder} if ln.folder != own_folder else {})}
+                **({"folder": ln.folder} if ln.folder != spotdls else {})}
 
     def _open_record(self, ln: _Link, own_folder: str) -> tuple[PlaylistState, TidyReport]:
         with self.store.folder_lock:

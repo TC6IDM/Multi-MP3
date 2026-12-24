@@ -53,6 +53,11 @@ def _fake_spotdl(root):
         "def get_simple_songs(query): return [Song(url='u1'), Song(url='u2')]\n"
         "def download(query, downloader):\n"
         "    downloader.download_multiple_songs(get_simple_songs(query))\n")
+    (root / "spotdl" / "utils").mkdir()
+    (root / "spotdl" / "utils" / "__init__.py").write_text("")
+    (root / "spotdl" / "utils" / "formatter.py").write_text(
+        "from pathlib import Path\n"
+        "def create_file_name(song, template, ext): return Path(template.replace('{list-name}', 'My ' + song.url))\n")
     (console / "entry_point.py").write_text(
         "from spotdl.console import download as d\n"
         "def console_entry_point():\n"
@@ -70,10 +75,12 @@ def _fake_spotdl(root):
 ])
 def test_the_runner_downloads_only_on_a_proper_answer(tmp_path, answer, code, got):
     _fake_spotdl(tmp_path)
-    r = subprocess.run([sys.executable, str(RUNNER)], input=answer, capture_output=True, text=True,
+    r = subprocess.run([sys.executable, str(RUNNER), "--output", "{list-name}/x"], input=answer,
+                       capture_output=True, text=True,
                        env={**os.environ, "PYTHONPATH": str(tmp_path)}, timeout=60)
     listed, *rest = r.stdout.splitlines()
     assert [s["url"] for s in json.loads(listed.removeprefix(base.SONGS_MARKER))] == ["u1", "u2"]
+    assert json.loads(listed.removeprefix(base.SONGS_MARKER))[0]["folder"] == "My u1"
     assert r.returncode == code
     assert [line for line in rest if line.startswith("GOT")] == ([got] if got else [])
 
@@ -90,4 +97,4 @@ def test_the_runner_sends_every_field_the_app_reads(tmp_path):
         SpotifyDownloader.tracks_from_songs(listing, kind)
         SpotifyDownloader.list_name(listing, kind, "x")
     assert {"song_id", "track_number", "list_name", "cover_url"} <= Song.read      # the test does see reads
-    assert Song.read <= set(_constant("FIELDS"))
+    assert Song.read <= {*_constant("FIELDS"), "folder"}
