@@ -22,6 +22,17 @@ def test_crc16_is_mpegs():
     assert loudness._crc16(b"123456789") == 0xAEE7
 
 
+def test_every_gain_text_starts_with_the_number_read_gain_needs(tmp_path):
+    from src.tidy import write_tags
+
+    f = tmp_path / "x.mp3"
+    f.write_bytes(b"")
+    for text, gain in ((loudness.gain_text(-4, Loudness(-8, 0)), -4), (loudness.gain_text(0, None), 0),
+                       (loudness.gain_text(0, None, "left as is: why"), 0)):
+        write_tags(f, {f"TXXX:{loudness.GAIN_TAG}": text})
+        assert loudness.read_gain(f) == gain
+
+
 def test_plan_turns_loud_tracks_down_and_quiet_ones_up_within_headroom():
     assert plan_steps(Loudness(-6.8, 3.8), -14) == -5            # loud EDM master
     assert plan_steps(Loudness(-14.2, -1.0), -14) == 0             # already there

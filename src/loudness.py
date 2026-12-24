@@ -276,8 +276,11 @@ def read_gain(path: Path) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def gain_text(steps: int, loudness: Loudness | None) -> str:
-    """The tag value: steps applied, then what the file measured beforehand."""
+def gain_text(steps: int, loudness: Loudness | None, note: str = "") -> str:
+    """The tag value: steps applied, then what the file measured beforehand, or
+    a note on why it was left as it is. read_gain needs the number first."""
+    if note:
+        return f"{steps:+d} ({note})"
     if loudness is None:
         return f"{steps:+d} (silent)"
     db = f"{steps * STEP_DB:+.1f} dB"

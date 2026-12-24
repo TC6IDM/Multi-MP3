@@ -208,6 +208,14 @@ def test_finish_file_is_a_no_op_when_nothing_changed(tmp_path):
     assert f.stat().st_mtime_ns == mtime
 
 
+def test_a_missing_ffmpeg_is_said_once_and_only_when_levelling_is_wanted(monkeypatch, caplog):
+    monkeypatch.setattr("src.tidy.shutil.which", lambda name: None)
+    log = logging.getLogger("test-ffmpeg")
+    assert Finisher(log, level=False).level is False and not caplog.records
+    assert Finisher(log, level=True).level is False
+    assert len(caplog.records) == 1 and "ffmpeg" in caplog.text
+
+
 def test_finisher_records_what_it_applied(tmp_path):
     import logging
     st = _record(tmp_path)

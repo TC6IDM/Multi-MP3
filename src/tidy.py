@@ -146,6 +146,13 @@ def uploader_name(name: str) -> str:
 
 # ── Names and tags ──────────────────────────────────────────────────────
 
+def _norm(text: str) -> str:
+    # Accents dropped: a title's "é" and a filename's "e" + combining accent
+    # (or a plain "e" from an older sanitiser) are the same letter.
+    decomposed = unicodedata.normalize("NFKD", text or "")
+    return re.sub(r"[\W_]+", "", "".join(c for c in decomposed if not unicodedata.combining(c)).casefold())
+
+
 def safe_filename(text: str, limit: int = 120) -> str:
     """Text usable as a Windows file name (and on a phone, and in a zip)."""
     text = text.replace('"', "'")
@@ -311,7 +318,7 @@ def finish_file(path: Path, tags: dict[str, str], *, level: bool,
         except aac.UnsupportedError as e:
             # A kind of AAC nobody serves today. Marked, or it would be
             # measured again on every run to no effect.
-            mark = f"+0 (left as is: {e})"
+            mark = loudness.gain_text(0, None, f"left as is: {e}")
         all_tags[f"TXXX:{loudness.GAIN_TAG}"] = mark
     tmp = temp_path(path, FINISHING)
     try:
@@ -324,7 +331,8 @@ def finish_file(path: Path, tags: dict[str, str], *, level: bool,
                 # and is marked, so it isn't tried again every run.
                 tmp.write_bytes(path.read_bytes())
                 applied = 0
-                all_tags[f"TXXX:{loudness.GAIN_TAG}"] = "+0 (left as is: level check failed)"
+                all_tags[f"TXXX:{loudness.GAIN_TAG}"] = \
+                    loudness.gain_text(0, None, "left as is: level check failed")
         write_tags(tmp, all_tags)
         now = path.stat()
         if (now.st_mtime_ns, now.st_size) != (before.st_mtime_ns, before.st_size):
@@ -389,13 +397,6 @@ def numbered_files(folder: Path) -> list[Path]:
                       and _NUMBER_PREFIX.match(p.name))
     except OSError:
         return []
-
-
-def _norm(text: str) -> str:
-    # Accents dropped: a title's "é" and a filename's "e" + combining accent
-    # (or a plain "e" from an older sanitiser) are the same letter.
-    decomposed = unicodedata.normalize("NFKD", text or "")
-    return re.sub(r"[\W_]+", "", "".join(c for c in decomposed if not unicodedata.combining(c)).casefold())
 
 
 def _stem_key(path: Path) -> str:
@@ -709,7 +710,11 @@ class Finisher:
                  level: bool | None = None, workers: int | None = None) -> None:
         self.logger = logger
         self.cancel = cancel or threading.Event()
-        self.level = (loudness.enabled() if level is None else level) and bool(shutil.which("ffmpeg"))
+        wanted = loudness.enabled() if level is None else level
+        self.level = wanted and bool(shutil.which("ffmpeg"))
+        if wanted and not self.level:
+            logger.warning("⚠️ ffmpeg isn't on PATH, so songs are tagged but their volume isn't evened out. "
+                           "Once it's there, the next run catches up.")
         self.target = loudness.target_lufs()
         self._pool = ThreadPoolExecutor(max_workers=workers or _default_workers(),
                                         thread_name_prefix="finish")
