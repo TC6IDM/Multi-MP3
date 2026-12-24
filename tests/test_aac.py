@@ -156,6 +156,19 @@ def test_a_helper_gives_the_same_song_and_the_same_refusal(tmp_path, monkeypatch
         aac.shift_gain_apart(bytearray(b"not a song at all"), -3)
     assert len(helpers) == 1                    # the one helper did both, and waits for the next
 
+    real = aac._fill
+
+    def half(pipe, buf):
+        real(pipe, bytearray(len(buf) // 2))
+        raise EOFError
+
+    monkeypatch.setattr(aac, "_fill", half)
+    with pytest.raises(aac._TornError):         # gone while it hands a song back: half of it is the new one
+        aac.shift_gain_apart(bytearray(song), -3)
+    assert not helpers
+    monkeypatch.setattr(aac, "_fill", real)
+    aac.shift_gain_apart(bytearray(song), -3)
+
     helpers[0].kill()                           # gone between two songs
     assert aac.shift_gain_apart(bytearray(song), -3) == -3 and not helpers
     monkeypatch.setattr(aac.sys, "executable", str(tmp_path / "no-python-here"))

@@ -39,7 +39,7 @@ import yt_dlp
 from yt_dlp.networking.exceptions import HTTPError
 from yt_dlp.utils import DownloadCancelled
 
-from src import health
+from src import health, loudness
 from src.covers import save_cover
 from src.dedupe import DoneIndex, copy_duplicate
 from src.downloaders.sponsorblock import open_ydl
@@ -911,8 +911,12 @@ class YtDlpEngine:
         try:
             # Tagged and levelled while still in staging, so the file that
             # lands in the playlist folder is already final.
-            finished = finish_file(staged, plan.tags, level=bool(self.finisher and self.finisher.level),
-                                   target=self.finisher.target if self.finisher else -14.0)
+            try:
+                finished = finish_file(staged, plan.tags, level=bool(self.finisher and self.finisher.level),
+                                       target=self.finisher.target if self.finisher else -14.0,
+                                       stopped=self._stop.is_set)
+            except loudness.StoppedError:       # it is downloaded, so keep it: the next run sees to the volume
+                finished = finish_file(staged, plan.tags, level=False)
             if finished.problem:
                 self._log(pl, f"⚠️ #{item.index}: couldn't measure its volume ({finished.problem}) — "
                               f"trying again next run")

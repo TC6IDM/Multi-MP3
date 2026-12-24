@@ -23,6 +23,8 @@ import math
 import re
 import shutil
 import subprocess
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -46,13 +48,39 @@ class MeasureError(Exception):
     unable to read the file. Not the same as silence."""
 
 
+class StoppedError(Exception):
+    """Stop was pressed while the volume was being measured."""
+
+
 @dataclass
 class Loudness:
     lufs: float          # integrated loudness (EBU R128)
     peak_dbfs: float     # highest decoded sample
 
 
-def measure(path: Path, timeout: int = 900) -> Loudness | None:
+def _said_by(cmd: list[str], timeout: float, stopped: Callable[[], bool] | None) -> tuple[int, str]:
+    """A command's exit code and stderr. Keeps asking `stopped`: a three-hour mix takes
+    minutes to measure, and Stop used to wait for that (#134)."""
+    give_up = time.monotonic() + timeout
+    with subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                          errors="replace", env=subprocess_env()) as process:
+        try:
+            while True:
+                if stopped is not None and stopped():
+                    raise StoppedError("stopped")
+                try:
+                    said = process.communicate(timeout=0.25)[1]
+                    return process.returncode, said or ""
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() > give_up:
+                        raise
+        except BaseException:
+            process.kill()
+            process.communicate()
+            raise
+
+
+def measure(path: Path, timeout: float = 900, stopped: Callable[[], bool] | None = None) -> Loudness | None:
     """Integrated loudness and sample peak, from ffmpeg's ebur128 filter.
 
     None for silence. Anything that went wrong raises MeasureError: it used to
@@ -66,15 +94,14 @@ def measure(path: Path, timeout: int = 900) -> Loudness | None:
            # framelog=quiet: otherwise it logs ten lines per second of audio.
            "-af", "ebur128=peak=sample:framelog=quiet", "-f", "null", "-"]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=timeout, env=subprocess_env())
+        code, said = _said_by(cmd, timeout, stopped)
     except subprocess.TimeoutExpired as e:
-        raise MeasureError(f"ffmpeg took longer than {timeout} s") from e
+        raise MeasureError(f"ffmpeg took longer than {timeout:g} s") from e
     except (OSError, subprocess.SubprocessError) as e:
         raise MeasureError(f"ffmpeg didn't run: {e}") from e
-    lufs, peaks = _I_RE.findall(r.stderr), _PEAK_RE.findall(r.stderr)
-    if r.returncode != 0 or not lufs or not peaks:
-        last = (r.stderr or "").strip().splitlines()[-1:] or ["no output"]
+    lufs, peaks = _I_RE.findall(said), _PEAK_RE.findall(said)
+    if code != 0 or not lufs or not peaks:
+        last = said.strip().splitlines()[-1:] or ["no output"]
         raise MeasureError(f"ffmpeg couldn't read it: {last[0].strip()[:150]}")
     loudness = Loudness(float(lufs[-1]), float(peaks[-1]))
     if not math.isfinite(loudness.lufs) or loudness.lufs < -60:

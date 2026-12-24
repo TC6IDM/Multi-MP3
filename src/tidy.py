@@ -30,7 +30,7 @@ import threading
 import time
 import unicodedata
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
@@ -361,14 +361,25 @@ def _rewritten(path: Path, before: os.stat_result) -> Iterator[Path]:
         tmp.unlink(missing_ok=True)
 
 
+def _in_memory(path: Path) -> bytearray:
+    """The whole file, once. bytearray(read_bytes()) holds it twice while it
+    copies, which for four long mixes at a time was gigabytes (#134)."""
+    buf = bytearray(path.stat().st_size)
+    with path.open("rb") as f:
+        size = f.readinto(buf)
+    del buf[size:]
+    return buf
+
+
 def finish_file(path: Path, tags: dict[str, str], *, level: bool,
-                target: float = loudness.DEFAULT_TARGET_LUFS) -> Finished:
+                target: float = loudness.DEFAULT_TARGET_LUFS, stopped: Callable[[], bool] | None = None) -> Finished:
     """Bring one song's tags and volume up to date in a single atomic rewrite.
 
     The new version is built next to the file and swapped in only when it is
     complete — and, if the volume changed, only once ffmpeg confirms it
     decodes exactly as much louder or quieter as intended. A song levelled to
-    another target starts from the volume it has now.
+    another target starts from the volume it has now. Raises StoppedError, with
+    the file as it was, once `stopped` says so while the volume is being measured.
     """
     gain = loudness.read_gain(path)
     was = None if gain is None else loudness.read_target(path)
@@ -380,17 +391,18 @@ def finish_file(path: Path, tags: dict[str, str], *, level: bool,
     measured, problem = None, ""
     if need_level:
         try:
-            measured = loudness.measure(path)
+            measured = loudness.measure(path, stopped=stopped)
         except loudness.MeasureError as e:
             # The tags still go in, but no new gain: unmarked, it is tried again.
             need_level, problem = False, str(e)
             if not tags_differ(path, tags):
                 return Finished(gain, False, problem, was)
-    buf = bytearray(path.read_bytes())
-    applied, all_tags = 0, dict(tags)
+    applied, all_tags, buf = 0, dict(tags), bytearray()
     if need_level:
         try:
-            applied = loudness.shift_gain(buf, loudness.plan_steps(measured, target)) if measured else 0
+            if measured:
+                buf = _in_memory(path)
+                applied = loudness.shift_gain(buf, loudness.plan_steps(measured, target))
             mark = loudness.gain_text((gain or 0) + applied, measured, target=target)
         except aac.UnsupportedError as e:
             # A kind of AAC nobody serves today. Marked, or it would be
@@ -398,14 +410,18 @@ def finish_file(path: Path, tags: dict[str, str], *, level: bool,
             mark = loudness.gain_text(gain or 0, None, f"left as is: {e}", target)
         all_tags[f"TXXX:{loudness.GAIN_TAG}"] = mark
     with _rewritten(path, before) as tmp:
-        tmp.write_bytes(buf)
+        if applied:
+            tmp.write_bytes(buf)
+        else:
+            shutil.copyfile(path, tmp)          # only the tags change: the audio needn't be in memory
+        del buf
         if applied and measured is not None:
-            after = loudness.measure(tmp)      # a MeasureError leaves the file as it was
+            after = loudness.measure(tmp, stopped=stopped)        # a MeasureError leaves the file as it was
             expected = measured.lufs + applied * loudness.STEP_DB
             if after is None or abs(after.lufs - expected) > 1.0:
                 # Never seen, but if it happens the file keeps its volume —
                 # and is marked, so it isn't tried again every run.
-                tmp.write_bytes(path.read_bytes())
+                shutil.copyfile(path, tmp)
                 applied = 0
                 all_tags[f"TXXX:{loudness.GAIN_TAG}"] = \
                     loudness.gain_text(gain or 0, None, "left as is: level check failed", target)
@@ -422,7 +438,7 @@ def unlevel_file(path: Path) -> bool:
     if not gain:
         return False
     before = path.stat()
-    buf = bytearray(path.read_bytes())
+    buf = _in_memory(path)
     if loudness.shift_gain(buf, -gain) != -gain:
         raise OSError("its volume can't be turned back by as much as it was changed")
     with _rewritten(path, before) as tmp:
@@ -1007,7 +1023,10 @@ class Finisher:
             return
         try:
             plan = plan_for_file(st, t, titles)
-            result = finish_file(path, plan.tags, level=self.level, target=self.target)
+            result = finish_file(path, plan.tags, level=self.level, target=self.target,
+                                 stopped=self.cancel.is_set)
+        except loudness.StoppedError:
+            return                      # as if its turn had never come
         except Exception as e:
             with self._lock:
                 self.failed += 1

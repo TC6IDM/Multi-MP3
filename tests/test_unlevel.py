@@ -72,7 +72,7 @@ def test_a_failed_second_measurement_keeps_the_first(tmp_path, monkeypatch):
     tidy.write_tags(f, {f"TXXX:{loudness.GAIN_TAG}": "-3 (-4.5 dB; was -9.5 LUFS, peak 0.0 dBFS)"})
     assert loudness.read_target(f) == -14           # from before the target was written down
 
-    def locked(path):
+    def locked(path, **kwargs):
         raise loudness.MeasureError("locked")
 
     monkeypatch.setattr(loudness, "measure", locked)

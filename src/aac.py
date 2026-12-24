@@ -22,7 +22,7 @@ import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO
+from typing import IO, Any
 
 from src.aac_tables import BANDS, SCALEFACTOR, SPECTRAL
 
@@ -494,13 +494,30 @@ def _read(pipe: IO[bytes], size: int) -> bytes:
     return data
 
 
-def _ask(helper: subprocess.Popen[bytes], buf: bytearray, steps: int) -> tuple[bool, int, bytes]:
+def _fill(pipe: Any, buf: bytearray) -> None:
+    """_read, into a buffer that is there already."""
+    if pipe.readinto(buf) != len(buf):
+        raise EOFError("the other end is gone")
+
+
+class _TornError(Exception):
+    """The helper stopped while it was handing the song back."""
+
+
+def _ask(helper: subprocess.Popen[bytes], buf: bytearray, steps: int) -> tuple[int, str]:
+    """The steps applied, with the song changed in `buf`; or why it can't be done."""
     assert helper.stdin is not None and helper.stdout is not None
     helper.stdin.write(_HEADER.pack(True, steps, len(buf)))
     helper.stdin.write(buf)
     helper.stdin.flush()
     ok, applied, size = _HEADER.unpack(_read(helper.stdout, _HEADER.size))
-    return ok, applied, _read(helper.stdout, size)
+    if not ok:
+        return 0, _read(helper.stdout, size).decode("utf-8")
+    try:
+        _fill(helper.stdout, buf)               # over the old one: a long mix needn't be here twice (#134)
+    except (OSError, EOFError) as e:
+        raise _TornError("the helper that levels the song stopped half way") from e
+    return applied, ""
 
 
 def _start_helper() -> subprocess.Popen[bytes]:
@@ -531,16 +548,17 @@ def shift_gain_apart(buf: bytearray, steps: int) -> int:
             helper = _idle.pop() if _idle else None
         try:
             helper = helper or _start_helper()
-            ok, applied, data = _ask(helper, buf, steps)
-        except (OSError, EOFError):
+            applied, refusal = _ask(helper, buf, steps)
+        except (OSError, EOFError, _TornError) as e:
             if helper is not None:
                 _stop(helper)
+            if isinstance(e, _TornError):
+                raise                   # part of buf is changed already, so it can't be done again here
         else:
             with _idle_lock:
                 _idle.append(helper)
-            if not ok:
-                raise UnsupportedError(data.decode("utf-8"))
-            buf[:] = data
+            if refusal:
+                raise UnsupportedError(refusal)
             return applied
     with _here:
         return shift_gain(buf, steps)
@@ -561,12 +579,14 @@ def _main() -> None:
     songs, replies = sys.stdin.buffer, sys.stdout.buffer
     while head := songs.read(_HEADER.size):
         _, steps, size = _HEADER.unpack(head)
-        buf = bytearray(_read(songs, size))
+        buf = bytearray(size)
+        _fill(songs, buf)
         try:
-            ok, applied, data = True, shift_gain(buf, steps), bytes(buf)
+            ok, applied, data = True, shift_gain(buf, steps), buf
         except UnsupportedError as e:
-            ok, applied, data = False, 0, str(e).encode("utf-8")
-        replies.write(_HEADER.pack(ok, applied, len(data)) + data)
+            ok, applied, data = False, 0, bytearray(str(e).encode("utf-8"))
+        replies.write(_HEADER.pack(ok, applied, len(data)))
+        replies.write(data)
         replies.flush()
 
 

@@ -1,8 +1,13 @@
 """Lossless volume levelling: MP3 frame editing and the loudness plan."""
 
+import logging
 import os
 import shutil
 import subprocess
+import sys
+import threading
+import time
+import tracemalloc
 
 import pytest
 
@@ -94,7 +99,7 @@ def test_a_failed_measurement_leaves_the_file_to_try_again(tmp_path, monkeypatch
     _make_mp3(f, ["-c:a", "libmp3lame", "-b:a", "128k", "-af", "volume=15dB"])
     real = loudness.measure
 
-    def busy(path, timeout=900):
+    def busy(path, **kwargs):
         raise loudness.MeasureError("locked")
 
     monkeypatch.setattr(loudness, "measure", busy)
@@ -119,12 +124,70 @@ def test_a_timeout_or_a_missing_ffmpeg_is_not_silence(tmp_path, monkeypatch):
         loudness.measure(tmp_path / "x.mp3")
     monkeypatch.setattr(loudness.shutil, "which", lambda name: "ffmpeg")
 
-    def slow(*a, **kw):
-        raise subprocess.TimeoutExpired("ffmpeg", 5)
+    started = _never_ends(monkeypatch)
+    with pytest.raises(loudness.MeasureError, match="longer than 0.1 s"):
+        loudness.measure(tmp_path / "x.mp3", timeout=0.1)
+    assert started[0].returncode is not None                    # and it isn't left running
 
-    monkeypatch.setattr(loudness.subprocess, "run", slow)
-    with pytest.raises(loudness.MeasureError, match="longer than"):
-        loudness.measure(tmp_path / "x.mp3", timeout=5)
+
+def _never_ends(monkeypatch):
+    """ffmpeg, on a mix that takes a minute. Returns the processes started."""
+    real, started = subprocess.Popen, []
+
+    def popen(cmd, **kwargs):
+        started.append(real([sys.executable, "-c", "import time; time.sleep(60)"], **kwargs))
+        return started[-1]
+
+    monkeypatch.setattr(loudness.shutil, "which", lambda name: "ffmpeg")
+    monkeypatch.setattr(loudness.subprocess, "Popen", popen)
+    return started
+
+
+def test_stop_doesnt_wait_for_a_long_mix(tmp_path, monkeypatch, caplog):
+    from src.state import DONE, StateStore
+    from src.tidy import Finisher
+
+    st = StateStore(tmp_path).open("soundcloud", "https://soundcloud.com/u/sets/s")
+    st.sync_tracks([{"key": "1", "id": "1", "title": "Mix", "num": 1}])
+    (tmp_path / "Set").mkdir()
+    mix = tmp_path / "Set" / "(0001) Mix.mp3"
+    mix.write_bytes(b"three hours")
+    st.mark("1", DONE, file=mix)
+    started, stop = _never_ends(monkeypatch), threading.Event()
+    fin = Finisher(logging.getLogger("t"), stop, level=True, workers=1)
+    fin.submit(st, "1")
+    while not started:
+        time.sleep(0.01)
+    stop.set()
+    begun = time.monotonic()
+    fin.close()
+    assert time.monotonic() - begun < 10 and started[0].returncode is not None
+    assert mix.read_bytes() == b"three hours" and os.listdir(mix.parent) == [mix.name]
+    assert not caplog.records and "stuck" not in st.track("1")  # nothing went wrong
+    assert Finisher(fin.logger, level=True).needs(st, st.track("1"))
+
+
+def test_a_song_is_in_memory_once_and_only_to_change_its_volume(tmp_path, monkeypatch):
+    from src.tidy import finish_file
+
+    size = 20_000_000
+    mix = tmp_path / "mix.mp3"
+    mix.write_bytes(b"x" * size)
+    levels = iter([Loudness(-8.0, 0.0), Loudness(-8.0 - 4 * loudness.STEP_DB, 0.0)])
+    monkeypatch.setattr(loudness, "measure", lambda path, **kwargs: next(levels))
+    monkeypatch.setattr(loudness, "shift_gain", lambda buf, steps: steps)
+
+    def peak(**kwargs):
+        tracemalloc.start()
+        try:
+            assert finish_file(mix, **kwargs).changed
+            return tracemalloc.get_traced_memory()[1] / size
+        finally:
+            tracemalloc.stop()
+
+    assert peak(tags={"TIT2": "Mix"}, level=False) < 0.5
+    assert peak(tags={"TIT2": "Mix"}, level=True) < 1.5
+    assert mix.read_bytes().endswith(b"x" * 1000) and mix.stat().st_size > size
 
 
 @needs_ffmpeg

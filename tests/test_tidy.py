@@ -494,7 +494,7 @@ def test_a_song_that_doesnt_come_out_as_loud_as_meant_keeps_its_volume(tmp_path,
         buf[:] = b"shifted!!"
         return steps
 
-    monkeypatch.setattr(loudness, "measure", lambda path: next(measured))
+    monkeypatch.setattr(loudness, "measure", lambda path, **kwargs: next(measured))
     monkeypatch.setattr(loudness, "shift_gain", shift)
     result = finish_file(f, {"TIT2": "A"}, level=True)
     assert result.changed and result.gain == 0 and f.read_bytes().endswith(b"the audio")
