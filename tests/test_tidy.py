@@ -580,7 +580,7 @@ def test_a_short_title_fits_only_as_a_word_of_its_own(file, title, fits):
 
 def test_a_short_title_doesnt_keep_songs_that_left(tmp_path):
     st = _record(tmp_path, n=1)
-    st.track("1")["title"] = "Go"
+    st.note("1", title="Go")
     st.mark("1", DONE, file=_mp3(tmp_path / "Set" / "(0001) Go.mp3"))
     st.save()
     gone = _mp3(tmp_path / "Set" / "(0002) Gold Digger.mp3")
@@ -588,3 +588,47 @@ def test_a_short_title_doesnt_keep_songs_that_left(tmp_path):
     assert tidy_playlist(st, since=time.time() - 60).swept == 1
     assert not gone.exists() and (tmp_path / "_removed" / "Set" / "(0002) Gold Digger.mp3").exists()
     assert (tmp_path / "Set" / "(0001) Go.mp3").exists()
+
+
+def test_a_song_gets_its_new_capitals(tmp_path):
+    st = _record(tmp_path, n=2)
+    st.note("1", title="HUMBLE.")
+    st.note("2", title="DNA.")
+    st.mark("1", DONE, file=_mp3(tmp_path / "Set" / "(0001) Humble.mp3", b"humble"))
+    st.mark("2", DONE, file=_mp3(tmp_path / "Set" / "(0002) DNA.mp3", b"dna"))
+    moves = []
+    report = tidy_playlist(st, since=time.time(), on_move=lambda old, new: moves.append(new.name))
+    assert (report.renamed, report.swept, report.removed) == (1, 0, 0) and moves == ["(0001) HUMBLE.mp3"]
+    assert sorted(os.listdir(tmp_path / "Set")) == ["(0001) HUMBLE.mp3", "(0002) DNA.mp3"]
+    assert st.file_path(st.track("1")).read_bytes() == b"humble"
+    assert st.file_path(st.track("1")).name == "(0001) HUMBLE.mp3"
+    assert tidy_playlist(st, since=time.time()).renamed == 0        # and only once
+
+
+def test_new_capitals_that_cant_be_had_leave_the_song_where_it_was(tmp_path, monkeypatch):
+    st = _record(tmp_path, n=1)
+    st.note("1", title="HUMBLE.")
+    song = _mp3(tmp_path / "Set" / "(0001) Humble.mp3", b"humble")
+    st.mark("1", DONE, file=song)
+    rename = os.rename
+
+    def refuse(src, dst):
+        if Path(dst).name == "(0001) HUMBLE.mp3":
+            raise PermissionError("open in a player")
+        rename(src, dst)
+
+    monkeypatch.setattr(tidy.os, "rename", refuse)
+    tidy_playlist(st, since=time.time())
+    assert os.listdir(tmp_path / "Set") == ["(0001) Humble.mp3"] and song.read_bytes() == b"humble"
+    assert st.file_path(st.track("1")).name == "(0001) Humble.mp3"
+
+
+def test_a_folder_that_ignores_capitals_behind_linux(tmp_path, monkeypatch):
+    # Docker on Windows: "exists" says yes to either spelling, resolve() keeps the two apart.
+    # The song was then taken for a stray copy in its own way, and sent to _removed/.
+    song = _mp3(tmp_path / "(0001) Humble.mp3")
+    other = tmp_path / "(0001) HUMBLE.mp3"
+    monkeypatch.setattr(Path, "exists", lambda self, **kw: self.name.casefold() == song.name.casefold())
+    assert tidy._respelled(song, other) and not tidy._respelled(song, tmp_path / "(0001) Humbled.mp3")
+    monkeypatch.setattr(tidy.os, "listdir", lambda folder: [song.name, other.name])
+    assert not tidy._respelled(song, other)         # Linux's own disk: really two files

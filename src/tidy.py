@@ -422,6 +422,17 @@ def _beside(path: Path, wanted: Path) -> bool:
             and re.fullmatch(re.escape(wanted.stem) + r" \(\d+\)", path.stem) is not None)
 
 
+def _respelled(path: Path, target: Path) -> bool:
+    """Is `target` this same file, only with other capitals? Windows says it exists then,
+    and so does a Windows folder in Docker, where resolve() can't tell."""
+    if path.parent != target.parent or path.name.casefold() != target.name.casefold():
+        return False
+    try:
+        return target.exists() and target.name not in os.listdir(target.parent)
+    except OSError:
+        return False
+
+
 def _move(src: Path, dst: Path) -> Path:
     """Rename without ever replacing an existing file."""
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -705,8 +716,9 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
             target = folder / path.name
         else:
             continue
-        if path.resolve() == target.resolve():
-            continue
+        if path.resolve() == target.resolve() and (
+                path.resolve().name == target.name or path in foreign or path.is_symlink()):
+            continue            # resolve() has the name as it is on the disk, capitals and all
         parked_before = path.name.startswith(PARKED_PREFIX)     # by a run that ended mid-swap
         if not returning and not parked_before and not name_matches(path, str(t.get("title") or "")):
             # The record pairs this track with a file named after some other
@@ -718,13 +730,14 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
 
     # A move into a name that another move is about to vacate (tracks that
     # swapped places) parks first under a name nothing else uses, and lands
-    # after the others have moved out of its way.
+    # after the others have moved out of its way. So does a song that only gets
+    # other capitals: its new name is taken, by itself (#124).
     sources = {src.resolve() for _, src, _ in moves if src not in foreign}
     direct: list[tuple[str, Path, Path]] = []
     parked: list[tuple[str, Path, Path]] = []
     homes: dict[str, Path] = {}         # what a parked file was called
     for key, src, dst in moves:
-        if dst.exists() and dst.resolve() in sources and src not in foreign:
+        if src not in foreign and dst.exists() and (dst.resolve() in sources or _respelled(src, dst)):
             try:
                 spot = _move(src, src.with_name(f"{_parked_stem(key)}{src.suffix}"))
             except OSError as e:
