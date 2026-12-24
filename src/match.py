@@ -60,6 +60,9 @@ _VERSIONS = {"remix", "rmx", "live", "cover", "sped", "speed", "slowed", "reverb
 _CREDIT = re.compile(r"[(\[]\s*(?:feat\.?|ft\.?|featuring|with|prod\.?|produced\s+by)\s+([^)\]]*)[)\]]"
                      r"|\s(?:feat\.?|ft\.?|featuring)\s+(.*)$", re.I)
 _YEAR = re.compile(r"^(?:19|20)\d\d$")
+# "Re-Mastered" is "remastered". Only this word: a "Re-Edit" or "Re-Rub" is
+# another version of the song, and its "re" has to keep counting.
+_REMASTER = re.compile(r"\bre[\s-]+(?=master(?:ed)?\b)")
 _SWEARING = re.compile(r"[\w*]*(?:fuck|f\*ck|shit|cunt|bitch|nigg|pussy|dick|cock|whore|slut)[\w*]*", re.I)
 
 
@@ -71,7 +74,8 @@ def fold(text: str) -> str:
 
 
 def tokens(text: str) -> list[str]:
-    return [w.replace("'", "") for w in re.findall(r"[^\W_]+(?:'[^\W_]+)*", fold(text))]
+    text = _REMASTER.sub("re", fold(text))
+    return [w.replace("'", "") for w in re.findall(r"[^\W_]+(?:'[^\W_]+)*", text)]
 
 
 def _credits(title: str) -> tuple[str, list[str]]:

@@ -74,3 +74,18 @@ def test_nothing_to_choose_from():
 def test_a_second_query_leaves_out_what_youtube_wont_search_for():
     assert Want("Phonk Fucker", ["Faceless 1-7"], 93).queries == ["Faceless 1-7 Phonk Fucker", "Faceless 1-7 Phonk"]
     assert Want("Darko", ["Ryan C."], 110).queries == ["Ryan C. Darko"]
+
+
+def test_re_mastered_is_remastered_but_a_re_edit_is_not_the_song():
+    # SoundCloud has "World On Fire (Re-Mastered)"; "re" and "mastered" each
+    # counted as a missing word, and the right upload 10 s apart was refused.
+    upload = Candidate("u", "The Royal Concept - World On Fire", "The Royal Concept", 210)
+
+    def got(title):
+        return score(Want(title, ["The Royal Concept"], 200), upload).score
+
+    plain = got("World On Fire (Remastered)")
+    assert plain >= ACCEPT
+    assert got("World On Fire (Re-Mastered)") == got("World On Fire (Re Mastered)") == got(
+        "World On Fire (Re-Master)") == plain
+    assert got("World On Fire (Re-Edit)") < plain and got("World On Fire (Re-Rub)") < ACCEPT
