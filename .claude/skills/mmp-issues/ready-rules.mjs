@@ -5,6 +5,7 @@
 // or open sub-issues), not the Inbox, no status: label (each one means waiting on a
 // person, or not work), no open "blocked by" link. Whoever's it is: a keep-going
 // sprint takes Claude's part of shared and owner issues too.
+// In a public repo, only issues the owner opened (outsideWhy): anyone else's waits for a yes.
 // Awaiting decision: not Ready, and the next step is a person's decision:
 // status:needs-decision, or a type:decision whose options Claude has prepared
 // (status:claude-part-done). Only issues nothing else blocks, and only while
@@ -21,9 +22,20 @@ export const AWAITING = 'Awaiting decision';
 const MOVABLE = new Set([null, undefined, '', 'Todo', READY, AWAITING]);
 const parentOrNotWork = ({ labels = [], openSubIssues = 0 }) => openSubIssues > 0 || labels.includes('type:epic') || labels.includes('inbox');
 
-/** Can a sprint work on this now, by its labels, sub-issues, blockers and column? */
-export function isReady({ state = 'OPEN', labels = [], openSubIssues = 0, openBlockers = 0 } = {}, status = null) {
-  if (state !== 'OPEN' || !MOVABLE.has(status)) return false;
+/**
+ * Why nothing may be started on an issue, a PR or an Inbox comment yet, or null (the owner, 2026-12-24):
+ * in a public repo anybody can write one, so only the owner's own count until the owner says yes.
+ * Anything unknown (a deleted account, a privacy setting that could not be read) waits too.
+ */
+export function outsideWhy({ author, owner, isPrivate = false, approved = false } = {}) {
+  if (isPrivate === true || approved) return null;
+  if (author && owner && author.toLowerCase() === owner.toLowerCase()) return null;
+  return `opened by ${author ? `@${author}` : 'a deleted account'}, not by the owner`;
+}
+
+/** Can a sprint work on this now, by its author, labels, sub-issues, blockers and column? */
+export function isReady({ state = 'OPEN', labels = [], openSubIssues = 0, openBlockers = 0, outside = false } = {}, status = null) {
+  if (state !== 'OPEN' || outside || !MOVABLE.has(status)) return false;
   if (parentOrNotWork({ labels, openSubIssues })) return false;
   if (labels.some(l => l.startsWith('status:'))) return false;
   return openBlockers === 0;

@@ -24,6 +24,14 @@ test('waiting = not logged and not a stand-in', () => {
   assert.deepEqual(standIns.map(c => c.id), [3]);
 });
 
+test("other people's comments are not waiting: they are kept apart for the owner", () => {
+  const theirs = { ...comment(5, 'please build this'), user: { login: 'stranger' } };
+  const mine = { ...comment(6, 'idea'), user: { login: 'owner' } };
+  const { waiting, outside } = sortInbox([mine, theirs], c => c.user.login !== 'owner');
+  assert.deepEqual(waiting.map(c => c.id), [6]);
+  assert.deepEqual(outside.map(c => c.id), [5]);
+});
+
 test('log refuses a comment already logged, unless --add', () => {
   const logged = comment(7, withLog('idea', '#9'));
   assert.equal(refuseLog(logged, [logged]), true);

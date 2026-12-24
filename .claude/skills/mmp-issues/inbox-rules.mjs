@@ -39,11 +39,14 @@ export function inboxIssue({ PLATFORM = {}, PUBLIC_BOARD = false, INBOX = {} } =
   };
 }
 
-/** Stand-in replies, and the comments still waiting to be logged. */
-export const sortInbox = list => ({
-  standIns: list.filter(c => STAND_IN.test(c.body)),
-  waiting: list.filter(c => !STAND_IN.test(c.body) && !c.body.includes(LOGGED)),
-});
+/**
+ * Stand-in replies, the comments still waiting to be logged, and (`isOutside(comment)`) those other
+ * people wrote: logging one would turn a stranger's text into an issue in the owner's name.
+ */
+export const sortInbox = (list, isOutside = () => false) => {
+  const open = list.filter(c => !STAND_IN.test(c.body) && !c.body.includes(LOGGED));
+  return { standIns: list.filter(c => STAND_IN.test(c.body)), waiting: open.filter(c => !isOutside(c)), outside: open.filter(c => isOutside(c)) };
+};
 
 /** The stand-in reply that answers comment `id`, if one is on the Inbox. */
 export const standInFor = (list, id) => list.find(x => STAND_IN.test(x.body) && x.body.match(STAND_IN)[1] === String(id));
