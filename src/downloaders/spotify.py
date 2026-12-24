@@ -3,7 +3,7 @@ import logging
 import os
 import re
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -251,17 +251,19 @@ class SpotifyDownloader(BaseDownloader):
         return st
 
     @staticmethod
-    def skip_urls(st: PlaylistState) -> list[str]:
-        """The tracks spotdl shouldn't touch: done, or gone from YouTube."""
+    def skip_urls(st: PlaylistState, stuck: Collection[str] = ()) -> list[str]:
+        """The tracks spotdl shouldn't touch: done, gone from YouTube, or with an
+        old copy that is `stuck` in its place (set_aside_stale)."""
         return [t["url"] for t in st.ordered()
-                if t.get("status") in SETTLED and t.get("url")]
+                if (t.get("status") in SETTLED or t["key"] in stuck) and t.get("url")]
 
     # ── Old copies of tracks being re-downloaded ─────────────────────
 
     def _set_aside_dir(self, st: PlaylistState) -> Path:
         return set_aside(self.output_dir, st.key)
 
-    def set_aside_stale(self, st: PlaylistState, folder: str, tracks: list[dict[str, Any]]) -> int:
+    def set_aside_stale(self, st: PlaylistState, folder: str,
+                        tracks: list[dict[str, Any]]) -> tuple[int, set[str]]:
         """Move old copies of tracks about to be re-downloaded out of the way.
 
         spotdl's ffmpeg writes straight over an existing file, and deletes the
@@ -269,11 +271,16 @@ class SpotifyDownloader(BaseDownloader):
         cancelled or failed could lose the copy it had. Moving the old files
         aside (an instant rename on the same disk) and moving back whatever
         didn't get a complete replacement keeps them safe.
+
+        Returns how many were moved, and the tracks whose old copy wouldn't move:
+        Windows holds on to a file that CopyTrans or a player has open. spotdl
+        must leave those alone, or it writes over the only copy (#89).
         """
         self.restore_stale(st, folder, tracks)   # anything a crashed run left aside
         aside = self._set_aside_dir(st)
         files = self.match_files(folder, tracks)
         manifest: dict[str, str] = {}
+        stuck: set[str] = set()
         for t in st.ordered():
             if t.get("status") in SETTLED:
                 continue
@@ -285,10 +292,12 @@ class SpotifyDownloader(BaseDownloader):
                 src.replace(aside / src.name)
                 manifest[src.name] = t["key"]
             except OSError as e:
-                self.logger.debug(f"Couldn't set aside {src.name}: {e}")
+                stuck.add(t["key"])
+                self.logger.warning(f"⚠️ {src.name} can't be moved, so it isn't downloaded again this time. "
+                                    f"Is it open in another program? ({e})")
         if manifest:
             (aside / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-        return len(manifest)
+        return len(manifest), stuck
 
     def restore_stale(self, st: PlaylistState, folder: str,
                       tracks: list[dict[str, Any]] | None = None) -> int:
@@ -356,7 +365,7 @@ class SpotifyDownloader(BaseDownloader):
 
     def reconcile(self, st: PlaylistState, folder: str, tracks: list[dict[str, Any]],
                   run_started: float, errors_file: Path | None, completed: bool,
-                  check_truncation: bool = False) -> None:
+                  check_truncation: bool = False, stuck: Collection[str] = ()) -> None:
         """Record what this run actually produced.
 
         The files on disk are the truth: a file written during this run means
@@ -369,6 +378,10 @@ class SpotifyDownloader(BaseDownloader):
         errors = self._parse_spotdl_error_lines(errors_file) if errors_file else {}
         for t in st.ordered():
             if t.get("status") in SETTLED:
+                continue
+            if t["key"] in stuck:
+                st.mark(t["key"], FAILED, save=False, error="The file it has now couldn't be moved out of the "
+                        "way (open in another program?), so it was left as it is. The next run tries again.")
                 continue
             path = files.get(t["key"])
             fresh = False

@@ -60,6 +60,7 @@ class _Link:
     folder: str = ""
     tracks: list[dict[str, Any]] = field(default_factory=list)
     todo: list[str] = field(default_factory=list)
+    stuck: set[str] = field(default_factory=set)    # their old file can't be moved: left alone
     refused: bool = False           # _prepare failed, so spotdl was stopped
     # Set by spotdl
     exit_code: int = 1
@@ -153,8 +154,8 @@ class SpotifyLane:
         st, tidied = self._open_record(ln, own_folder)
         ln.st = st                  # from here on _settle has something to put right
         copied = self._copy_duplicates(st, ln.folder)
-        moved = self.downloader.set_aside_stale(st, ln.folder, ln.tracks)
-        ln.todo = [t["key"] for t in st.ordered() if t.get("status") not in SETTLED]
+        moved, ln.stuck = self.downloader.set_aside_stale(st, ln.folder, ln.tracks)
+        ln.todo = [t["key"] for t in st.ordered() if t.get("status") not in SETTLED and t["key"] not in ln.stuck]
         # The first song's artwork stands for the playlist
         save_cover(self.output_dir, ln.folder, songs[0].get("cover_url") if songs else None,
                    self.logger, self.cancel)
@@ -168,7 +169,7 @@ class SpotifyLane:
                              f"until their re-downloads finish")
         self.progress.link_started(PROVIDER, ln.url, ln.name, len(ln.tracks))
         self.progress.link_metadata(PROVIDER, ln.url, ui_tracks(st, failed="failed"))
-        return {"skip": self.downloader.skip_urls(st),
+        return {"skip": self.downloader.skip_urls(st, ln.stuck),
                 **({"folder": ln.folder} if ln.folder != own_folder else {})}
 
     def _open_record(self, ln: _Link, own_folder: str) -> tuple[PlaylistState, TidyReport]:
@@ -271,7 +272,7 @@ class SpotifyLane:
 
         self.downloader.reconcile(st, ln.folder, ln.tracks, ln.started, ln.errors_file,
                                   completed=not stopped and ln.exit_code != 130,
-                                  check_truncation=stopped or ln.exit_code != 0)
+                                  check_truncation=stopped or ln.exit_code != 0, stuck=ln.stuck)
         restored = self.downloader.restore_stale(st, ln.folder, ln.tracks)
         if restored:
             self.logger.info(f"📦 Put back {restored} old cop{'y' if restored == 1 else 'ies'} "

@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -133,7 +134,7 @@ def test_reset_then_failed_redownload_keeps_the_old_copy(tmp_path):
     store.reset()
     st = d.prepare_state(StateStore(tmp_path), LINK, "PL", "PL", tracks)
 
-    assert d.set_aside_stale(st, "PL", tracks) == 3
+    assert d.set_aside_stale(st, "PL", tracks) == (3, set())
     assert not list(folder.glob("*.mp3"))                      # out of spotdl's way
     started = time.time()
     (folder / "1 Song 1 - A.mp3").write_bytes(b"fresh")        # only track 1 succeeds
@@ -404,7 +405,7 @@ def test_a_crash_mid_download_never_costs_the_old_copy(tmp_path, monkeypatch, ti
     d.prepare_state(StateStore(tmp_path), LINK, "PL", "PL", tracks)
     StateStore(tmp_path).reset()
     st = StateStore(tmp_path).open("spotify", LINK)
-    assert d.set_aside_stale(st, "PL", tracks) == 3
+    assert d.set_aside_stale(st, "PL", tracks) == (3, set())
     name = "({0:04d}) Song {0}.mp3" if tidied else "{0} Song {0} - A.mp3"
     (folder / name.format(1)).write_bytes(b"new")
     (folder / name.format(2)).write_bytes(b"the new, whole song")
@@ -414,3 +415,30 @@ def test_a_crash_mid_download_never_costs_the_old_copy(tmp_path, monkeypatch, ti
     have = {key: p.read_bytes() for key, p in d.match_files("PL", tracks).items()}
     assert have == {"id1": b"the old, whole song", "id2": b"the new, whole song", "id3": b"the old, whole song"}
     assert len(list(folder.iterdir())) == 3
+
+
+def test_a_file_open_in_another_program_is_left_alone_until_the_next_run(tmp_path, monkeypatch, caplog):
+    folder = tmp_path / "PL"
+    run_spotify(tmp_path, FakeSpotdl(folder, songs()))
+    StateStore(tmp_path).reset()
+    [held] = folder.glob("*Song 2*")
+    before = held.read_bytes()
+    move = Path.replace
+
+    def locked(self, target):       # what Windows says while CopyTrans has it open
+        if self == held:
+            raise PermissionError("the file is being used by another process")
+        return move(self, target)
+
+    with monkeypatch.context() as m:
+        m.setattr(Path, "replace", locked)
+        fake = FakeSpotdl(folder, songs())
+        result, _ = run_spotify(tmp_path, fake)
+    assert result.code == CODE_PARTIAL and fake.downloaded == ["id1", "id3"]
+    assert held.read_bytes() == before and "can't be moved" in caplog.text
+    t = StateStore(tmp_path).open("spotify", LINK).track("id2")
+    assert t["status"] == "failed" and "another program" in t["error"]
+
+    fake = FakeSpotdl(folder, songs())
+    result, _ = run_spotify(tmp_path, fake)
+    assert result.code == 0 and fake.downloaded == ["id2"]
