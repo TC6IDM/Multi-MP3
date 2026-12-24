@@ -101,7 +101,10 @@ function playAt(p) {
   if (p < 0 || p >= order.length) return;
   pos = p;
   const song = songs[order[p]];
-  songs.forEach(s => s.classList.toggle('playing', s === song));
+  songs.forEach(s => {
+    s.classList.toggle('playing', s === song);
+    if (s === song) s.setAttribute('aria-current', 'true'); else s.removeAttribute('aria-current');
+  });
   player.hidden = false;
   audio.src = song.dataset.src;
   nowPlaying.textContent = song.querySelector('.song-title').textContent;

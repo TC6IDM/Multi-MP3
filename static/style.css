@@ -522,7 +522,12 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
   .table thead { display: none; }
   .table tr { display: grid; grid-template-columns: 1fr auto; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .table td { border: 0; padding: 2px 0; }
-  .player-title { display: none; }
+  /* No room for it, but it announces the song that started: display: none
+     takes it away from VoiceOver too (the .sr-only recipe instead). */
+  .player-title {
+    position: absolute; width: 1px; height: 1px; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0);
+  }
 }
 
 @media (pointer: coarse) {
