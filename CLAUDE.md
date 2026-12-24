@@ -133,7 +133,7 @@ connection replays from 0 (that's how a refreshed page rebuilds the Live tab),
 - `job.started {links: {provider: [urls]}, speed}` — lays out every playlist.
 - `link.started {provider, link, name, total_tracks, queued}` — `queued: true`
   when resolved, again without it when the first track starts.
-- `link.metadata {provider, link, tracks:[{num,title,artists,id,status,error}]}`
+- `link.metadata {provider, link, tracks:[{num,title,placeholder,artists,id,status,error}]}`
   — full list with saved statuses; Spotify re-sends it after reconciling.
 - `link.complete {provider, link, name, code}` — 0 done, 1 failed, 2 partial,
   3 cancelled (`src/models.py`).

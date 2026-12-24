@@ -31,3 +31,9 @@ def test_a_duration_never_shows_sixty_seconds():
     # 119.6 s used to print "1m 60s": the seconds were rounded after the split.
     assert js("fmtDuration", [59.4], [59.6], [119.6], [3599.6], [3600], [0], [None], [5400]) == [
         "59s", "1m 00s", "2m 00s", "1h 0m", "1h 0m", "0s", "—", "1h 30m"]
+
+
+def test_a_song_really_called_track_1_is_not_a_placeholder():
+    # Its title used to be overwritten by the first file name that arrived.
+    assert js("isPlaceholder", [{"title": "Track 1"}], [{"title": "Track 1", "placeholder": False}],
+              [{"title": "Track 1", "placeholder": True}], [{"title": ""}]) == [False, False, True, True]

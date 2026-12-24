@@ -268,3 +268,10 @@ def test_song_in_two_playlists_is_downloaded_once(tmp_path):
     run_spotify(tmp_path, again, other)
     assert sorted(again.downloaded) == ["id3", "id9"]
     assert "refresh" not in StateStore(tmp_path).open("spotify", other).track("id3")
+
+
+def test_the_page_is_told_which_titles_are_made_up(tmp_path):
+    st = StateStore(tmp_path).open("spotify", "https://open.spotify.com/playlist/x")
+    st.sync_tracks([{"key": "a", "index": 1, "title": "Track 1"}, {"key": "b", "index": 2, "title": ""}])
+    sent = [(t["title"], t["placeholder"]) for t in Coordinator._ui_tracks(st)]
+    assert sent == [("Track 1", False), ("Track 2", True)]

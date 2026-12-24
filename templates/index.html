@@ -783,7 +783,10 @@ function cleanTrackTitle(s) {
   if (slash >= 0) t = t.slice(slash + 1);
   return t.replace(/\.(mp3|m4a|webm|opus|ogg|wav|flac|mp4|mkv|part)$/i, '');
 }
-function isPlaceholder(title) { return !title || /^Track \d+$/.test(title); }
+// A row whose title nobody knows yet ("Track 7"), marked where it is made: here
+// in ensureTracks, or by the server. Never guessed from the title: a real song
+// called "Track 1" had its name overwritten by the first file name to arrive.
+function isPlaceholder(track) { return !track.title || !!track.placeholder; }
 
 // ── O(1) track bookkeeping ──
 // Every per-event operation is constant time; Array.find()/filter() per event
@@ -839,7 +842,7 @@ function ensureTracks(info, n) {
   if (!info.tracks) info.tracks = [];
   const before = info.tracks.length;
   if (n > before) {
-    for (let i = before; i < n; i++) info.tracks.push({ num: i + 1, title: `Track ${i + 1}`, artists: [], status: 'pending' });
+    for (let i = before; i < n; i++) info.tracks.push({ num: i + 1, title: `Track ${i + 1}`, placeholder: true, artists: [], status: 'pending' });
     if (!info._titleIndex) initTrackIndex(info);
     else for (let i = before; i < n; i++) addTrackKeys(info, info.tracks[i], i);
     info._trackSigSalt = (info._trackSigSalt || 0) + 1;
@@ -862,7 +865,9 @@ function setTrackStatus(info, track, status) {
   if (info._dirty) info._dirty.add(track.num);
 }
 function setTrackTitle(info, track, title) {
-  if (!track || !title || track.title === title) return;
+  if (!track || !title) return;
+  track.placeholder = false;
+  if (track.title === title) return;
   track.title = title;
   if (info._titleIndex) addTrackKeys(info, track, track.num - 1);
   if (info._dirty) info._dirty.add(track.num);
@@ -967,13 +972,13 @@ function applyTrackEvent(info, d) {
     info._currentItem = d.current;
     ensureTracks(info, d.total);
     const tr = info.tracks[d.current - 1];
-    info.current_title = tr && !isPlaceholder(tr.title) ? tr.title : `Track ${d.current} of ${d.total}`;
+    info.current_title = tr && !isPlaceholder(tr) ? tr.title : `Track ${d.current} of ${d.total}`;
     setTrackStatus(info, tr, 'downloading');
   } else if (d.event === 'track_active') {
     const title = cleanTrackTitle(d.filename || '');
     if (title) info.current_title = title;
     const tr = info.tracks && info._currentItem ? info.tracks[info._currentItem - 1] : null;
-    if (tr) { if (isPlaceholder(tr.title)) setTrackTitle(info, tr, title); setTrackStatus(info, tr, 'downloading'); }
+    if (tr) { if (isPlaceholder(tr)) setTrackTitle(info, tr, title); setTrackStatus(info, tr, 'downloading'); }
   } else if (d.event === 'track_complete') {
     const title = cleanTrackTitle(d.filename || d.title || '');
     if (d.index) ensureTracks(info, d.index);
@@ -992,7 +997,7 @@ function applyTrackEvent(info, d) {
       if (!target || target.status === 'downloaded') target = nextPending(info);
     }
     if (target) {
-      if (isPlaceholder(target.title)) setTrackTitle(info, target, title);
+      if (isPlaceholder(target)) setTrackTitle(info, target, title);
       if (d.recovered) target.recovered = true;
       if (d.match) target.match = d.match;
       if (d.copied) target.copied = true;

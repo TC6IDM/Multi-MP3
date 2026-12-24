@@ -617,6 +617,7 @@ class YtDlpEngine:
             status = t.get("status", PENDING)
             ui_tracks.append({
                 "num": t.get("index"), "title": t.get("title") or f"Track {t.get('index')}",
+                "placeholder": not t.get("title"),  # the page replaces the made-up title when it learns the real one
                 "artists": t.get("artists") or [], "id": t["key"],
                 "status": {DONE: "downloaded", UNAVAILABLE: "unavailable"}.get(status, "pending"),
                 "error": t.get("error") or "", "archived": status == DONE,

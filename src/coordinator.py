@@ -293,6 +293,7 @@ class Coordinator:
     def _ui_tracks(st: PlaylistState) -> list[dict[str, Any]]:
         return [{
             "num": t.get("index"), "title": t.get("title") or f"Track {t.get('index')}",
+            "placeholder": not t.get("title"),  # the page replaces the made-up title when it learns the real one
             "artists": t.get("artists") or [], "id": t.get("id") or "",
             "status": {DONE: "downloaded", UNAVAILABLE: "unavailable",
                        FAILED: "failed"}.get(t.get("status", ""), "pending"),
