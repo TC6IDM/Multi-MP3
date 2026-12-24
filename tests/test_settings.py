@@ -1,5 +1,4 @@
 import logging
-import subprocess
 import sys
 
 import pytest
@@ -7,11 +6,9 @@ import pytest
 import main
 from src import settings
 from src.coordinator import ENGINE_DOWNLOADERS, Coordinator
-from src.downloaders import base
 from src.downloaders.soundcloud import SoundCloudDownloader
 from src.downloaders.spotify import SpotifyDownloader
 from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher
-from src.match import Candidate, Scored
 from src.models import ENGINE_PROVIDERS, PROVIDER_LABELS, PROVIDERS
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import QUALITIES, Audio, audio, lane
@@ -115,17 +112,11 @@ def test_every_download_path_uses_the_same_quality(tmp_path, monkeypatch, qualit
     d.download("https://open.spotify.com/playlist/x")
     assert _after(seen["cmd"], "--bitrate") == spotdl
 
-    # Recovery of a song spotdl couldn't download runs yt-dlp as a command.
-    match = Scored(Candidate(id="v", url="https://youtu.be/v", title="Song"), 1.0, "test")
-    monkeypatch.setattr(base.YouTubeMatcher, "find", lambda self, want: (match, match))
-
-    def fake_run(cmd, **kw):
-        seen["recovery"] = cmd
-        return subprocess.CompletedProcess(cmd, 1, stdout="")
-
-    monkeypatch.setattr(base.subprocess, "run", fake_run)
-    d.search_and_download("Song", ["Artist"], "Playlist")
-    assert _after(seen["recovery"], "--audio-quality") == ytdlp
+    # Recovery of a song spotdl couldn't download uses the same search fallback.
+    lane_downloader = Coordinator(tmp_path, LOG, quality=quality, progress=DownloadProgress(enabled=False)
+                                  )._spotify_lane().downloader
+    [extract] = [p for p in lane_downloader.matcher._params["postprocessors"] if p["key"] == "FFmpegExtractAudio"]
+    assert (extract["preferredcodec"], extract["preferredquality"]) == ("mp3", ytdlp)
 
 
 def test_spotdl_copies_the_aac_whatever_the_quality():

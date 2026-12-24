@@ -8,9 +8,10 @@ import time
 from pathlib import Path
 
 import pytest
+from yt_dlp.utils import DownloadCancelled, DownloadError
 
 from src.coordinator import Coordinator
-from src.downloaders import base, spotify_lane
+from src.downloaders import base, spotify_lane, youtube
 from src.downloaders.base import BaseDownloader
 from src.downloaders.spotify import SpotifyDownloader, link_kind, spotdl_folder_name
 from src.lanes import ui_tracks
@@ -442,3 +443,43 @@ def test_a_file_open_in_another_program_is_left_alone_until_the_next_run(tmp_pat
     fake = FakeSpotdl(folder, songs())
     result, _ = run_spotify(tmp_path, fake)
     assert result.code == 0 and fake.downloaded == ["id2"]
+
+
+class FakeYoutubeDL:
+    """yt-dlp's part of a recovery: one search result, then a download."""
+
+    outcome: Exception | None = None
+
+    def __init__(self, params):
+        self.params = params
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def extract_info(self, url, download):
+        if not download:
+            return {"entries": [{"id": "v", "url": "https://youtu.be/v", "title": "Artist - 100% Real",
+                                 "channel": "Artist", "duration": 200}]}
+        name = self.params["outtmpl"]["default"] % {"ext": "m4a"}
+        path = Path(self.params["paths"]["home"]) / name
+        path.with_name(path.name + ".part").write_bytes(b"half")
+        if self.outcome is not None:
+            raise self.outcome
+        path.with_name(path.name + ".part").replace(path)
+        return {"requested_downloads": [{"filepath": str(path)}]}
+
+
+@pytest.mark.parametrize("outcome, why", [
+    (None, ""), (DownloadError("ERROR: HTTP Error 403"), "403"), (DownloadCancelled("Cancelled"), "stopped")])
+def test_a_recovered_song_replaces_nothing_until_it_is_complete(tmp_path, monkeypatch, outcome, why):
+    d = SpotifyDownloader(tmp_path, LOG)
+    monkeypatch.setattr(youtube.yt_dlp, "YoutubeDL", FakeYoutubeDL)
+    monkeypatch.setattr(FakeYoutubeDL, "outcome", outcome)
+    old = old_file(tmp_path / "PL", "03 100% Real - Artist.m4a")
+    found, said = d.search_and_download("100% Real", ["Artist"], "PL", position=3, duration=200)
+    assert (found is not None) is (outcome is None) and why in said
+    assert old.read_bytes() == (b"half" if outcome is None else b"old")
+    assert list(old.parent.iterdir()) == [old]          # no leftovers

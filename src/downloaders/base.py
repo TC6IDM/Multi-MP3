@@ -2,7 +2,6 @@ import json
 import logging
 import re
 import subprocess
-import sys
 import threading
 import time
 from abc import ABC, abstractmethod
@@ -13,13 +12,14 @@ from pathlib import Path
 from typing import Any
 
 import psutil
+from yt_dlp.utils import DownloadCancelled
 
 from src.downloaders.youtube import YouTubeMatcher
 from src.layout import ERRORS_DIR
 from src.match import Scored, Want
 from src.settings import Audio
 from src.songfile import RECOVERING
-from src.utils import deno_path, subprocess_env
+from src.utils import subprocess_env
 
 # High-frequency subprocess output that must never reach the SSE stream.
 # Progress ticks arrive many times per second per download; forwarding them
@@ -289,7 +289,7 @@ class BaseDownloader(ABC):
 
     def search_and_download(self, title: str, artists: list[str],
                             playlist_dir: str, position: int | None = None,
-                            padding: int = 2, timeout: int = 600,
+                            padding: int = 2,
                             duration: float | None = None,
                             on_log: Callable[[str], None] | None = None) -> tuple[Scored | None, str]:
         """Last-resort recovery for a single track.
@@ -315,12 +315,10 @@ class BaseDownloader(ABC):
 
         out_dir = self.output_dir / playlist_dir
         out_dir.mkdir(parents=True, exist_ok=True)
-        target = out_dir / f"{stem}{self.audio.suffix}"
         # Downloaded under a temporary name and moved into place only when
         # complete, so neither a stale copy nor a half-written file can pass
         # for a recovered track.
         temp_stem = f".{stem}{RECOVERING}"
-        temp = out_dir / f"{temp_stem}{self.audio.suffix}"
 
         # Retry chatter belongs to the playlist that owns the track, not the
         # global log, so it goes through on_log when one is supplied.
@@ -333,6 +331,8 @@ class BaseDownloader(ABC):
         say(f"🔁 Retrying via YouTube search: {query}")
         try:
             found, closest = self.matcher.find(want)
+        except DownloadCancelled:
+            return None, "the run was stopped"
         except Exception as e:
             say(f"❌ YouTube search failed for {query}: {str(e)[:150]}", warn=True)
             return None, f"the YouTube search failed ({str(e)[:150]})"
@@ -343,43 +343,20 @@ class BaseDownloader(ABC):
             return None, why
         say(f"🎯 {found.describe()} — {found.why}")
 
-        deno = deno_path()
-        cmd = [
-            # This interpreter's yt-dlp, not whatever `yt-dlp` is on PATH — a
-            # venv's Scripts directory is only on PATH when activated.
-            sys.executable, "-m", "yt_dlp",
-            *self.audio.ytdlp_args,
-            "--embed-thumbnail", "--add-metadata",
-            "--js-runtimes", f"deno:{deno}" if deno else "deno",
-            "--no-playlist", "--no-warnings",
-            "--ignore-errors", "--no-abort-on-error",
-            "--force-overwrites",
-            "--output", str(out_dir / f"{temp_stem}.%(ext)s"),
-            found.candidate.url,
-        ]
-
         try:
-            with self.matcher.turn():
-                proc = subprocess.run(
-                    cmd, cwd=str(self.output_dir), timeout=timeout, env=subprocess_env(),
-                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                    text=True, encoding="utf-8", errors="replace",
-                )
-                # yt-dlp can exit 0 without a file, so confirm there is one
-                if not (temp.exists() and temp.stat().st_size > 0):
-                    tail = (proc.stdout or "").strip().splitlines()[-1:] or ["no file"]
-                    raise RuntimeError(tail[0][:120])
-        except subprocess.TimeoutExpired:
-            say(f"⏰ Retry timed out: {query}", warn=True)
+            temp = self.matcher.download(found.candidate.url, out_dir, temp_stem)
+            if temp is None:
+                raise RuntimeError("yt-dlp finished without producing a file")
+        except DownloadCancelled:
             self._remove_temp(out_dir, temp_stem)
-            return None, "the YouTube match timed out"
+            return None, "the run was stopped"
         except Exception as e:
             self._remove_temp(out_dir, temp_stem)
-            say(f"❌ The YouTube match for {query} didn't download: {e}", warn=True)
-            return None, f"the YouTube match didn't download ({e})"
+            say(f"❌ The YouTube match for {query} didn't download: {str(e)[:150]}", warn=True)
+            return None, f"the YouTube match didn't download ({str(e)[:150]})"
 
         try:
-            temp.replace(target)
+            temp.replace(out_dir / f"{stem}{temp.suffix}")
         except OSError as e:
             say(f"❌ Couldn't move the recovered file into place: {e}", warn=True)
             return None, f"couldn't move it into place ({e})"

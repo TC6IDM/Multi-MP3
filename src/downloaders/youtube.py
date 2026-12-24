@@ -151,7 +151,7 @@ class YouTubeMatcher:
         None if none appeared."""
         folder.mkdir(parents=True, exist_ok=True)
         params = {**self._params, "paths": {"home": str(folder)},
-                  "outtmpl": {"default": f"{stem}.%(ext)s"}}
+                  "outtmpl": {"default": f"{stem.replace('%', '%%')}.%(ext)s"}}    # a song can be "100%"
         with self.turn(), yt_dlp.YoutubeDL(params) as ydl:
             info = ydl.extract_info(url, download=True)
         path = YtDlpEngine._final_path(info)
