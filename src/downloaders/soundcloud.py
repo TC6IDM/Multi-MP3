@@ -71,7 +71,7 @@ class SoundCloudDownloader:
             self.logger.info("🔑 Using SoundCloud auth token")
 
         return EngineProfile(
-            provider="soundcloud", label="SoundCloud", ydl_args=args, outtmpl=self.OUTTMPL,
+            provider="soundcloud", ydl_args=args, outtmpl=self.OUTTMPL,
             workers=lane.workers, limiter=limiter,
             max_attempts=env_int("SOUNDCLOUD_MAX_ATTEMPTS", 3),
             forbidden_is_rate_limit=True, legacy_archive=True,

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from src.models import PROVIDERS
 from src.songfile import is_song
 
 PENDING = "pending"
@@ -442,7 +443,7 @@ class StateStore:
             return list(self._open.values())
 
     def load(self, provider: str, key: str) -> PlaylistState | None:
-        if not re.fullmatch(r"[a-z0-9-]+", key) or provider not in ("spotify", "youtube", "soundcloud"):
+        if not re.fullmatch(r"[a-z0-9-]+", key) or provider not in PROVIDERS:
             return None
         path = self.path_for(provider, key)
         if not path.is_file():

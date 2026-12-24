@@ -49,7 +49,7 @@ class YouTubeDownloader:
 
     def profile(self, lane: Lane, limiter: AdaptiveRateLimiter) -> EngineProfile:
         return EngineProfile(
-            provider="youtube", label="YouTube", ydl_args=youtube_args(self.audio, self.logger),
+            provider="youtube", uses_track_tag=True, ydl_args=youtube_args(self.audio, self.logger),
             outtmpl=self.OUTTMPL, workers=lane.workers, limiter=limiter,
             max_attempts=env_int("YOUTUBE_MAX_ATTEMPTS", 3),
         )

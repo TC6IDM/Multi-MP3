@@ -12,7 +12,15 @@ from src.downloaders.spotify import SpotifyDownloader, link_kind
 from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher
 from src.downloaders.ytdlp_engine import YtDlpEngine
 from src.folders import claim_folder, foreign_files
-from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, CODE_PARTIAL, LinkResult
+from src.models import (
+    CODE_CANCELLED,
+    CODE_FAILED,
+    CODE_OK,
+    CODE_PARTIAL,
+    ENGINE_PROVIDERS,
+    PROVIDERS,
+    LinkResult,
+)
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import DEFAULT_SPEED, audio, env_rate_override, lane
 from src.state import DONE, FAILED, SETTLED, UNAVAILABLE, PlaylistState, StateStore
@@ -20,7 +28,9 @@ from src.tidy import Finisher, plan_for, replace_superseded, tidy_playlist
 from src.tui import DownloadProgress
 from src.utils import read_links
 
-ENGINE_PROVIDERS = ("soundcloud", "youtube")
+ENGINE_DOWNLOADERS: dict[str, type[SoundCloudDownloader] | type[YouTubeDownloader]] = {
+    "youtube": YouTubeDownloader, "soundcloud": SoundCloudDownloader,
+}
 
 
 class Coordinator:
@@ -87,9 +97,7 @@ class Coordinator:
     def _run_engine_lane(self, provider: str, links: list[str]) -> list[LinkResult]:
         cfg = lane(provider, self.speed, self.max_workers)
         limiter = self._limiter(provider)
-        downloader = (SoundCloudDownloader(self.output_dir, self.logger, self.audio)
-                      if provider == "soundcloud"
-                      else YouTubeDownloader(self.output_dir, self.logger, self.audio))
+        downloader = ENGINE_DOWNLOADERS[provider](self.output_dir, self.logger, self.audio)
         profile = downloader.profile(cfg, limiter)
         self.logger.info(f"🎯 {provider}: {len(links)} playlist(s) · {cfg.workers} workers · "
                          f"starting at {limiter.rate:.0f} tracks/min (max {cfg.max_rate:.0f})")
@@ -384,7 +392,7 @@ class Coordinator:
     def process_all(self, input_file: Path, providers: list[str] | None = None) -> int:
         """Run every provider lane concurrently. Returns the worst playlist code."""
         if providers is None:
-            providers = ["soundcloud", "youtube", "spotify"]
+            providers = list(PROVIDERS)
 
         links_by_provider = read_links(input_file, self.logger)
         active = [(p, links_by_provider.get(p, [])) for p in providers if links_by_provider.get(p)]

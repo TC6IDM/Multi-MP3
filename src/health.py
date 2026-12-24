@@ -24,12 +24,12 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from src.models import ENGINE_PROVIDERS, PROVIDER_LABELS
+
 HISTORY = 20            # runs kept per provider
 MIN_TRACKS = 5          # fewer attempts than this say nothing either way
 ALERT_RATE = 0.2        # a fifth of the tracks failing...
 USUAL_FACTOR = 2.0      # ...and at least twice the usual rate
-
-LABELS = {"youtube": "YouTube", "soundcloud": "SoundCloud", "spotify": "Spotify"}
 
 # What an extractor that no longer understands the site tends to say.
 _BREAKAGE = re.compile(
@@ -111,13 +111,13 @@ def assess(output_dir: Path, ytdlp: str | None = None, spotdl_ytdlp: str | None 
         usual = statistics.median(earlier) if earlier else None
         if usual is not None and rate < max(USUAL_FACTOR * usual, usual + 0.1):
             continue
-        label = LABELS.get(provider, provider)
+        label = PROVIDER_LABELS.get(provider, provider)
         failed = int(last.get("failed", 0))
         total = failed + int(last.get("downloaded", 0))
         msg = f"{label}: {failed} of {total} tracks failed in the last run ({rate:.0%}"
         msg += f", usually {usual:.0%})." if usual is not None else ")."
         # spotdl downloads through its own copy of yt-dlp.
-        version = spotdl_ytdlp if provider == "spotify" else ytdlp
+        version = ytdlp if provider in ENGINE_PROVIDERS else spotdl_ytdlp
         age = version_age_days(version)
         if int(last.get("breakage", 0)) * 2 >= failed:
             msg += " The errors look like yt-dlp no longer understanding the site."

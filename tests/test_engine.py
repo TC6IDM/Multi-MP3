@@ -93,7 +93,7 @@ def playlist_info(n: int) -> dict:
 def make_engine(tmp_path, fake, n=5, cancel=None, workers=2):
     limiter = AdaptiveRateLimiter("soundcloud", rate=6000, min_rate=1, max_rate=6000,
                                   burst=100, cooldowns=(0.05,))
-    profile = EngineProfile(provider="soundcloud", label="SoundCloud", ydl_args=[],
+    profile = EngineProfile(provider="soundcloud", ydl_args=[],
                             outtmpl="%(playlist)s/%(playlist_index)04d %(title)s.%(ext)s",
                             workers=workers, limiter=limiter, max_attempts=2,
                             forbidden_is_rate_limit=True, legacy_archive=True)

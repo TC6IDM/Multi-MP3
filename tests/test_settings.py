@@ -5,14 +5,18 @@ import sys
 import pytest
 
 import main
-from src.coordinator import Coordinator
+from src import settings
+from src.coordinator import ENGINE_DOWNLOADERS, Coordinator
 from src.downloaders import base
 from src.downloaders.soundcloud import SoundCloudDownloader
 from src.downloaders.spotify import SpotifyDownloader
 from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher
 from src.match import Candidate, Scored
+from src.models import ENGINE_PROVIDERS, PROVIDER_LABELS, PROVIDERS
+from src.ratelimit import AdaptiveRateLimiter
 from src.settings import QUALITIES, Audio, audio, lane
 from src.tui import DownloadProgress
+from src.utils import read_links
 
 LOG = logging.getLogger("test")
 
@@ -139,3 +143,14 @@ def test_the_cli_flag(monkeypatch):
     assert main.parse_args().quality is None      # AUDIO_QUALITY decides
     monkeypatch.setattr(sys, "argv", ["main.py", "--quality", "small"])
     assert main.parse_args().quality in QUALITIES
+
+
+def test_every_provider_is_in_every_list(tmp_path):
+    # A provider missing from one of these fails quietly: a lane that never
+    # starts, a record load() refuses, advice with no name.
+    limiter = AdaptiveRateLimiter("x", rate=1, min_rate=1, max_rate=1)
+    profiles = {p: cls(tmp_path, LOG).profile(lane(p), limiter) for p, cls in ENGINE_DOWNLOADERS.items()}
+    assert set(profiles) == set(ENGINE_PROVIDERS)
+    assert all(profile.provider == p and profile.label == PROVIDER_LABELS[p] for p, profile in profiles.items())
+    assert set(settings._BALANCED) == set(settings._CAREFUL) == set(PROVIDERS) == {*ENGINE_PROVIDERS, "spotify"}
+    assert set(read_links(tmp_path / "none.txt", LOG)) == set(PROVIDERS)

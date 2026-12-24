@@ -42,7 +42,14 @@ from src import health
 from src.dedupe import DoneIndex, copy_track
 from src.folders import claim_folder
 from src.match import Want
-from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, CODE_PARTIAL, LinkResult
+from src.models import (
+    CODE_CANCELLED,
+    CODE_FAILED,
+    CODE_OK,
+    CODE_PARTIAL,
+    PROVIDER_LABELS,
+    LinkResult,
+)
 from src.ratelimit import AdaptiveRateLimiter
 from src.state import DONE, FAILED, PENDING, UNAVAILABLE, PlaylistState, StateStore, read_legacy_archive
 from src.tidy import Finisher, finish_file, match_files, plan_for, replace_superseded, song_for, tidy_playlist
@@ -137,7 +144,6 @@ def classify(exc: BaseException) -> Failure:
 class EngineProfile:
     """Everything provider-specific the engine needs."""
     provider: str
-    label: str
     ydl_args: list[str]                 # yt-dlp CLI flags, parsed by yt-dlp itself
     outtmpl: str                        # relative to the output dir; first segment is the folder
     workers: int
@@ -147,12 +153,19 @@ class EngineProfile:
     forbidden_is_rate_limit: bool = False
     # Import pre-records yt-dlp download archives (.archive/<key>.txt).
     legacy_archive: bool = False
+    # yt-dlp's `track` names the real song (YouTube Music's own data). On
+    # SoundCloud it is only the upload title again.
+    uses_track_tag: bool = False
     # Give up on the lane after this many back-to-back cooldowns (~35 min with
     # the default 60/180/600s schedule) instead of waiting forever.
     give_up_after: int = 5
     before_run: Callable[[YtDlpEngine], None] | None = None
     refresh_auth: Callable[[YtDlpEngine], bool] | None = None
     backfill: Callable[[YtDlpEngine, list[dict[str, Any]]], None] | None = None
+
+    @property
+    def label(self) -> str:
+        return PROVIDER_LABELS.get(self.provider, self.provider)
 
 
 # ── Internals ───────────────────────────────────────────────────────────
@@ -775,7 +788,7 @@ class YtDlpEngine:
         # YouTube's `track` is the song as YouTube Music / "Music in this
         # video" knows it. SoundCloud's is just the upload title again, but its
         # artist (from a label's publisher metadata) is real.
-        if self.provider == "youtube" and info.get("track"):
+        if self.p.uses_track_tag and info.get("track"):
             meta["track_title"] = str(info["track"])
         if artist:
             meta["track_artist"] = artist

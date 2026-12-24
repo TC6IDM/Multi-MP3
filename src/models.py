@@ -1,7 +1,11 @@
 from dataclasses import dataclass
 
-# Every service a link can come from.
-PROVIDERS = ("spotify", "youtube", "soundcloud")
+# Every service a link can come from, and its name as people write it. Adding one
+# starts here; tests/test_settings.py says which other lists it has to be in.
+PROVIDER_LABELS = {"spotify": "Spotify", "youtube": "YouTube", "soundcloud": "SoundCloud"}
+PROVIDERS = tuple(PROVIDER_LABELS)
+# The ones our own yt-dlp engine downloads. Spotify goes through spotdl.
+ENGINE_PROVIDERS = ("youtube", "soundcloud")
 
 # Per-playlist outcome codes, shared by the coordinator, the engine and the UI.
 CODE_OK = 0          # every track done (or unavailable at the source)
