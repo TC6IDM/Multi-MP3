@@ -114,7 +114,7 @@ Speed tuning is covered under [Speed and rate limiting](#speed-and-rate-limiting
 | `GET` / `POST` | `/api/system`, `/api/system/update-ytdlp`, `/api/system/cleanup`, `/api/system/test-notification` | Maintenance |
 | `GET` | `/api/files`, `/api/files/{path}/download`, `/api/covers/{name}` | File browser, song streaming, cover art |
 
-Interactive docs are served at `/docs`.
+A request with something wrong in it gets an error status and `{"detail": "what is wrong"}`. A body can be 1 MB at most. Interactive docs are served at `/docs`.
 
 ---
 

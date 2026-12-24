@@ -19,6 +19,7 @@ from urllib.parse import quote, quote_plus
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -38,6 +39,7 @@ from src.state import FAILED, PENDING, UNAVAILABLE, StateStore
 from src.unlevel import Unleveller, levelled
 from src.utils import deno_path, get_spotify_creds, provider_for, spotdl_command
 from src.web_handler import SSELogHandler
+from src.web_input import BodyLimit, JobRequest, LinksSave, LinksText, Targets, say_what_is_wrong
 from src.web_progress import WebProgress
 
 load_dotenv()
@@ -149,6 +151,8 @@ def _login() -> tuple[str, str] | None:
     return None
 
 
+app.add_exception_handler(RequestValidationError, say_what_is_wrong)
+app.add_middleware(BodyLimit)
 if login := _login():
     app.add_middleware(BasicAuth, username=login[0], password=login[1])
 app.add_middleware(SiteGuard)       # added last, so it looks at a request first
@@ -428,17 +432,17 @@ def api_get_links():
 
 
 @app.post("/api/links/parse")
-async def api_parse_links(data: dict[str, str]):
+async def api_parse_links(data: LinksText):
     """Count links in text the dashboard hasn't saved yet.
 
     The preview re-counts as the box is typed in, so it works on the posted
     text rather than the file on disk.
     """
-    return {"parsed": parse_link_counts(data.get("text", ""))}
+    return {"parsed": parse_link_counts(data.text)}
 
 
 @app.put("/api/links")
-def api_put_links(data: dict[str, Any]):
+def api_put_links(data: LinksSave):
     """Save links.txt — raw text, or the Dashboard's list of entries.
 
     Only if the file is still the one the page saw (`version`, from the GET).
@@ -446,16 +450,13 @@ def api_put_links(data: dict[str, Any]):
     a save from an older page deleted one playlist and doubled another (#116).
     """
     current = _read_links()
-    if data.get("version") != _links_version(current):
+    if data.version != _links_version(current):
         return JSONResponse(status_code=409, content={
             "detail": "links.txt was changed somewhere else since this page read it.", **_links_data(current)})
-    if "entries" in data:
-        entries = data.get("entries")
-        if not isinstance(entries, list):
-            raise HTTPException(status_code=400, detail="entries must be a list")
-        text = links_file.apply_edits(current, entries)
+    if data.entries is not None:
+        text = links_file.apply_edits(current, [e.model_dump() for e in data.entries])
     else:
-        text = str(data.get("text", ""))
+        text = data.text or ""
     links_file.save(DEFAULT_LINKS, text, backups=DEFAULT_OUTPUT / WEB_DIR)
     return {"saved": True, **_links_data(text)}
 
@@ -463,23 +464,22 @@ def api_put_links(data: dict[str, Any]):
 # ── Jobs ─────────────────────────────────────────────────────────────
 
 @app.post("/api/jobs")
-async def api_create_job(data: dict[str, Any]):
+async def api_create_job(data: JobRequest):
     _refuse_while_unlevelling()
     mgr = JobManager()
-    links_text = data.get("links", "")
-    links = parse_link_text(links_text or _read_links())
+    links = parse_link_text(data.links or _read_links())
     if not links:
         raise HTTPException(status_code=400, detail="No valid links provided")
 
-    providers = [p for p in data.get("providers", list(PROVIDERS)) if p in PROVIDERS]
-    speed = data.get("speed")
-    if speed not in SPEEDS:
+    providers = [p for p in data.providers if p in PROVIDERS]
+    speed = data.speed
+    if speed is None or speed not in SPEEDS:
         # Older clients sent a "parallel" flag; off meant one-at-a-time.
-        speed = "careful" if data.get("parallel") is False else DEFAULT_SPEED
+        speed = "careful" if data.parallel is False else DEFAULT_SPEED
 
     # Recorded as what the run will use, so AUDIO_QUALITY changing while it
     # waits in the queue doesn't change it.
-    quality = audio(data.get("quality")).quality
+    quality = audio(data.quality).quality
 
     # Unticking a provider drops its links here rather than only downstream:
     # the coordinator already skipped them, but they still reached the job and
@@ -623,15 +623,6 @@ def _refuse_while_unlevelling() -> None:
                                                     "Wait for that to finish first.")
 
 
-def _targets(data: dict[str, Any] | None) -> list[tuple[str, str]] | None:
-    targets = (data or {}).get("targets")
-    if targets is None:
-        return None
-    if not isinstance(targets, list):
-        raise HTTPException(status_code=400, detail="targets must be a list")
-    return [(str(t.get("provider", "")), str(t.get("key", ""))) for t in targets if isinstance(t, dict)]
-
-
 @app.get("/api/state")
 def api_state():
     """Every playlist's progress record, summarised."""
@@ -654,18 +645,18 @@ def api_state_detail(provider: str, key: str):
 
 
 @app.post("/api/state/reset")
-def api_state_reset(data: dict[str, Any] | None = None):
+def api_state_reset(data: Targets | None = None):
     """Forget saved progress so the next run re-downloads (and overwrites).
 
     Body: {"targets": [{"provider": "...", "key": "..."}]} for specific
     playlists, or no targets for every playlist.
     """
     _refuse_while_running()
-    return {"reset": StateStore(DEFAULT_OUTPUT).reset(_targets(data))}
+    return {"reset": StateStore(DEFAULT_OUTPUT).reset(data.pairs() if data else None)}
 
 
 @app.post("/api/state/retry")
-def api_state_retry(data: dict[str, Any] | None = None):
+def api_state_retry(data: Targets | None = None):
     """Give failed and unavailable tracks another go on the next run.
 
     A normal run already retries failures; this also brings back tracks that
@@ -674,7 +665,7 @@ def api_state_retry(data: dict[str, Any] | None = None):
     """
     _refuse_while_running()
     store = StateStore(DEFAULT_OUTPUT)
-    targets = _targets(data)
+    targets = data.pairs() if data else None
     states = store.all() if targets is None else [s for s in (store.load(p, k) for p, k in targets) if s]
     count = 0
     for st in states:

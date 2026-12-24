@@ -120,6 +120,7 @@ main.py / web_app.py
 | `src/events.py` | Every event type, and which ones may be shed. |
 | `src/job_manager.py` | Singleton: current job, FIFO queue, cancel event, history. |
 | `src/site_guard.py` | Refuses requests from other websites (Origin) and under names that aren't ours (Host). |
+| `src/web_input.py` | The size of a request (1 MB) and the shape of each JSON body; a wrong one gets a 422 in a sentence. |
 | `src/notify.py` | ntfy / Discord ping on run end (`NOTIFY_URL`). |
 | `src/maintenance.py` | Versions, one-click yt-dlp update (pip, or uv in uv-built envs), cleanup. |
 | `src/downloaders/ytdlp_engine.py` | yt-dlp as a library: resolve → reconcile → queue → workers → staging → promote. |

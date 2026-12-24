@@ -199,8 +199,8 @@ def test_the_button(library, monkeypatch):
     monkeypatch.setattr("src.unlevel.unlevel_file", lambda path: gate.wait(20) and real(path))
     assert client.post(url).json()["running"] is True
     assert client.post(url).status_code == 409
-    for busy in ("/api/jobs", "/api/state/reset", "/api/system/update-ytdlp"):
-        r = client.post(busy, json={"links": LINK})
+    for busy, body in (("/api/jobs", {"links": LINK}), ("/api/state/reset", {}), ("/api/system/update-ytdlp", {})):
+        r = client.post(busy, json=body)
         assert r.status_code == 409 and "own volume" in r.json()["detail"], busy
     gate.set()
     _wait(web_app._unleveller)
