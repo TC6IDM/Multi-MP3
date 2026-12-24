@@ -33,7 +33,8 @@ export const GUARD_DENY = [
 // false: only main, upstream and a sprint's strays ask; the owner's yes in chat plus allow rules cover the rest.
 export const GUARD_ASK_ALWAYS = true;
 
-export const DESIGN = false;                                    // true: every sync brings the visual-redesign method
+export const DESIGN = true;                                     // true: every sync brings the visual-redesign method
+// No phone app and no second language here: these four were switched on once with everything else (#190)
 export const IOS_WINDOWS = false;                               // true: every sync brings the iOS-on-Windows skill (build an iOS app with no Mac)
 export const ANDROID_MAC = false;                               // true: the Android-on-a-Mac skill (set up, build and run in the emulator)
 export const STORE_COMPLIANCE = false;                          // true: the App Store and Google Play checklists, with their checker agent
