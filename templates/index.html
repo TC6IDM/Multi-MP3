@@ -62,15 +62,25 @@
 
   <p id="songs-in" class="songs-in" hidden>Songs are saved in <strong id="songs-folder"></strong></p>
   <div id="run-bar" class="run-bar">
-    <fieldset id="provider-chips">
-      <legend>From</legend>
-    </fieldset>
-    <fieldset class="segmented" title="Every provider runs at the same time. Balanced and Fast download several tracks at once under a rate limiter that pauses the moment SoundCloud or YouTube push back; Careful does one track at a time.">
-      <legend class="sr-only">Speed</legend>
-      <label><input type="radio" name="speed" value="careful"><span>Careful</span></label>
-      <label><input type="radio" name="speed" value="balanced" checked><span>Balanced</span></label>
-      <label><input type="radio" name="speed" value="fast"><span>Fast</span></label>
-    </fieldset>
+    <div id="run-options" class="run-options" hidden>
+      <div class="run-option">
+        <strong id="opt-from">Only from</strong>
+        <div id="provider-chips" role="group" aria-labelledby="opt-from"></div>
+      </div>
+      <div class="run-option">
+        <strong id="opt-speed">Speed</strong>
+        <div class="segmented" role="radiogroup" aria-labelledby="opt-speed" aria-describedby="speed-caption">
+          <label><input type="radio" name="speed" value="careful"><span>Careful</span></label>
+          <label><input type="radio" name="speed" value="balanced" checked><span>Balanced</span></label>
+          <label><input type="radio" name="speed" value="fast"><span>Fast</span></label>
+        </div>
+        <span id="speed-caption" class="muted"></span>
+      </div>
+    </div>
+    <button id="run-settings" class="run-settings" type="button" aria-expanded="false" aria-controls="run-options" title="Change which services and how fast">
+      <span><strong id="run-settings-main"></strong> <span id="run-settings-from" class="muted"></span></span>
+      <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
+    </button>
     <button id="btn-start" class="btn btn-primary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span class="btn-lines"><span id="btn-start-label">Download</span> <span id="btn-start-from" class="btn-from"></span></span></button>
   </div>
 </section>
@@ -889,6 +899,31 @@ function renderParsePreview() {
 function selectedProviders() {
   return PROVIDER_ORDER.filter(p => { const cb = $('provider-' + p); return !cb || cb.checked; });
 }
+// The services switched off are remembered like the speed: SoundCloud, off because
+// it was blocking, was back on after a refresh (#210). Those off, so a new service starts on.
+let providersOff = [];
+try { providersOff = JSON.parse(localStorage.getItem('mm3-off') || '[]'); } catch (_) { /* private mode */ }
+
+// The bar's one line: what a run would use. A press unfolds it.
+const SPEED_CAPTIONS = {
+  careful: 'One song at a time. The slowest, and the least likely to get you rate-limited.',
+  balanced: 'The safe middle. Fast can get you rate-limited.',
+  fast: 'The most songs at once. SoundCloud and YouTube may rate-limit you.',
+};
+function renderRunSettings() {
+  const on = selectedProviders(), off = PROVIDER_ORDER.filter(p => !on.includes(p));
+  const names = list => listJoin(list.map(p => PROVIDER_BRANDS[p].label));
+  setText($('run-settings-main'), speedName(selectedSpeed()));
+  setText($('run-settings-from'), !off.length ? 'All services' : !on.length ? 'No services'
+    : off.length < on.length ? `Without ${names(off)}` : `Only ${names(on)}`);
+  setText($('speed-caption'), SPEED_CAPTIONS[selectedSpeed()]);
+}
+$('run-settings').addEventListener('click', () => {
+  const open = $('run-options').hidden;
+  $('run-options').hidden = !open;
+  setAttr($('run-settings'), 'aria-expanded', String(open));
+});
+
 function renderChips() {
   const root = $('provider-chips');
   for (const p of PROVIDER_ORDER) {
@@ -902,8 +937,13 @@ function renderChips() {
       cb.id = 'provider-' + p;
       cb.name = 'provider';
       cb.value = p;
-      cb.checked = true;
-      cb.addEventListener('change', renderStartButton);
+      cb.checked = !providersOff.includes(p);
+      cb.addEventListener('change', () => {
+        providersOff = PROVIDER_ORDER.filter(x => !selectedProviders().includes(x));
+        try { localStorage.setItem('mm3-off', JSON.stringify(providersOff)); } catch (_) { /* private mode */ }
+        renderStartButton();
+        renderRunSettings();
+      });
       chip.appendChild(cb);
       chip.appendChild(brandMark(p, 15));
       chip.appendChild(mk('span', '', PROVIDER_BRANDS[p].label));
@@ -912,12 +952,13 @@ function renderChips() {
     }
     setText(chip.lastChild, String(n));
   }
+  renderRunSettings();
 }
 function listJoin(items) {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 // "Download 4 playlists from SoundCloud": what a click will start, kept in
-// step with the switches and the From chips.
+// step with the switches and the services in the bar.
 let launching = false;
 function renderStartButton() {
   const providers = selectedProviders();
@@ -941,6 +982,7 @@ function setSpeed(value) {
 document.querySelectorAll('input[name="speed"], input[name="lib-speed"]').forEach(r => r.addEventListener('change', () => {
   setSpeed(r.value);
   try { localStorage.setItem('mm3-speed', r.value); } catch (_) { /* private mode */ }
+  renderRunSettings();
   if (libItems.length) renderLibrary();        // its buttons say the speed
 }));
 try {

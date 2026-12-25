@@ -198,13 +198,26 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
         problems.add(f"Run asked for something else than that playlist: {asked}")
     page.unroute("**/api/jobs")
 
+    problems.where = f"{view}, the run's settings"
+    page.locator("#run-settings").click()
+    big_enough(page, ".chip, .segmented span", 40, problems)
+    fits(page, problems)
+    page.locator("#chip-soundcloud").click()
+    page.locator(".run-option .segmented label", has_text="Fast").click()
+    page.reload()
+    page.locator("#run-settings", has_text="Fast").filter(has_text="Without SoundCloud").wait_for()
+    if "SoundCloud" in (page.locator("#btn-start-from").text_content() or ""):
+        problems.add("a service that was switched off is back after a refresh")
+    page.locator("#run-settings").click()
+    page.locator("#chip-soundcloud").click()
+    page.locator(".run-option .segmented label", has_text="Balanced").click()
+
     problems.where = f"{view}, the text editor"
     visit(page, f"{base}/#links", TABS["links"], problems)
     page.locator("#raw-editor summary").click()
     if "http" not in page.locator("#links-input").input_value():
         problems.add("links.txt isn't in it")
     big_enough(page, "[role=tab], #panel-links :is(button, summary, input[type=text])", 44, problems)
-    big_enough(page, ".chip, .segmented span", 40, problems)
 
     problems.where = f"{view}, an error"
     page.evaluate("toast('It broke', 'bad'); toast('It broke', 'bad')")
