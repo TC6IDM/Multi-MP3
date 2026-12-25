@@ -2,7 +2,7 @@
 // Run: node --test .claude/tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { requestKey, describe, askBody, readAnswer, denyMessage, relPath, PERMISSION_MARK, WAIT_MINUTES } from '../hooks/permission-rules.mjs';
+import { requestKey, describe, askBody, readAnswer, ranInTerminal, denyMessage, relPath, PERMISSION_MARK, WAIT_MINUTES } from '../hooks/permission-rules.mjs';
 
 const ROOT = 'C:\\repo';
 
@@ -67,4 +67,15 @@ test("Claude's message on a no says how to skip, and how a late allow brings it 
   assert.match(d, /^DENIED on the PR \(P1\)/);
   assert.doesNotMatch(d, /later "allow/);
   assert.doesNotMatch(d.match(/--why "(.*)" and/)[1], /"/, 'quotes in the request cannot break the command');
+});
+
+test('a request that ran closes only its own waiting question (claude-workflow#32)', () => {
+  const asks = [
+    { id: 'P1', key: 'Bash:npm test', status: 'no-answer' },
+    { id: 'P2', key: 'Bash:npm test', status: 'waiting' },
+    { id: 'P3', key: 'Edit:claude.md', status: 'waiting' },
+  ];
+  assert.deepEqual(ranInTerminal(asks, 'Bash:npm run build'), [], 'another request answers nothing');
+  assert.deepEqual(ranInTerminal(asks, 'Bash:npm test'), ['P2'], 'not P1: a late "allow P1" can still put its issue back');
+  assert.deepEqual(ranInTerminal(undefined, 'Bash:x'), []);
 });
