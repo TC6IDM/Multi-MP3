@@ -106,7 +106,7 @@ main.py / web_app.py
 | `src/settings.py` | Speed and quality presets; `read_env` and the tables with every variable's default and range. |
 | `src/utils.py` | Finding tools (`deno_path`, `spotdl_python`, `subprocess_env`), logging, `write_safely`, `clean_url` / `provider_for`. |
 | `src/ratelimit.py` | Adaptive token bucket shared by all workers of a provider; AIMD + global cooldown. |
-| `src/dedupe.py` | Done-track index across all records; copy + retag into another playlist. |
+| `src/dedupe.py` | Done-track index across all records; copy + retag into another playlist. Spotify's songs also go into SoundCloud and YouTube playlists (`find_song`, #50; `spotify_id` on the track), never the other way. |
 | `src/tidy.py` | Clean titles, `(0001) Song.mp3` names, tags (`plan_for`), folder tidying + `_removed/`, background `Finisher`. |
 | `src/playlist_file.py` | The `.m3u8` beside each playlist's folder, after tidy (#45). |
 | `src/layout.py` / `src/covers.py` | The names under `downloads/` (every other module asks it), and fetching a playlist's cover. |

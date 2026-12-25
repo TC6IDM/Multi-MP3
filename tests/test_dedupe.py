@@ -1,9 +1,10 @@
+import logging
 from pathlib import Path
 
 import pytest
-from mutagen.id3 import ID3, TALB, TIT2, TRCK
+from mutagen.id3 import ID3, TALB, TIT2, TPE1, TPOS, TRCK
 
-from src.dedupe import DoneIndex, copy_track
+from src.dedupe import DoneIndex, copy_duplicate, copy_track
 from src.state import DONE, StateStore
 
 
@@ -143,3 +144,94 @@ def test_the_index_follows_a_file_through_its_renames(tmp_path):
     idx.drop("youtube", "1", c)
     idx.moved(c, a)
     assert idx.find("youtube", "1") is None and len(idx) == 1
+
+
+# ── The same song from another provider (#50) ───────────────────────────
+
+SONG = {"title": "Paper Hearts", "artists": ["Mara Ellis", "Juno"], "duration_ms": 201_000}
+
+
+def _done(root, provider, link, folder, song, name):
+    store = StateStore(root)
+    st = store.open(provider, link)
+    st.update_meta(name=folder, folder=folder)
+    st.sync_tracks([{"key": "s1", "id": "s1", "index": 7, **song}])
+    path = root / folder / name
+    path.parent.mkdir()
+    tags = ID3()
+    for frame in (TIT2(encoding=3, text=song["title"]), TALB(encoding=3, text="The Real Album"),
+                  TPE1(encoding=3, text="Mara Ellis"), TPOS(encoding=3, text="2/2"), TRCK(encoding=3, text="9")):
+        tags.add(frame)
+    tags.save(path, v2_version=3)
+    st.mark("s1", DONE, file=path)
+    return path
+
+
+def _upload(root, provider="soundcloud", **song):
+    st = StateStore(root).open(provider, "https://soundcloud.com/a/sets/gym")
+    st.update_meta(name="Gym", folder="Gym", album_artist="Me")
+    st.sync_tracks([{"key": "u1", "id": "u1", "index": 3, **song}])
+    return st
+
+
+def _copy(root, st):
+    return copy_duplicate(DoneIndex(StateStore(root)), st, st.track("u1"), "Gym", logging.getLogger("t"))
+
+
+@pytest.mark.parametrize("provider", ["soundcloud", "youtube"])
+def test_a_song_spotify_has_is_copied_into_the_other_playlist(tmp_path, provider):
+    src = _done(tmp_path, "spotify", "https://open.spotify.com/playlist/x", "Mix", SONG, "(0007) Paper Hearts.mp3")
+    before = src.read_bytes()
+    st = _upload(tmp_path, provider, title="Mara Ellis - Paper Hearts (Official Audio)", artists=["Some Label"],
+                 duration_ms=202_400)
+    found, copy = _copy(tmp_path, st)
+    assert found == src and src.read_bytes() == before
+    tags = ID3(copy)
+    # This playlist's place in it, and no "disc 2" that would split it up
+    assert copy == tmp_path / "Gym" / "(0003) Paper Hearts.mp3"
+    assert [str(tags[f]) for f in ("TALB", "TPE2", "TRCK")] == ["Gym", "Me", "3"] and "TPOS" not in tags
+    t = st.track("u1")
+    assert t["status"] == DONE and t["spotify_id"] == "s1"
+
+
+@pytest.mark.parametrize("upload", [
+    {"title": "Paper Hearts", "artists": ["Mara Ellis"], "duration_ms": 215_000},           # another edit
+    {"title": "Paper Hearts", "artists": ["Mara Ellis"], "duration_ms": 0},                 # nobody knows
+    {"title": "Paper Hearts", "artists": ["Somebody Else"], "duration_ms": 201_000},
+    {"title": "Other Guy - Paper Hearts", "artists": ["Some Label"], "duration_ms": 201_000},
+    {"title": "Paper Hearts (Remix)", "artists": ["Mara Ellis"], "duration_ms": 201_000},
+    {"title": "Paper Hearts [slowed + reverb]", "artists": ["Mara Ellis"], "duration_ms": 201_000},
+    {"title": "Paper Hearts Pt. 2", "artists": ["Mara Ellis"], "duration_ms": 201_000},
+    {"title": "Paper Planes", "artists": ["Mara Ellis"], "duration_ms": 201_000},
+    {"title": "", "artists": [], "duration_ms": 201_000},
+])
+def test_any_doubt_means_downloading_it(tmp_path, upload):
+    _done(tmp_path, "spotify", "https://open.spotify.com/playlist/x", "Mix", SONG, "(0007) Paper Hearts.mp3")
+    assert _copy(tmp_path, _upload(tmp_path, **upload)) is None
+
+
+def test_a_live_song_isnt_the_studio_one(tmp_path):
+    live = {**SONG, "title": "Paper Hearts - Live at Wembley"}
+    _done(tmp_path, "spotify", "https://open.spotify.com/playlist/x", "Mix", live, "(0007) Paper Hearts.mp3")
+    assert _copy(tmp_path, _upload(tmp_path, title="Paper Hearts", artists=["Mara Ellis"], duration_ms=201_000)) is None
+
+
+def test_an_upload_never_goes_into_a_spotify_playlist(tmp_path):
+    _done(tmp_path, "soundcloud", "https://soundcloud.com/a/sets/b", "Mix", SONG, "(0007) Paper Hearts.mp3")
+    assert _copy(tmp_path, _upload(tmp_path, "spotify", **SONG)) is None
+
+
+def test_a_reset_playlist_gets_the_upload_itself(tmp_path):
+    _done(tmp_path, "spotify", "https://open.spotify.com/playlist/x", "Mix", SONG, "(0007) Paper Hearts.mp3")
+    st = _upload(tmp_path, **SONG)
+    assert _copy(tmp_path, st)
+    st.reset()
+    assert _copy(tmp_path, st) is None
+
+
+def test_a_deleted_spotify_file_isnt_copied(tmp_path):
+    src = _done(tmp_path, "spotify", "https://open.spotify.com/playlist/x", "Mix", SONG, "(0007) Paper Hearts.mp3")
+    index = DoneIndex(StateStore(tmp_path))
+    src.unlink()
+    st = _upload(tmp_path, **SONG)
+    assert copy_duplicate(index, st, st.track("u1"), "Gym", logging.getLogger("t")) is None

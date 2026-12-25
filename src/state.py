@@ -399,6 +399,7 @@ class PlaylistState:
                     t.pop("gain", None)
                     t.pop("target", None)
                     t.pop("lyrics", None)
+                    t.pop("spotify_id", None)
                     t.pop("match", None)
             elif status == FAILED:
                 t["attempts"] = int(t.get("attempts") or 0) + 1

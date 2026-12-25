@@ -25,7 +25,7 @@ NUMBER_PREFIX = re.compile(r"^\s*\(?(\d+)\)?\s")
 
 _ATOMS = {
     "TIT2": "\xa9nam", "TPE1": "\xa9ART", "TALB": "\xa9alb", "TPE2": "aART",
-    "TRCK": "trkn", "TSOT": "sonm", "USLT": "\xa9lyr",
+    "TRCK": "trkn", "TPOS": "disk", "TSOT": "sonm", "USLT": "\xa9lyr",
 }
 _FREEFORM = "----:com.apple.iTunes:"
 
@@ -132,7 +132,7 @@ def _atom(frame_id: str) -> str:
 def _atom_text(atom: str, values: Any) -> str:
     if not values:
         return ""
-    if atom == "trkn":
+    if atom in ("trkn", "disk"):
         number, total = values[0]
         return f"{number}/{total}" if total else str(number)
     if atom.startswith(_FREEFORM):
@@ -143,7 +143,7 @@ def _atom_text(atom: str, values: Any) -> str:
 def _atom_value(atom: str, text: str) -> list[Any]:
     from mutagen.mp4 import MP4FreeForm
 
-    if atom == "trkn":
+    if atom in ("trkn", "disk"):
         number, _, total = text.partition("/")
         return [(int(number), int(total or 0))]
     if atom.startswith(_FREEFORM):

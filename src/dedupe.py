@@ -8,6 +8,11 @@ and YouTube the album and track number too), so each playlist's copy gets its
 own tags. A hard link would share one set of tags between both playlists, and
 whichever was tagged last would be wrong in the other when imported into Apple
 Music.
+
+A song that a Spotify playlist has is also copied into the SoundCloud and YouTube
+playlists that have it (#50). There the ids say nothing, so the title, the artist
+and the length all have to agree, and any doubt means downloading it. Never the
+other way round: Spotify's has the real album and cover, an upload's hasn't.
 """
 
 from __future__ import annotations
@@ -20,9 +25,16 @@ from typing import Any
 
 from mutagen import MutagenError
 
+from src.match import Candidate, Want, score
 from src.songfile import COPYING, is_song, replace_file, temp_path, write_tags
 from src.state import DONE, PlaylistState, StateStore
-from src.tidy import plan_for, replace_superseded
+from src.tidy import known, plan_for, replace_superseded
+
+# The same recording is as long everywhere, give or take a second of silence. An
+# upload with another intro is another edit, maybe on purpose.
+_SAME_LENGTH = 2
+# Out of 1. A perfect title and length without the artist is 0.85, and with one word too many 0.89.
+_SURE = 0.95
 
 
 class DoneIndex:
@@ -34,6 +46,8 @@ class DoneIndex:
         # The same the other way around. Every rename used to look through all of
         # the library's songs, and the first tidy renames them all (#77).
         self._ids: dict[Path, set[tuple[str, str]]] = {}
+        # Spotify's songs by their length in seconds, to compare an upload with a few and not with all
+        self._songs: dict[int, dict[str, Want]] = {}
         for st in store.everyone():
             self.add_all(st)
 
@@ -43,6 +57,32 @@ class DoneIndex:
             path = st.file_path(t) if t.get("status") == DONE else None
             if path is not None and path.is_file():
                 self.add(st.provider, t.get("id"), path)
+                if st.provider == "spotify":
+                    self._add_song(t)
+
+    def _add_song(self, t: dict[str, Any]) -> None:
+        title, artists = known(str(t.get("title") or "")), [str(a) for a in t.get("artists") or [] if a]
+        length = (t.get("duration_ms") or 0) / 1000
+        if title and artists and length and t.get("id"):
+            want = Want(title, artists, length, explicit=bool(t.get("explicit")))
+            with self._lock:
+                self._songs.setdefault(round(length), {})[str(t["id"])] = want
+
+    def find_song(self, t: dict[str, Any]) -> tuple[str, Path] | None:
+        """(its id, the file) of the Spotify song that this upload surely is."""
+        length = (t.get("duration_ms") or 0) / 1000
+        if not length or not t.get("title"):
+            return None
+        upload = Candidate("", str(t["title"]), ", ".join(str(a) for a in t.get("artists") or [] if a), length)
+        with self._lock:
+            near = [song for s in range(round(length) - _SAME_LENGTH, round(length) + _SAME_LENGTH + 1)
+                    for song in self._songs.get(s, {}).items()]
+        sure = [(found, song_id) for song_id, want in near if (found := score(want, upload).score) >= _SURE]
+        for _, song_id in sorted(sure, reverse=True):
+            path = self.find("spotify", song_id)
+            if path is not None:
+                return song_id, path
+        return None
 
     def find(self, provider: str, track_id: str | None, not_in: Path | None = None) -> Path | None:
         """A copy of this track that isn't already in `not_in` (the target folder)."""
@@ -99,23 +139,31 @@ def copy_duplicate(index: DoneIndex, st: PlaylistState, t: dict[str, Any], folde
     if not folder or t.get("refresh"):
         return None                       # refresh: reset, so download it, don't copy the old one in
     target_dir = st.root / folder
-    src = index.find(st.provider, t.get("id"), not_in=target_dir)
+    source, source_id = st.provider, t.get("id")
+    src = index.find(source, source_id, not_in=target_dir)
     if src is None:
         # The song can be in this very playlist a second time
-        src = index.find(st.provider, t.get("id"))
+        src = index.find(source, source_id)
         if src is None or st.owner_of(src) in (None, t["key"]):
-            return None
+            other = index.find_song(t) if source != "spotify" else None
+            if other is None:
+                return None
+            source, (source_id, src) = "spotify", other
     plan = plan_for(st, t, suffix=src.suffix)      # copied in the format it has
     if target_dir / (plan.name or src.name) == src:
         return None
     try:
-        dst = copy_track(src, target_dir / (plan.name or src.name), plan.tags)
+        # The playlist is one album here, so no "disc 2" of the album it came from
+        tags = {**plan.tags, "TPOS": ""} if source != st.provider else plan.tags
+        dst = copy_track(src, target_dir / (plan.name or src.name), tags)
     except Exception as e:                # whatever it is, the song can still be downloaded (#72)
-        index.drop(st.provider, t.get("id"), src)
+        index.drop(source, source_id, src)
         logger.warning(f"⚠️ Couldn't copy {src.name}, downloading instead: {e}")
         return None
     replace_superseded(st, t["key"], dst)
-    st.mark(t["key"], DONE, file=dst, save=save, tagged=plan.sig)
+    # Which song it is a copy of, for whoever wonders why it isn't the upload
+    extra = {"spotify_id": source_id} if source != st.provider else {}
+    st.mark(t["key"], DONE, file=dst, save=save, tagged=plan.sig, **extra)
     return src, dst
 
 
