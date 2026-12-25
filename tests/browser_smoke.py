@@ -419,6 +419,23 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     names = page.locator(".song-title").all_text_contents()
     if not names or any(re.match(r"\(\d+\)", name) for name in names):
         problems.add(f"the songs are listed by their files' names: {names[:3]}")
+    page.goto(f"{base}/playlist/Sunday%20Morning%20Coffee")        # the one before was reset above
+    page.get_by_role("link", name="2 failed").click()
+    page.locator('#filters [data-show="missing"][aria-pressed="true"]').wait_for()       # it follows the address
+    if (n := page.locator(".song:visible").count()) != 3 or n != page.locator(".song.missing:visible").count():
+        problems.add(f"Missing shows {n} songs, not the 3")
+    fits(page, problems)
+    page.get_by_role("button", name="All 18").click()
+    if page.locator(".song:visible").count() != 18:
+        problems.add("All doesn't show every song")
+    asked = []
+    page.route("**/api/jobs", lambda r: (asked.append(r.request.post_data_json),
+                                         r.fulfill(json={"status": "queued", "position": 1})))
+    page.get_by_role("button", name="Resume").click()
+    page.get_by_text("Queued: it starts after the current run").wait_for()
+    if asked[0]["providers"] != ["spotify"] or not asked[0]["links"].endswith("37i9demoSundayCof02"):
+        problems.add(f"Resume asked for something else than this playlist: {asked}")
+    page.unroute("**/api/jobs")
 
 
 def serve(folder: Path) -> tuple[subprocess.Popen[bytes], str]:

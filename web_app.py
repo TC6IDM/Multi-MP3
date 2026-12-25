@@ -13,6 +13,7 @@ import os
 import secrets
 import threading
 import time
+from collections import Counter
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -389,20 +390,27 @@ def show_playlist(name: str):
             raise FileNotFoundError(name)
         # Listed, not asked is_dir() first: Windows says no to a folder whose
         # name ends in a space, and lists it all the same.
-        files = sorted(playlist_dir.iterdir())
+        store = StateStore(DEFAULT_OUTPUT)
+        records = playlist_page.records_of(store, playlist_dir.relative_to(DEFAULT_OUTPUT).as_posix())
+        try:
+            files = sorted(playlist_dir.iterdir())
+        except OSError:
+            if not records:
+                raise
+            files = []                  # known, and nothing downloaded yet
     except (HTTPException, OSError):
         # It used to be an empty playlist by whatever name the address had (#162)
         page = render_template("playlist.html", missing=True, name="Playlist not found", songs=[])
         page.status_code = 404
         return page
-    store = StateStore(DEFAULT_OUTPUT)
-    records = playlist_page.records_of(store, playlist_dir.relative_to(DEFAULT_OUTPUT).as_posix())
     songs = playlist_page.rows(DEFAULT_OUTPUT, files, records)
+    counts = Counter(s.status for s in songs)
     total_mb = round(sum(s.size for s in songs) / (1024 * 1024))
     top, _, left = name.partition("/")
     if top.casefold() == REMOVED_DIR.casefold():
         name = f"{left}: removed songs"
-    return render_template("playlist.html", name=name, songs=songs, total_mb=total_mb,
+    return render_template("playlist.html", name=name, songs=songs, total_mb=total_mb, counts=counts,
+                           record=records[0].summary() if records else None,
                            cover=_cover_for(name, name))
 
 

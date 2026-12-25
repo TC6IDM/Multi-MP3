@@ -73,3 +73,4 @@ rules, after the A · Tidy build (#257), which they sit on. The mock's code is a
 | 12 | Q6, the format | #31 | As drawn. MP3 brings a line more, Quality: Small, Standard or Best. The size of what a run would fetch comes with the Preview (#34) |
 | 13 | Q6, the Preview | #34 | As drawn. A line opens to name the first 10 songs and what would go to _removed. Playlists that can't be read or are gone get a line too, and it fills in while the playlists are read |
 | 14 | Q1, names and places | #206 | As drawn. The number is the one in the file's name, the song's place in the playlist, so a missing song leaves a gap |
+| 15 | Q1, what is missing | #207 | As drawn. "9 failed" and "4 gone at the source" are links to the Missing filter. The third button is the Library's: Resume, Check for new or Check again |

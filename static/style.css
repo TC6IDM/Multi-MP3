@@ -613,7 +613,7 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
 .pl-page-head .cover { width: 120px; height: 120px; border-radius: var(--r); }
 .pl-page-head .back { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9rem; margin-bottom: 10px; }
 .pl-page-head .meta { color: var(--text-3); margin-top: 6px; }
-.pl-page-head .actions { display: flex; gap: 8px; margin-top: 14px; }
+.pl-page-head .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .song {
   display: grid; grid-template-columns: 40px 36px minmax(0, 1fr) auto auto; align-items: center; gap: 10px;
   padding: 6px 4px; border-bottom: 1px solid var(--line); border-radius: 4px;
@@ -626,6 +626,23 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
 .song-note { color: var(--bad); font-size: 0.85rem; }
 .song-size { grid-column: 5; color: var(--text-3); }
 .song.playing .song-size { color: var(--text-2); }
+.song[hidden] { display: none; }
+.song-main { min-width: 0; }
+.song.missing .song-main { grid-column: 3 / -1; }
+.song.missing .song-title { display: block; color: var(--text-2); }
+.song .why { display: block; font-size: 0.82rem; color: var(--text-3); overflow-wrap: anywhere; }
+.song-state { display: grid; place-items: center; width: 32px; height: 32px; color: var(--text-3); }
+.song-state.failed { color: var(--bad); }
+.pl-page-head .meta a { color: inherit; text-underline-offset: 3px; }
+.pl-page-head .meta a.failed { color: var(--bad); }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.filters button {
+  border: 1px solid var(--line-strong); border-radius: 999px; padding: 5px 12px; background: transparent;
+  color: var(--text-2); font: 600 0.88rem var(--font-ui); cursor: pointer;
+}
+.filters button:hover { background: var(--hover); }
+.filters button[aria-pressed="true"] { background: var(--raised); color: var(--text); border-color: transparent; }
+.filters .num { font: inherit; }
 .has-player ~ .toasts { bottom: var(--player-room); }
 main.has-player { padding-bottom: var(--player-room); }
 .player {
@@ -723,7 +740,7 @@ main.has-player { padding-bottom: var(--player-room); }
 }
 
 @media (pointer: coarse) {
-  .preview-row { min-height: 44px; }
+  .preview-row, .filters button { min-height: 44px; }
   .btn, .tab, input[type="text"], input[type="search"], .add-link textarea { min-height: 44px; }
   .add-link textarea { padding-block: 11px; }
   .run-old button { min-height: 44px; margin-block: -10px; }
