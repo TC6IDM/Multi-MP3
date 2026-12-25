@@ -471,11 +471,14 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 /* ── Toasts & dialog ── */
 
 .toasts { position: fixed; right: 16px; bottom: 16px; z-index: var(--z-toast); display: flex; flex-direction: column; gap: 8px; max-width: min(420px, calc(100vw - 32px)); }
+.toasts > div:not(.toast) { display: flex; flex-direction: column; gap: 8px; }
 .toast {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 10px 14px; border-radius: var(--r-sm); background: var(--raised); color: var(--text);
   box-shadow: var(--shadow); font-size: 0.9rem;
   animation: toast-in 220ms var(--ease);
 }
+.toast .icon-btn { flex: none; margin: -6px -8px -6px 0; }
 .toast.bad { background: color-mix(in oklch, var(--bad) 22%, var(--raised)); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }
 

@@ -30,7 +30,7 @@
 <main id="main">
 
 <!-- ── Links ── -->
-<section id="panel-links" role="tabpanel" aria-labelledby="tab-links">
+<section id="panel-links" role="tabpanel" tabindex="0" aria-labelledby="tab-links">
   <div class="panel-head">
     <h1>Links</h1>
     <p class="lede">The playlists you keep downloaded. Switch one off to skip it without losing it; every run only fetches what's missing.</p>
@@ -76,7 +76,7 @@
 </section>
 
 <!-- ── Live ── -->
-<section id="panel-live" role="tabpanel" aria-labelledby="tab-live" hidden>
+<section id="panel-live" role="tabpanel" tabindex="0" aria-labelledby="tab-live" hidden>
   <div class="panel-head">
     <h1 id="live-heading" tabindex="-1">Live</h1>
     <div class="actions">
@@ -93,7 +93,7 @@
 </section>
 
 <!-- ── Library ── -->
-<section id="panel-library" role="tabpanel" aria-labelledby="tab-library" hidden>
+<section id="panel-library" role="tabpanel" tabindex="0" aria-labelledby="tab-library" hidden>
   <div class="panel-head">
     <h1 id="library-heading" tabindex="-1">Library</h1>
     <span id="lib-totals" class="muted"></span>
@@ -109,13 +109,13 @@
 </section>
 
 <!-- ── History ── -->
-<section id="panel-history" role="tabpanel" aria-labelledby="tab-history" hidden>
+<section id="panel-history" role="tabpanel" tabindex="0" aria-labelledby="tab-history" hidden>
   <div class="panel-head"><h1>History</h1></div>
   <div id="history-list"><p class="empty">Loading…</p></div>
 </section>
 
 <!-- ── System ── -->
-<section id="panel-system" role="tabpanel" aria-labelledby="tab-system" hidden>
+<section id="panel-system" role="tabpanel" tabindex="0" aria-labelledby="tab-system" hidden>
   <div class="panel-head"><h1>System</h1></div>
 
   <div class="sys-block">
@@ -161,7 +161,10 @@
 
 </main>
 
-<div id="toasts" class="toasts" aria-live="polite"></div>
+<div class="toasts">
+  <div id="errors" role="alert"></div>
+  <div id="toasts" aria-live="polite"></div>
+</div>
 
 <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-body">
   <form method="dialog">
@@ -226,12 +229,33 @@ async function api(path, opts = {}) {
   return data;
 }
 
+// What went wrong stays until it is closed: 8 seconds was too short to read a long
+// one, and the only place it was said (#205).
 function toast(message, kind) {
-  const el = mk('div', 'toast' + (kind ? ' ' + kind : ''), message);
-  $('toasts').appendChild(el);
-  setTimeout(() => el.remove(), kind === 'bad' ? 8000 : 5000);
+  const root = $(kind === 'bad' ? 'errors' : 'toasts');
+  for (const old of [...root.children]) if (old.firstChild.textContent === message) old.remove();
+  const el = mk('div', 'toast' + (kind ? ' ' + kind : ''));
+  el.appendChild(mk('span', '', message));
+  if (kind === 'bad') {
+    const close = mk('button', 'icon-btn');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Close this message');
+    close.appendChild(icon('x'));
+    close.addEventListener('click', () => el.remove());
+    el.appendChild(close);
+    while (root.children.length > 2) root.firstChild.remove();
+  } else {
+    setTimeout(() => el.remove(), 5000);
+  }
+  root.appendChild(el);
 }
-function announce(message) { setText($('announcer'), message); }
+// Emptied first: the same words twice in a row are no change, and weren't said again.
+let announceTimer = null;
+function announce(message) {
+  $('announcer').textContent = '';
+  clearTimeout(announceTimer);
+  announceTimer = setTimeout(() => { $('announcer').textContent = message; }, 60);
+}
 function extLink(href, text, cls) {
   const a = mk('a', cls || '', text);
   a.href = href;
@@ -1373,6 +1397,8 @@ function ensureCard(provider, linkId) {
 
   const main = mk('div', 'pl-main');
   const name = /^https?:\/\//i.test(linkId) ? extLink(linkId, '', 'pl-name') : mk('a', 'pl-name');
+  name.id = 'pl-' + n;
+  root.setAttribute('aria-labelledby', name.id);
   const sub = mk('div', 'pl-sub');
   const state = mk('span', 'pl-state');
   const stateIcon = icon('clock');
@@ -1384,6 +1410,8 @@ function ensureCard(provider, linkId) {
 
   const progress = mk('div', 'progress');
   const bar = mk('div', 'bar');
+  bar.setAttribute('role', 'progressbar');
+  bar.setAttribute('aria-labelledby', name.id);
   const fill = mk('div', 'fill');
   bar.appendChild(fill);
   const count = mk('span', 'num');
@@ -1404,7 +1432,7 @@ function ensureCard(provider, linkId) {
   root.append(line, logPane);
   pEntry.body.appendChild(root);
 
-  card = { root, toggle, name, stateIcon, stateText, now, fill, count, logBtn, logPane, tracksId: 'tracks-' + n };
+  card = { root, toggle, name, stateIcon, stateText, now, bar, fill, count, logBtn, logPane, tracksId: 'tracks-' + n };
   pEntry.cards[linkId] = card;
   return card;
 }
@@ -1469,6 +1497,8 @@ function syncAccordion() {
         ? Math.min(100, Math.round((info.tracks_done || 0) / info.tracks_total * 100))
         : (info.status === 'completed' ? 100 : 0);
       setWidth(card.fill, pct);
+      setAttr(card.bar, 'aria-valuenow', String(pct));
+      setAttr(card.bar, 'aria-valuetext', `${info.tracks_done || 0} of ${info.tracks_total || 'an unknown number of'} tracks`);
       setText(card.count, `${info.tracks_done || 0}/${info.tracks_total || '?'}`);
 
       card.toggle.disabled = !hasTracks;

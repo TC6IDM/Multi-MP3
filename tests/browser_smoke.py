@@ -101,6 +101,8 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
     while closed.count():
         closed.first.click()
     page.locator(".run-log summary").click()
+    if not page.get_by_role("article", name=re.compile(".")).count() or not page.get_by_role("progressbar").count():
+        problems.add("a playlist's card or its bar has no name")
     if "Paper Hearts" not in page.locator("#provider-accordion").inner_text():
         problems.add("an opened playlist doesn't list its songs")
     fits(page, problems)
@@ -126,6 +128,15 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
         problems.add("links.txt isn't in it")
     big_enough(page, "[role=tab], #panel-links :is(button, summary, input[type=text])", 44, problems)
     big_enough(page, ".chip, .segmented span", 40, problems)
+
+    problems.where = f"{view}, an error"
+    page.evaluate("toast('It broke', 'bad'); toast('It broke', 'bad')")
+    if page.get_by_role("alert").inner_text().strip() != "It broke":
+        problems.add("the same error is shown twice, or not at all")
+    fits(page, problems)
+    page.get_by_role("button", name="Close this message").click()
+    if page.locator("#errors .toast").count():
+        problems.add("an error can't be closed")
 
     problems.where = f"{view}, the failed tracks"
     visit(page, f"{base}/#library", TABS["library"], problems)
