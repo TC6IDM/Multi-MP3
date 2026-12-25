@@ -58,6 +58,9 @@
   --pl-indent: calc(var(--toggle-col) + var(--pl-gap));
   /* Room under the playlist page for its fixed player. */
   --player-room: 120px;
+  /* How much of the window the bars at its top and bottom cover: the page measures them. */
+  --top-room: 60px;
+  --bar-room: 0px;
 
   /* What sits over what, lowest first. */
   --z-run-bar: 4;
@@ -112,6 +115,11 @@ a { color: var(--accent); text-underline-offset: 3px; text-decoration-thickness:
 a:hover { text-decoration-thickness: 2px; }
 ::selection { background: var(--accent-soft); color: var(--text); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+/* The browser scrolls what gets the focus just inside the window, where the bars lie over it: with Tab,
+   every other row of Links was behind the run bar (#318). Not scroll-padding on the page: that also
+   scrolls for what is in the run bar itself, which is always in sight. */
+main :is(a, button, input, select, textarea, summary, [tabindex]) { scroll-margin: calc(var(--top-room) + 8px) 0 calc(var(--bar-room) + 8px); }
+main .run-bar :is(a, button, input, summary, [tabindex]) { scroll-margin: 0; }
 input, button, select, textarea { font: inherit; color: inherit; }
 * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .num { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 0.86em; }
@@ -251,7 +259,6 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .add-found li .sync { justify-self: start; }
 .add-found li > .icon { width: 18px; height: 18px; color: var(--bad); }
 .add-found .actions { display: flex; gap: 8px; justify-content: flex-end; }
-.add-found .btn { scroll-margin-bottom: 140px; }      /* it gets the focus, and the run bar lies over the page */
 .add-found ul + .actions { padding-top: 12px; border-top: 1px solid var(--line); }
 .link-list:not(:empty) { border-top: 1px solid var(--line); }
 .link-row {
@@ -688,7 +695,7 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
 .filters button[aria-pressed="true"] { background: var(--raised); color: var(--text); border-color: transparent; }
 .filters .num { font: inherit; }
 .has-player ~ .toasts { bottom: var(--player-room); }
-main.has-player { padding-bottom: var(--player-room); }
+main.has-player { padding-bottom: var(--player-room); --bar-room: var(--player-room); }
 .player {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-player);
   background: color-mix(in oklch, var(--surface) 94%, transparent); backdrop-filter: blur(10px);

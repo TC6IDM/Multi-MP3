@@ -114,6 +114,23 @@ def fits(page: Page, problems: Problems) -> None:
         problems.add(f"wider than the screen by {wide}px")
 
 
+def in_sight(page: Page, problems: Problems, stops: int = 60) -> None:
+    """Whatever Tab gets to, there and back, isn't behind a bar that lies over the page (#318)."""
+    behind = """() => { const e = document.activeElement, r = e.getBoundingClientRect();
+        if (e.matches('body, .skip, [role=tabpanel]')) return '';
+        return [...document.querySelectorAll('.topbar, .run-bar, .player')].some(b => {
+            const o = b.getBoundingClientRect();
+            return o.height && !b.contains(e) && r.bottom > o.top + 1 && r.top < o.bottom - 1; })
+            ? (e.getAttribute('aria-label') || e.textContent || e.id).trim().slice(0, 40) : ''; }"""
+    page.evaluate("() => { document.activeElement.blur(); scrollTo(0, 0); }")
+    hidden = []
+    for key in ["Tab"] * stops + ["Shift+Tab"] * stops:
+        page.keyboard.press(key)
+        hidden.append(page.evaluate(behind))
+    if any(hidden):
+        problems.add(f"the keyboard goes behind a bar at {sorted(set(filter(None, hidden)))[:6]}")
+
+
 def big_enough(page: Page, which: str, least: int, problems: Problems) -> None:
     """On a touch screen, everything there is to press is at least this high."""
     small = page.locator(which).evaluate_all(
@@ -345,6 +362,9 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.unroute("**/api/status")
     visit(page, f"{base}/#links", TABS["links"], problems)
 
+    problems.where = f"{view}, Links with the keyboard"
+    in_sight(page, problems)
+
     problems.where = f"{view}, the run's settings"
     page.locator("#run-settings").click()
     big_enough(page, ".chip, .segmented span", 40, problems)
@@ -519,6 +539,9 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.get_by_role("button", name="All 18").click()
     if page.locator(".song:visible").count() != 18:
         problems.add("All doesn't show every song")
+    page.evaluate("() => { document.getElementById('player').hidden = false; }")
+    in_sight(page, problems, 45)
+    page.evaluate("() => { document.getElementById('player').hidden = true; }")
     opener = page.get_by_role("button", name=re.compile("^Details of ")).first
     opener.dblclick()               # closed and open again before the first answer is in
     opener.click()
