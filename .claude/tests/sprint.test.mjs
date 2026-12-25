@@ -319,7 +319,7 @@ test('answers are the comments after the last decisions post, minus the ones see
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { nowLine, withDone, findStalls, stallSummary, toolLabel, transcriptSince } from '../skills/mmp-sprint/verdict.mjs';
+import { nowLine, withDone, withoutWaiting, findStalls, stallSummary, toolLabel, transcriptSince } from '../skills/mmp-sprint/verdict.mjs';
 
 test('the PR names the issue being built while the sprint runs, and drops the line at a checkpoint', () => {
   const at = new Date(Date.now() - 42 * 60000).toISOString();
@@ -370,6 +370,12 @@ test('a finish run again replaces its own line and keeps what the first run knew
   assert.equal(again.length, 2, 'no second #716 line');
   assert.deepEqual(again[1], { n: 716, title: 'Android: Follow us', cost: 3, weeklyCost: 1, reviewed: true, device: true });
   assert.equal(withDone(again, { n: 716, repo: 'other' }).length, 3, 'the same number in a linked repo is another issue');
+});
+
+test('a finished issue leaves the passed-over and handed-off lists, and only that one does', () => {
+  const s = { skipped: [{ n: 15, why: 'waiting on a person' }, { n: 20, why: 'x' }], handedOff: [{ n: 15, why: 'the pick' }, { n: 18, why: 'the merge' }] };
+  assert.deepEqual(withoutWaiting(s, 15), { skipped: [{ n: 20, why: 'x' }], handedOff: [{ n: 18, why: 'the merge' }] });
+  assert.deepEqual(withoutWaiting({ skipped: [] }, 15), { skipped: [], handedOff: [] }, 'an older state file has no handed-off list');
 });
 
 // Transcript lines as Claude Code writes them (only the fields the finder reads).

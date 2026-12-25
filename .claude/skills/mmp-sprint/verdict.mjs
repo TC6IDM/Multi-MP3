@@ -506,6 +506,16 @@ export function withDone(done, entry) {
   return list.map((d, k) => (k === i ? merged : d));
 }
 
+/**
+ * The passed-over and handed-off lists without issue `n`, for `finish`. An issue
+ * skipped or handed off earlier in the sprint, answered and then finished, was still
+ * listed on the PR as waiting on a person.
+ */
+export function withoutWaiting(s, n) {
+  const rest = list => (list || []).filter(d => d.n !== n);
+  return { skipped: rest(s.skipped), handedOff: rest(s.handedOff) };
+}
+
 // ---------- stalls: where a session's wall-clock time went ----------
 // Reads Claude Code's own transcript lines (the JSONL under ~/.claude/projects)
 // and finds every gap of `minMinutes` or more between one step and the next,
