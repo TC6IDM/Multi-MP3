@@ -80,7 +80,7 @@ def test_a_link_shown_as_off_is_never_downloaded(tmp_path, line):
     assert web_app.parse_link_text(text) == [on]
     path = tmp_path / "some.txt"
     path.write_text(text, encoding="utf-8")
-    assert links.read_links(path, LOG) == {"spotify": [on], "youtube": [], "soundcloud": []}
+    assert links.read_links(path, LOG) == {"spotify": [on], "applemusic": [], "youtube": [], "soundcloud": []}
 
 
 @pytest.mark.parametrize("shared, link, provider", [
@@ -90,6 +90,7 @@ def test_a_link_shown_as_off_is_never_downloaded(tmp_path, line):
     ("[Gym](https://m.soundcloud.com/a/sets/b)", "https://soundcloud.com/a/sets/b", "soundcloud"),
     ("this one: https://soundcloud.com/a/sets/b.", "https://soundcloud.com/a/sets/b", "soundcloud"),
     ("https://open.spotify.com/playlist/1?si=2,", "https://open.spotify.com/playlist/1?si=2", "spotify"),
+    ("https://embed.music.apple.com/us/album/x/1?i=2", "https://music.apple.com/us/album/x/1?i=2", "applemusic"),
 ])
 def test_links_as_a_phone_shares_them(shared, link, provider):
     assert clean_url(shared) == link and provider_for(link) == provider
@@ -120,7 +121,7 @@ def test_a_playlist_pasted_twice_runs_once_and_the_first_link_wins(tmp_path, cap
     assert web_app.parse_link_counts(text)["total"] == 2
     path = tmp_path / "some.txt"
     path.write_text(text, encoding="utf-8")
-    assert links.read_links(path, LOG) == {"spotify": [], "youtube": [b], "soundcloud": [f"{a}?si=1"]}
+    assert links.read_links(path, LOG) == {"spotify": [], "applemusic": [], "youtube": [b], "soundcloud": [f"{a}?si=1"]}
     assert caplog.text.count("this run already has") == 2
 
 

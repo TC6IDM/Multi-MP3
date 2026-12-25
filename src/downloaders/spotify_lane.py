@@ -45,7 +45,7 @@ from src.downloaders.spotdl_output import read_errors
 from src.downloaders.spotify import SearchError, SpotifyDownloader, link_kind
 from src.finisher import Finisher
 from src.folders import claim_folder, foreign_files
-from src.lanes import known_playlist, log_end, log_start, show_gone, ui_tracks
+from src.lanes import known_playlist, log_end, log_start, show_gone, ui_tracks, with_known
 from src.links import once_each
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_GONE, CODE_OK, NO_REASON, PROVIDER_LABELS, LinkResult
 from src.playlist_file import write_playlist
@@ -240,7 +240,7 @@ class SpotifyLane:
             # The page is only good for what it adds. Its name for the playlist could
             # differ from spotdl's in a space, which is another folder.
             own_folder = before.folder or own_folder
-            ln.tracks = spotify_page.with_known(ln.tracks, before.ordered(), numbered=ln.kind == "playlist")
+            ln.tracks = with_known(ln.tracks, before.ordered(), numbered=ln.kind == "playlist")
         st, tidied = self._open_record(ln, own_folder)
         ln.st = st                  # from here on _settle has something to put right
         copied = self._copy_duplicates(st, ln.folder)

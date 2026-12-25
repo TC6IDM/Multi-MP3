@@ -210,10 +210,14 @@ def known(text: str) -> str:
     return "" if "\ufffd" in (text or "") else (text or "")
 
 
+# These say what a song is called and whose it is. The others have uploads, named by whoever put them there.
+NAMES_ITS_SONGS = ("spotify", "applemusic")
+
+
 def song_for(provider: str, t: dict[str, Any]) -> tuple[str, str | None]:
     """(title, artist-or-None) for a record's track."""
-    if provider == "spotify":
-        # spotdl's tags are already right: the song's own name and artists.
+    if provider in NAMES_ITS_SONGS:
+        # The title is right as it is, and the artists are the record's.
         return str(t.get("title") or ""), None
     if t.get("track_title"):
         # YouTube Music uploads say exactly which song they are.
@@ -255,11 +259,11 @@ def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
     tags: dict[str, str] = {}
     if title:
         tags["TIT2"] = title
-    if provider == "spotify" and t.get("match"):
-        # spotdl tags its own files. This one our YouTube search found, and it has the
+    if provider == "applemusic" or (provider == "spotify" and t.get("match")):
+        # spotdl tags its own files. These our YouTube search found, and they have the
         # tags of that upload: "Mr. Brightside" came out as by "Lost Panda", who posted it.
         artist = _composed(known(", ".join(a for a in (t.get("artists") or []) if a))) or None
-        if "/album/" in str(st.data.get("url") or "") and st.data.get("name"):
+        if provider == "spotify" and "/album/" in str(st.data.get("url") or "") and st.data.get("name"):
             tags["TALB"] = _composed(str(st.data["name"]))
             if number:
                 tags["TRCK"] = str(number)

@@ -72,3 +72,23 @@ def log_end(logger: logging.Logger, label: str, name: str, st: PlaylistState, ca
     logger.warning(f"⚠️ {label}: {name} — {s['done']}/{s['total']} done · {s['failed']} failed · "
                    f"{s['pending']} still to do{extra}. Re-run to continue from here.")
     return CODE_PARTIAL
+
+
+def with_known(tracks: list[dict[str, Any]], known: list[dict[str, Any]], numbered: bool) -> list[dict[str, Any]]:
+    """A service's own web page doesn't always show the whole playlist. Its tracks,
+    and after them those the record has and the page hasn't. Some of these may have
+    left the playlist, but nobody can tell: taking them for gone would sweep every
+    song the page leaves out into _removed/. `numbered`: files are numbered by
+    place (a playlist)."""
+    on_record = {t["key"]: t for t in known}
+    out = []
+    for t in tracks:
+        old = on_record.pop(t["key"], None)
+        if old is not None and not numbered:        # the record has the real track number and disc
+            t = {**t, **{f: old[f] for f in ("file_index", "disc") if old.get(f) is not None}}
+        out.append(t)
+    place = max((t["index"] for t in out), default=0)
+    for t in on_record.values():
+        place = max(place + 1, int(t.get("index") or 0))        # where it was, if that is still free
+        out.append({**t, "index": place, "num": place, "file_index": place if numbered else t.get("file_index")})
+    return out

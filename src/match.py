@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
 
-from src.naming import clean_title, known, song_for, uploader_name
+from src.naming import NAMES_ITS_SONGS, clean_title, known, song_for, uploader_name
 
 # Good enough to download. Tuned on real searches: right songs land at 0.8+,
 # a same-titled song by someone else at 0.5–0.65 (its length gives it away).
@@ -257,9 +257,9 @@ class Want:
 def wanted(provider: str, t: dict[str, Any], duration: float | None = None) -> Want:
     """The song a track on record is meant to be."""
     title, artist = song_for(provider, t)
-    names = [artist, *(t.get("artists") or [])]
-    return Want(known(title), [str(a) for a in names if a and known(str(a))], duration,
-                by_uploader=artist is None and provider != "spotify")
+    names = dict.fromkeys(str(a) for a in [artist, *(t.get("artists") or [])] if a and known(str(a)))
+    return Want(known(title), list(names), duration, explicit=bool(t.get("explicit")),
+                by_uploader=artist is None and provider not in NAMES_ITS_SONGS)
 
 
 def _title_score(want: list[str], side: str, explained: set[str]) -> tuple[float, list[str]]:

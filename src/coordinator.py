@@ -6,6 +6,7 @@ from typing import Any
 
 from src import aac, acoustid, health, lyrics, removed
 from src.dedupe import DoneIndex
+from src.downloaders.applemusic import AppleMusicDownloader
 from src.downloaders.soundcloud import SoundCloudDownloader
 from src.downloaders.spotify import SpotifyDownloader
 from src.downloaders.spotify_lane import SpotifyLane
@@ -21,8 +22,8 @@ from src.settings import DEFAULT_SPEED, Lane, audio, effective, env_rate_overrid
 from src.state import FAILED, StateStore
 from src.tui import DownloadProgress
 
-ENGINE_DOWNLOADERS: dict[str, type[SoundCloudDownloader] | type[YouTubeDownloader]] = {
-    "youtube": YouTubeDownloader, "soundcloud": SoundCloudDownloader,
+ENGINE_DOWNLOADERS: dict[str, type[AppleMusicDownloader | SoundCloudDownloader | YouTubeDownloader]] = {
+    "youtube": YouTubeDownloader, "soundcloud": SoundCloudDownloader, "applemusic": AppleMusicDownloader,
 }
 
 # Failed songs named in the log at the end of a run.
@@ -30,7 +31,7 @@ FAILED_LISTED = 20
 
 
 class Coordinator:
-    """Orchestrates downloading across Spotify, YouTube, and SoundCloud.
+    """Orchestrates downloading across Spotify, Apple Music, YouTube, and SoundCloud.
 
     Every provider runs in its own lane, all at the same time. They hit
     different services, so there's no reason for one to wait on another — the
@@ -115,11 +116,13 @@ class Coordinator:
 
     def _engine_lane(self, provider: str, links: int) -> YtDlpEngine:
         cfg = lane(provider, self.speed, self.max_workers)
-        limiter = self._limiter(provider)
+        # Apple Music's songs come from YouTube, so it waits when YouTube does
+        limiter = self._limiter(provider if cfg.rate else "youtube")
         downloader = ENGINE_DOWNLOADERS[provider](self.output_dir, self.logger, self.audio)
         profile = downloader.profile(cfg, limiter)
-        self.logger.info(f"🎯 {provider}: {links} playlist(s) · {cfg.workers} workers · "
-                         f"starting at {limiter.rate:.0f} tracks/min (max {cfg.max_rate:.0f})")
+        pace = (f"starting at {limiter.rate:.0f} tracks/min (max {cfg.max_rate:.0f})" if cfg.rate
+                else "at YouTube's pace")
+        self.logger.info(f"🎯 {provider}: {links} playlist(s) · {cfg.workers} workers · {pace}")
         self.progress.provider_status(provider, "rate", {"rate": round(limiter.rate, 1),
                                                     "workers": cfg.workers})
         return YtDlpEngine(profile, self.output_dir, self.logger, self.store, self.progress, self.cancel,

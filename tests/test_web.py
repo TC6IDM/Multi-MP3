@@ -652,7 +652,7 @@ MIXED = "https://soundcloud.com/a/sets/b\nhttps://www.youtube.com/playlist?list=
 def test_what_a_run_is_started_with(client):
     asked = client.post("/api/jobs", json={"links": MIXED, "providers": ["youtube", "napster"], "speed": "warp"}).json()
     assert (asked["speed"], asked["total_links"]) == ("balanced", 1)
-    assert asked["links"] == {"spotify": [], "youtube": [LINK], "soundcloud": []}
+    assert asked["links"] == {"spotify": [], "applemusic": [], "youtube": [LINK], "soundcloud": []}
     job = JobManager().get_job(asked["job_id"])
     assert (job.links, job.providers) == ([LINK], ["youtube"])
     # A script from before there were speeds

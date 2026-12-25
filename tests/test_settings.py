@@ -138,7 +138,8 @@ def test_a_run_says_what_it_uses(tmp_path, monkeypatch, caplog):
     monkeypatch.setenv("YOUTUBE_RATE", "12.5")
     assert settings.effective() == {
         "SoundCloud": "3 songs at once, 4 to 40 a minute",
-        "YouTube": "3 songs at once, 6 to 60 a minute, starting at 12.5", "Spotify": "2 playlists at once"}
+        "YouTube": "3 songs at once, 6 to 60 a minute, starting at 12.5", "Spotify": "2 playlists at once",
+        "Apple Music": "3 songs at once"}
     assert settings.effective("careful")["YouTube"] == "1 song at once, 4 to 20 a minute"
     links = tmp_path / "some-links.txt"
     links.write_text("https://soundcloud.com/a/sets/b", encoding="utf-8")

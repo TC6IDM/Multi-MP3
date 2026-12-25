@@ -13,7 +13,8 @@ from src.tui import DownloadProgress
 
 LINKS = {"spotify": "https://open.spotify.com/playlist/0SeWUhJeF037ZDWZeBxEZl",
          "youtube": "https://www.youtube.com/playlist?list=PL1",
-         "soundcloud": "https://soundcloud.com/a/sets/b"}
+         "soundcloud": "https://soundcloud.com/a/sets/b",
+         "applemusic": "https://music.apple.com/us/playlist/x/pl.1"}
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)
@@ -54,7 +55,7 @@ def _run(tmp_path, monkeypatch, codes, providers=None, until=None):
     coord = Coordinator(tmp_path, logging.getLogger("test-coordinator"), progress=DownloadProgress(enabled=False))
     seen = []
     monkeypatch.setattr(coord, "_spotify_lane", lambda: Lane("spotify", codes["spotify"], until, seen))
-    monkeypatch.setattr(coord, "_engine_lane", lambda p, n: Lane(p, codes[p], until, seen))
+    monkeypatch.setattr(coord, "_engine_lane", lambda p, n: Lane(p, codes.get(p, CODE_OK), until, seen))
     monkeypatch.setattr(maintenance, "versions", dict)
     links = tmp_path / "some-links.txt"
     links.write_text("\n".join(LINKS.values()), encoding="utf-8")

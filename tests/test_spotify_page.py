@@ -6,10 +6,13 @@ import logging
 import pytest
 
 from src.coordinator import Coordinator
+from src.downloaders import page as web
 from src.downloaders import spotify, spotify_page
 from src.downloaders.base import GONE
-from src.downloaders.spotify_page import PageError, songs_from, with_known
+from src.downloaders.page import PageError
+from src.downloaders.spotify_page import songs_from
 from src.finisher import Finisher
+from src.lanes import with_known
 from src.match import Candidate, Scored
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_GONE, CODE_OK, CODE_PARTIAL
 from src.songfile import read_tag
@@ -71,7 +74,7 @@ def test_only_spotifys_own_page_is_asked(monkeypatch):
     def answer(request, timeout):
         asked.append(request.full_url)
         raise OSError("offline")
-    monkeypatch.setattr(spotify_page, "urlopen", answer)
+    monkeypatch.setattr(web, "urlopen", answer)
     for link in (LINK, "https://open.spotify.com/intl-de/album/4LH4d3cOWNNsVw41Gqt2kv"):
         with pytest.raises(OSError):
             spotify_page.read_songs(link)

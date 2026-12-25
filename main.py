@@ -1,4 +1,4 @@
-"""Multi-MP3: Download playlists from Spotify, YouTube, and SoundCloud."""
+"""Multi-MP3: Download playlists from Spotify, Apple Music, YouTube, and SoundCloud."""
 
 import argparse
 import io
@@ -23,7 +23,7 @@ from src.utils import clean_url, get_spotify_creds, provider_for, setup_logging
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Multi-MP3 — Download playlists from Spotify, YouTube, and SoundCloud"
+        description="Multi-MP3 — Download playlists from Spotify, Apple Music, YouTube, and SoundCloud"
     )
     parser.add_argument(
         "input", nargs="?", type=Path, default=None,

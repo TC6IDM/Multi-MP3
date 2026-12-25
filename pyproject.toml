@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "multi-mp3"
 version = "2.1.0"             # and in src/__init__.py
-description = "Download Spotify, YouTube, and SoundCloud playlists as clean, tagged songs — CLI and web UI"
+description = "Download Spotify, Apple Music, YouTube, and SoundCloud playlists as clean, tagged songs — CLI and web UI"
 readme = "README.md"
 license = {text = "MIT"}
 # CI tests both ends (#175): 3.12, and 3.13, which Docker and the owner's computer run.

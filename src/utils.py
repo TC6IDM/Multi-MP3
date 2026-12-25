@@ -82,11 +82,12 @@ _LINK_HOSTS = (
     (r"(?:www\.|m\.|music\.)?youtube\.com|(?:www\.)?youtu\.be", "www.youtube.com"),
     (r"(?:www\.|m\.)?soundcloud\.com", "soundcloud.com"),
     (r"(?:open\.)?spotify\.com", "open.spotify.com"),
+    (r"(?:geo\.|embed\.)?music\.apple\.com", "music.apple.com"),
 )
 
 
 def clean_url(line: str) -> str:
-    """Extract a Spotify, SoundCloud, or YouTube URL from a plain or markdown line."""
+    """Extract a Spotify, Apple Music, SoundCloud, or YouTube URL from a plain or markdown line."""
     # Stripped first: an indented "#", or one behind the mark an older Notepad puts
     # at the start of a file, still switches a link off (#115).
     line = line.strip().lstrip("\ufeff").strip()
@@ -99,7 +100,7 @@ def clean_url(line: str) -> str:
         m = re.search(rf"\(({address})\)", line) or re.search(rf"({address})", line)
         if m:
             url = m.group(1).rstrip(".,;")          # "…, and https://….": the sentence's, not the link's
-            return re.sub(r"(?<=://)(?:m|music)\.[^/]+", canonical, url, count=1)
+            return re.sub(r"(?<=://)(?:m|music|geo|embed)\.[^/]+", canonical, url, count=1)
     return ""
 
 
@@ -111,6 +112,8 @@ def provider_for(url: str) -> str | None:
     """
     if "spotify.com" in url:
         return "spotify"
+    if "music.apple.com" in url:
+        return "applemusic"
     if "soundcloud.com" in url:
         return "soundcloud"
     if "youtube.com" in url or "youtu.be" in url:

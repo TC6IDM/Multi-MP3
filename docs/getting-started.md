@@ -51,7 +51,7 @@ The last line is the one to use every time (on Mac and Linux: `./web.sh`). On Wi
 ## 3. Download a playlist
 
 1. Open <http://localhost:8080>.
-2. On **Links**, paste the link of a Spotify, YouTube or SoundCloud playlist and press **Add**. The playlist has to be public, or open to anyone with the link.
+2. On **Links**, paste the link of a Spotify, Apple Music, YouTube or SoundCloud playlist and press **Add**. The playlist has to be public, or open to anyone with the link.
 3. Leave the speed on **Balanced** and press **Download**.
 4. **Live** shows every song as it goes. You can close the page: the run carries on, and the page picks it up again when you come back.
 

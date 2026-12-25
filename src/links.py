@@ -28,7 +28,7 @@ _MD_LINK = re.compile(r"^\[(?P<label>[^\]]*)\]\((?P<url>[^)\s]+)\)\s*(?P<rest>.*
 
 BACKUPS = 3
 EXAMPLE = Path(__file__).parent.parent / "links.example.txt"
-_ICONS = {"spotify": "📀", "youtube": "📺", "soundcloud": "🔊"}
+_ICONS = {"spotify": "📀", "applemusic": "🍎", "youtube": "📺", "soundcloud": "🔊"}
 
 
 @dataclass

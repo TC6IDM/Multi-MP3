@@ -14,7 +14,7 @@ import os
 from dataclasses import dataclass, replace
 from typing import Any
 
-from src.models import ENGINE_PROVIDERS, PROVIDER_LABELS
+from src.models import PROVIDER_LABELS
 
 SPEEDS = ("careful", "balanced", "fast")
 DEFAULT_SPEED = "balanced"
@@ -37,11 +37,14 @@ _BALANCED = {
     "soundcloud": Lane(workers=3, rate=20, min_rate=4, max_rate=40),
     "youtube": Lane(workers=3, rate=30, min_rate=6, max_rate=60),
     "spotify": Lane(workers=2, rate=0, min_rate=0, max_rate=0, threads=6),
+    # No rate of its own: its songs come from YouTube, at YouTube's pace.
+    "applemusic": Lane(workers=3, rate=0, min_rate=0, max_rate=0),
 }
 _CAREFUL = {
     "soundcloud": Lane(workers=1, rate=8, min_rate=2, max_rate=12),
     "youtube": Lane(workers=1, rate=15, min_rate=4, max_rate=20),
     "spotify": Lane(workers=1, rate=0, min_rate=0, max_rate=0, threads=3),
+    "applemusic": Lane(workers=1, rate=0, min_rate=0, max_rate=0),
 }
 
 
@@ -215,7 +218,7 @@ def problems() -> list[str]:
 def effective(speed: str = DEFAULT_SPEED, max_workers: int | None = None) -> dict[str, str]:
     """What a run uses, in words, for its log and the System tab."""
     said = {}
-    for provider in ("soundcloud", "youtube", "spotify"):
+    for provider in ("soundcloud", "youtube", "spotify", "applemusic"):
         cfg = lane(provider, speed, max_workers)
         what = "playlist" if provider == "spotify" else "song"
         text = f"{cfg.workers} {what}{'' if cfg.workers == 1 else 's'} at once"
@@ -223,7 +226,8 @@ def effective(speed: str = DEFAULT_SPEED, max_workers: int | None = None) -> dic
             text += f", {cfg.min_rate:g} to {cfg.max_rate:g} a minute"
             if env_rate_override(provider) is not None and speed != "careful":
                 text += f", starting at {cfg.rate:g}"
-        own = read_env(f"{provider.upper()}_YTDLP_OPTS") if provider in ENGINE_PROVIDERS else {}
+        options = f"{provider.upper()}_YTDLP_OPTS"
+        own = read_env(options) if options in _OPTIONS else {}
         if own:
             text += f", with your own {', '.join(sorted(own))}"
         said[PROVIDER_LABELS[provider]] = text

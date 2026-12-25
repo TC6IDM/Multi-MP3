@@ -52,6 +52,9 @@ _KEEP_DAMAGED = 3       # damaged records kept per playlist
 _LOG = logging.getLogger("multi_mp3")
 
 
+_APPLE_ID = re.compile(r"/(playlist|album|song)/(?:[^/]+/)?([\w.-]+)/?$")
+
+
 def playlist_key(provider: str, link: str) -> str:
     """Stable file-name-safe key for one playlist link.
 
@@ -73,6 +76,10 @@ def playlist_key(provider: str, link: str) -> str:
             basis = parsed.path.strip("/")
     elif provider == "soundcloud":
         basis = parsed.path.strip("/").lower()
+    elif provider == "applemusic" and (found := _APPLE_ID.search(parsed.path)):
+        # Its name is in there too, and changes with the playlist's; the country is
+        # that of whoever shared it. ?i= is one song of the album.
+        basis = "/".join([*found.groups(), *parse_qs(parsed.query).get("i", [])[:1]])
     else:
         # Spotify ids are case-sensitive base62, so no lower-casing here.
         basis = parsed.path.strip("/")

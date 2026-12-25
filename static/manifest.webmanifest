@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Multi-MP3",
   "short_name": "Multi-MP3",
-  "description": "Keeps your Spotify, YouTube and SoundCloud playlists downloaded",
+  "description": "Keeps your Spotify, Apple Music, YouTube and SoundCloud playlists downloaded",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

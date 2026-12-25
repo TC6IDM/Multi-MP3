@@ -47,6 +47,7 @@ ROWS = [
     ("SOUNDCLOUD_MAX_RATE YOUTUBE_MAX_RATE", "The fastest it goes, songs a minute"),
     ("SOUNDCLOUD_MAX_ATTEMPTS YOUTUBE_MAX_ATTEMPTS", "Tries per song before it is recorded as failed"),
     ("SPOTIFY_WORKERS SPOTIFY_THREADS", "Spotify playlists at once, and spotdl's `--threads`"),
+    ("APPLEMUSIC_WORKERS", "Apple Music songs searched for on YouTube at once, 1 to 16"),
     ("SOUNDCLOUD_AUTH_TOKEN", "Optional OAuth token. A signed-in session gets much higher limits"),
     ("SOUNDCLOUD_CLIENT_ID SOUNDCLOUD_CLIENT_ID_TIMEOUT", "Skip looking up SoundCloud's client id, or allow it more "
                                                           "time (seconds, in all)"),

@@ -3,6 +3,7 @@
 # A # in front of a link switches that playlist off.
 #
 # Spotify: a playlist, album, track or artist
+# Apple Music: a shared playlist, an album or a song
 # YouTube: a playlist or channel
 # SoundCloud: a playlist, or everything a user has uploaded
 

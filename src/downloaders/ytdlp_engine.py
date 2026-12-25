@@ -45,10 +45,10 @@ from src.dedupe import DoneIndex, copy_duplicate
 from src.downloaders.sponsorblock import open_ydl
 from src.finisher import Finisher, finish_file
 from src.folders import claim_folder, is_foreign
-from src.lanes import known_playlist, log_end, log_start, show_gone, ui_tracks
+from src.lanes import known_playlist, log_end, log_start, show_gone, ui_tracks, with_known
 from src.layout import metadata_for, staging, ytdlp_cache
 from src.links import once_each
-from src.match import Want
+from src.match import wanted
 from src.models import (
     CODE_CANCELLED,
     CODE_FAILED,
@@ -58,7 +58,7 @@ from src.models import (
     PROVIDER_LABELS,
     LinkResult,
 )
-from src.naming import plan_for, song_for
+from src.naming import plan_for
 from src.playlist_file import write_playlist
 from src.ratelimit import AdaptiveRateLimiter
 from src.songfile import replace_file
@@ -92,6 +92,8 @@ class Failure:
     #                locks one that is open in a player); only that is retried
     # later        — not out yet (a premiere, a livestream): the next run asks again
     # error        — anything else; retried a few times, then recorded failed
+    # search       — its source has nothing to download (Apple Music): it was
+    #                always going to be searched for on YouTube
     # cancelled    — Cancel was pressed mid-track; the track stays pending
     kind: str
     message: str
@@ -201,6 +203,9 @@ class EngineProfile:
     retry_waits: tuple[float, ...] = (30, 120)
     cookies: str = ""                   # a signed-in session, as the text of a cookies.txt
     own_opts: dict[str, Any] = field(default_factory=dict)      # the owner's, from *_YTDLP_OPTS
+    # For a source yt-dlp can't download from: this reads the playlist instead of
+    # yt-dlp, and every song is searched for on YouTube.
+    read_playlist: Callable[[str], dict[str, Any]] | None = None
     before_run: Callable[[YtDlpEngine], None] | None = None
     refresh_auth: Callable[[YtDlpEngine], bool] | None = None
     backfill: Callable[[YtDlpEngine, list[dict[str, Any]]], None] | None = None
@@ -345,9 +350,14 @@ class _Track:
 
 
 STAGE_FIELD = "multimp3_stage"      # our own field in yt-dlp's file name template
+SONG_ARTISTS = "multimp3_artists"   # and in a read_playlist's entry: the song's own artists, not an uploader
 
 # YouTube's stand-ins for videos it no longer shows: nothing to search for.
 _PLACEHOLDER = re.compile(r"^\[(?:deleted|private|unavailable) video\]$", re.I)
+
+
+def _sentence(miss: str) -> str:
+    return miss[:1].upper() + miss[1:] or "Not found on YouTube"
 
 
 class _YdlLogger:
@@ -607,7 +617,8 @@ class YtDlpEngine:
             issued = self.p.limiter.stamp()
             try:
                 with yt_dlp.YoutubeDL(with_cookies(self._resolve_params(), self.p.cookies)) as ydl:
-                    info = ydl.extract_info(pl.link, download=False)
+                    info = (self.p.read_playlist(pl.link) if self.p.read_playlist
+                            else ydl.extract_info(pl.link, download=False))
                     if not info:
                         raise RuntimeError("yt-dlp returned nothing for this link")
                     info = self._as_playlist(info, pl.link)
@@ -688,6 +699,11 @@ class YtDlpEngine:
         info, folder = resolved
         st = pl.state = self.store.open(self.provider, pl.link)
         tracks = self._read_tracks(info, st)
+        missing = (info.get("playlist_count") or 0) - len(tracks) if self.p.read_playlist else 0
+        if missing > 0:
+            self.logger.warning(f"⚠️ {self.p.label}: {info.get('title')} has {missing} more song(s) than its page "
+                                f"shows. Those can't be fetched yet")
+            tracks = [{"entry": {"id": t.get("id")}, **t} for t in with_known(tracks, st.ordered(), numbered=True)]
         self._describe(pl, info, len(tracks))
         if self.p.backfill and any(not t["title"] or t["duration_ms"] is None for t in tracks):
             try:
@@ -744,11 +760,13 @@ class YtDlpEngine:
             artist = entry.get("uploader") or entry.get("channel") or ""
             known = st.track(key) or {}
             duration = entry.get("duration")
+            artists = [a for a in entry.get(SONG_ARTISTS) or [artist] if a]
             tracks.append({
                 "key": key, "index": int(index), "id": entry.get("id"),
                 # Titles a previous run learned beat a stub with none.
                 "title": entry.get("title") or known.get("title") or "",
-                "artists": [artist] if artist else (known.get("artists") or []),
+                "artists": artists or known.get("artists") or [],
+                "explicit": entry.get("explicit") if SONG_ARTISTS in entry else None,
                 # What tells a YouTube match apart from a song of the same
                 # name (src/match.py). 0 = asked, the source didn't say.
                 "duration_ms": (int(duration * 1000) if isinstance(duration, (int, float)) and duration > 0
@@ -867,6 +885,8 @@ class YtDlpEngine:
         known = (pl.state.track(item.key) if pl.state else None) or {}
         if item.gone is None and known.get("drm") and self.matcher is not None:
             item.gone = Failure("drm", "DRM protected (seen on an earlier run)")
+        if item.gone is None and self.p.read_playlist:
+            item.gone = Failure("search", "")
         if item.gone is not None:
             # Asking the source again costs a request from its budget and gets
             # the same answer.
@@ -1067,7 +1087,7 @@ class YtDlpEngine:
             self._emit(pl, "track_failed", {"index": item.index, "error": message[:200], "unavailable": True})
             self._track_finished(pl)
             return
-        if f.kind in ("unavailable", "drm"):
+        if f.kind in ("unavailable", "drm", "search"):
             item.gone = f
             try:
                 found = self._from_youtube(item, f)
@@ -1096,11 +1116,11 @@ class YtDlpEngine:
                 # Unavailable is for good. A YouTube that refused for an hour
                 # hid songs that way which it does have (#65); failed ones get
                 # another go on the next run.
-                message = f"{f.message[:150]}{miss}"
+                message = f"{f.message[:150]}{miss}" if f.message else _sentence(item.miss)
                 pl.state.mark(item.key, FAILED, error=message)
                 self._emit(pl, "track_failed", {"index": item.index, "error": message[:200]})
             else:
-                message = f"{f.message[:150]}{miss}"
+                message = f"{f.message[:150]}{miss}" if f.message else _sentence(item.miss)
                 pl.state.mark(item.key, UNAVAILABLE, error=message)
                 self._emit(pl, "track_failed", {"index": item.index, "error": message[:200],
                                                 "unavailable": True})
@@ -1133,17 +1153,15 @@ class YtDlpEngine:
         if self.matcher is None or pl.state is None or not pl.folder or self._stopping():
             return False
         t = pl.state.track(item.key) or {}
-        title, artist = song_for(self.provider, t)
-        if not title or _PLACEHOLDER.match(title) or not plan_for(pl.state, t).name:
-            return False
-        uploaders = [str(a) for a in t.get("artists") or [] if a]
         ms = t.get("duration_ms")
-        want = Want(title, list(dict.fromkeys(a for a in [artist, *uploaders] if a)),
-                    ms / 1000 if ms else None, by_uploader=artist is None)
-        why = (f"is encrypted on {self.p.label} (DRM)" if f.kind == "drm"
-               else f"isn't available on {self.p.label}")
-        self._emit(pl, "track_retry", {"index": item.index})
-        self._log(pl, f"🔎 #{item.index} {why} — searching YouTube for “{want.query}”")
+        want = wanted(self.provider, t, ms / 1000 if ms else None)
+        if not want.title or _PLACEHOLDER.match(want.title) or not plan_for(pl.state, t).name:
+            return False
+        why = (f" is encrypted on {self.p.label} (DRM) —" if f.kind == "drm" else ":" if f.kind == "search"
+               else f" isn't available on {self.p.label} —")
+        if f.kind != "search":
+            self._emit(pl, "track_retry", {"index": item.index})
+        self._log(pl, f"🔎 #{item.index}{why} searching YouTube for “{want.query}”")
         try:
             own_id = str(item.entry.get("id") or "")
             found, closest = self.matcher.find(want, exclude={own_id} if own_id else None)
@@ -1168,7 +1186,7 @@ class YtDlpEngine:
             # The match being gone or encrypted itself is an answer. A refusal,
             # a dropped connection or a locked file isn't.
             return False if failure.kind in ("unavailable", "drm") else None
-        self._log(pl, f"✅ #{item.index} downloaded from YouTube instead")
+        self._log(pl, f"✅ #{item.index} downloaded from YouTube{'' if f.kind == 'search' else ' instead'}")
         self._landed(item, path)
         return True
 

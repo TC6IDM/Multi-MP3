@@ -1,6 +1,6 @@
 # CLAUDE.md — Multi-MP3
 
-Keeps Spotify, YouTube and SoundCloud playlists downloaded as clean, tagged songs
+Keeps Spotify, Apple Music, YouTube and SoundCloud playlists downloaded as clean, tagged songs
 (AAC .m4a, or MP3) under `downloads/`. The owner moves the files to their iPhone with CopyTrans and
 plays them in Apple Music, so names and tags matter: `(0001) Song.m4a`, title =
 the song's name only, sort title (TSOT) = `(0001) Song` so playlists sort in
@@ -82,6 +82,7 @@ main.py / web_app.py
        │                 handshake: spotdl prints the song list, we answer with
        │                 which to skip, it downloads only the rest
        ├─ YouTube    ─┐
+       ├─ Apple Music ┤    (only the list is Apple's: every song goes to YouTubeMatcher)
        └─ SoundCloud ─┴─ YtDlpEngine (in-process yt-dlp, worker pool)
                               └─ AdaptiveRateLimiter (one per provider)
        YouTubeMatcher (downloaders/youtube.py + src/match.py): songs the source
@@ -144,6 +145,8 @@ main.py / web_app.py
 | `src/downloaders/spotify_page.py` | A link's songs from Spotify's embed page, for when spotdl never got as far as listing them (#48): `SpotifyLane._without_spotdl` then searches YouTube for each one still to do. |
 | `src/downloaders/spotdl_runner.py` | Runs inside spotdl's venv; must not import `src`. |
 | `src/downloaders/soundcloud.py` | client_id resolution/cache, title + length backfill, engine profile. |
+| `src/downloaders/applemusic.py` | Apple Music engine profile (#47): `read_playlist` gets the songs from the shared playlist's page, and the engine searches YouTube for each (failure kind `search`). At YouTube's pace, on its limiter. |
+| `src/downloaders/page.py` | Fetching a service's web page and the JSON in it, for the two above. |
 | `src/downloaders/youtube.py` | YouTube engine profile (`youtube_args`), and `YouTubeMatcher`: search → score → download, for the fallback and Spotify recovery. |
 | `src/downloaders/sponsorblock.py` | `open_ydl`: a YoutubeDL that asks SponsorBlock what to cut, and never fails because of it. |
 | `src/downloaders/base.py` | Subprocess runner (spotdl) with handshake, kill-tree. |
@@ -357,6 +360,12 @@ until its replacement is complete. This bit us once:
 - Recovery used to take `ytsearch1:` on trust. Never go back to a blind first
   result: it's often a music video with a skit, or a slowed + reverb edit.
 
+**Apple Music** (#47)
+- The shared playlist's page has everything as JSON (`serialized-server-data`), `trackCount` included. When it
+  lists fewer songs than that, none on record counts as gone (`with_known`). Its audio is encrypted: never touch it.
+- `subtitleLinks` has the artists one by one; `artistName` joins them with commas and "&", which can't be undone.
+- **Bandcamp** is not here because it answers yt-dlp with a bot check (yt-dlp#17618). Don't work around that.
+
 **A playlist that is gone** (#38)
 - A 404, "does not exist" or "is private" for the whole playlist sets `gone_at` on its record: said once,
   then skipped, files kept. A run of that one playlist alone, Retry, or a reset looks again. A link with no
@@ -403,6 +412,7 @@ README's table is written by `scripts/settings_table.py`: a new variable goes th
 | `SPOTIFY_WORKERS` / `SPOTIFY_THREADS` | 2 / 6 | Playlists at once / spotdl `--threads` |
 | `YOUTUBE_WORKERS` / `_RATE` / `_MAX_RATE` | 3 / 30 / 60 | Engine workers, start + max tracks/min |
 | `SOUNDCLOUD_WORKERS` / `_RATE` / `_MAX_RATE` | 3 / 20 / 40 | Same for SoundCloud |
+| `APPLEMUSIC_WORKERS` | 3 | Apple Music songs searched for at once, at YouTube's rate |
 | `SOUNDCLOUD_MIN_RATE` / `YOUTUBE_MIN_RATE` | 4 / 6 | The slowest the limiter backs off to, tracks/min |
 | `SOUNDCLOUD_MAX_ATTEMPTS` / `YOUTUBE_MAX_ATTEMPTS` | 3 | Tries per track before failed |
 | `SOUNDCLOUD_CLIENT_ID` / `_TIMEOUT` / `_AUTH_TOKEN` | — / 90 / — | client-id override, lookup timeout, OAuth |

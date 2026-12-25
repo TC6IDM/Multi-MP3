@@ -1,8 +1,8 @@
-# Multi-MP3 — Playlist Downloader (Spotify / YouTube / SoundCloud)
+# Multi-MP3 — Playlist Downloader (Spotify / Apple Music / YouTube / SoundCloud)
 
-Keep **Spotify** (playlists, albums, tracks, artists), **YouTube** (playlists, channels) and **SoundCloud** (playlists) downloaded as clean, tagged songs in a local `downloads/` folder.
+Keep **Spotify** (playlists, albums, tracks, artists), **Apple Music** (shared playlists, albums, songs), **YouTube** (playlists, channels) and **SoundCloud** (playlists) downloaded as clean, tagged songs in a local `downloads/` folder.
 
-- All three services download at the same time.
+- All services download at the same time.
 - A rate limiter knows when to back off.
 - A per-track record means every run only fetches what's missing.
 - A track that's in several playlists is downloaded once.
@@ -145,8 +145,8 @@ python main.py [input] [output] [options]
 | `-s`, `--speed` | `balanced` | `careful`, `balanced` or `fast` |
 | `-q`, `--quality` | `standard` | `small`, `standard` or `best` (see [Audio quality](#audio-quality)) |
 | `-p`, `--parallel` | — | Does nothing; kept so that old scripts still start |
-| `--max-workers N` | per speed | Tracks (SoundCloud/YouTube) or playlists (Spotify) each provider works on at once |
-| `--providers ...` | `all` | Any of `spotify`, `youtube`, `soundcloud`, `all` |
+| `--max-workers N` | per speed | Tracks (SoundCloud/YouTube/Apple Music) or playlists (Spotify) each provider works on at once |
+| `--providers ...` | `all` | Any of `spotify`, `applemusic`, `youtube`, `soundcloud`, `all` |
 | `--tui` | off | Rich progress bars in the terminal, with the song and pace of each provider |
 | `--status` | — | Show what every playlist has and still needs, and stop. Asks nobody online |
 | `--skip-if-busy` | — | Do nothing if a run is already going on in that folder. For a run on a schedule |
@@ -187,7 +187,7 @@ The files are made to be copied onto an iPhone and played in Apple Music:
 
 - **Title:** just the song's name. No uploader in front, and no `(Official Video)`, `[FREE DL]` or `.wav` left over from the upload. An `Artist - Song` upload title is split, and the artist goes in the artist tag.
 - **Sort title:** `(0001) Song`. Apple Music sorts by this, so a playlist sorted by title plays in playlist order, while the title you see stays clean.
-- **Album:** for SoundCloud and YouTube, the playlist is the album (with one album artist, so it doesn't split up), and the position is the track number. Spotify songs keep their real album and artwork.
+- **Album:** for SoundCloud, YouTube and Apple Music, the playlist is the album (with one album artist, so it doesn't split up), and the position is the track number. Spotify songs keep their real album and artwork.
 - **Volume:** every track is evened out to −14 LUFS, so a loud club master doesn't follow a quiet upload at twice the volume. It's done the way mp3gain and aacgain do it, by adjusting the file's own gain values in 1.5 dB steps: **lossless**, nothing is re-encoded, and it works in every player (Apple Music ignores ReplayGain tags, and Sound Check isn't run on files copied over with CopyTrans). The change is recorded in a `MULTIMP3_GAIN` tag and checked with ffmpeg before the file is replaced. Set `LEVEL_VOLUME=0` to turn it off, `LEVEL_TARGET_LUFS` to change the target: songs you have move to the new one the next time their playlist runs.
 - **Lyrics** are put in the file when they are found: see [Lyrics](#lyrics).
 - **Don't like the volume?** Set `LEVEL_VOLUME=0` in `.env`, restart, and press **Remove levelling** on the System tab. Every song gets back exactly the volume it was downloaded with.
@@ -204,7 +204,7 @@ When a playlist was deleted or made private, the run says so once and later runs
 
 ### Songs removed from a playlist
 
-When a song disappears from its Spotify, YouTube or SoundCloud playlist, its file is moved to `downloads/_removed/<playlist>/` rather than left in the folder or deleted. That way the folder always holds exactly the playlist. If the song is added back, it's moved back with no download. Numbered files that don't belong to any song in the playlist (removals from before this existed) are moved there too. Anything that even looks like a current track is left alone. **System** shows how many there are, and can delete the ones that left more than 30 days, 90 days or a year ago. Nothing is ever deleted by itself.
+When a song disappears from its playlist, its file is moved to `downloads/_removed/<playlist>/` rather than left in the folder or deleted. That way the folder always holds exactly the playlist. If the song is added back, it's moved back with no download. Numbered files that don't belong to any song in the playlist (removals from before this existed) are moved there too. Anything that even looks like a current track is left alone. **System** shows how many there are, and can delete the ones that left more than 30 days, 90 days or a year ago. Nothing is ever deleted by itself.
 
 ---
 
@@ -236,6 +236,7 @@ Everything is optional. Settings go in a file called `.env`: copy `.env-example`
 | `SOUNDCLOUD_MAX_RATE` / `YOUTUBE_MAX_RATE` | 40 / 60 | The fastest it goes, songs a minute |
 | `SOUNDCLOUD_MAX_ATTEMPTS` / `YOUTUBE_MAX_ATTEMPTS` | 3 | Tries per song before it is recorded as failed |
 | `SPOTIFY_WORKERS` / `SPOTIFY_THREADS` | 2 / 6 | Spotify playlists at once, and spotdl's `--threads` |
+| `APPLEMUSIC_WORKERS` | 3 | Apple Music songs searched for on YouTube at once, 1 to 16 |
 | `SOUNDCLOUD_AUTH_TOKEN` | — | Optional OAuth token. A signed-in session gets much higher limits |
 | `SOUNDCLOUD_CLIENT_ID` / `SOUNDCLOUD_CLIENT_ID_TIMEOUT` | — / 90 | Skip looking up SoundCloud's client id, or allow it more time (seconds, in all) |
 | `YOUTUBE_COOKIES` | — | A `cookies.txt`, see [Age-restricted videos](#age-restricted-youtube-videos) |
@@ -251,7 +252,7 @@ A value that makes no sense, like `SOUNDCLOUD_WORKERS=300`, is replaced by the d
 
 ## Speed and rate limiting
 
-Spotify, YouTube and SoundCloud always run **at the same time**. They're different services, so there's no reason for one to wait. Each then sets its own pace.
+The services always run **at the same time**. They're different ones, so there's no reason for one to wait. Each then sets its own pace.
 
 **SoundCloud and YouTube** run through yt-dlp inside the app, with a pool of workers per provider downloading in parallel. **One shared rate limiter** decides when the next track may start, across every playlist in the run:
 
@@ -262,6 +263,8 @@ Spotify, YouTube and SoundCloud always run **at the same time**. They're differe
 - If the service is still refusing after five cooldowns in a row, it stops. Everything not yet downloaded stays recorded as still to do.
 
 **Spotify** runs through spotdl, with several playlists at once and spotdl's own threads. spotdl hands the app the playlist's song list as soon as it has read it. The app answers with the songs already done, so spotdl only works on what's missing. A 135-track playlist that's already downloaded is checked in about 20 seconds. When spotdl itself doesn't work, the app reads the playlist from Spotify's public page (its first 100 songs) and searches YouTube for each song that is missing.
+
+**Apple Music** gives the app only the list, from the playlist's public page. Its own songs are encrypted, so each one is searched for on YouTube by title, length and artist, at YouTube's pace. A song without a close match is left out and looked for again after a week. The playlist has to be shared: in the Music app, open it and use **Share > Copy Link**.
 
 | Speed | SoundCloud | YouTube | Spotify |
 |-------|-----------|---------|---------|
@@ -279,7 +282,7 @@ Every song's lyrics are looked up on [LRCLIB](https://lrclib.net), a free and op
 
 ### Is it the right song?
 
-A song that SoundCloud or spotdl can't deliver is searched on YouTube, by title, length and artist. That can still be a wrong version. [AcoustID](https://acoustid.org), a free and open collection, recognises recordings by their sound and can check those songs. It is off until you set it up:
+A song that SoundCloud or spotdl can't deliver, and every Apple Music song, is searched on YouTube by title, length and artist. That can still be a wrong version. [AcoustID](https://acoustid.org), a free and open collection, recognises recordings by their sound and can check those songs. It is off until you set it up:
 
 1. Sign in on acoustid.org. Register an application there (any name) and put its key in `.env` as `ACOUSTID_KEY`. Your own key is on the *API key* page: that is `ACOUSTID_USER_KEY`. AcoustID wants both.
 2. Get `fpcalc`: `./setup.ps1 -ToolsOnly` on Windows, `brew install chromaprint` on a Mac, `apt install libchromaprint-tools` on Linux. Docker's image has it.
@@ -324,7 +327,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 
 - **Resume** by running the same link again, or with **Resume** in the Library. Finished tracks cost nothing.
 - **Delete a song's file** and the next run fetches it again.
-- **The same song in two playlists** is downloaded once and copied into the second, re-tagged for that playlist. A song you have from Spotify is also copied into SoundCloud and YouTube playlists, when the title, the artist and the length (within 2 seconds) all fit. To get the upload itself, **Reset** that playlist.
+- **The same song in two playlists** is downloaded once and copied into the second, re-tagged for that playlist. A song you have from Spotify is also copied into SoundCloud, YouTube and Apple Music playlists, when the title, the artist and the length (within 2 seconds) all fit. To get the upload itself, **Reset** that playlist.
 - **Retry failed** gives failed and unavailable tracks another go. Runs otherwise skip unavailable ones so they don't cost a request every time, and ask for each once more after a week: some are only private for a while.
 - **Reset** (per playlist, or **Reset all**) makes the next run **re-download every track and replace the existing files**. Old files stay in place until each replacement has *completely* downloaded, so a reset run that's stopped or rate-limited never leaves you with fewer files.
 - **Upgrading:** the first time a playlist is seen, files already on disk (and the old `.archive/` files) count as done, so nothing you have is fetched again.
@@ -380,7 +383,9 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── removed.py                # what is in _removed/, and emptying it
 │   ├── match.py                  # is this YouTube upload the song? (scoring)
 │   └── downloaders/
-│       ├── ytdlp_engine.py       # in-app yt-dlp worker pool (SoundCloud + YouTube)
+│       ├── ytdlp_engine.py       # in-app yt-dlp worker pool (SoundCloud, YouTube, Apple Music)
+│       ├── applemusic.py         # Apple Music playlists from their public page
+│       ├── page.py               # reading a service's web page
 │       ├── soundcloud.py         # client id, title + length backfill
 │       ├── youtube.py            # YouTube profile + search-and-match fallback
 │       ├── spotify_lane.py       # the Spotify flow, step by step
@@ -419,7 +424,7 @@ CI runs lint, type checks and tests on Python 3.12 and 3.13, the tests on Window
 
 ## Responsible use
 
-Multi-MP3 is for music you are allowed to download: your own, music that is free to share, or where the law where you live allows a private copy. Spotify, YouTube and SoundCloud each have terms that restrict downloading, and following them is up to you. It doesn't decrypt protected songs: what SoundCloud only streams encrypted isn't downloaded from there. If you like an artist, buy their music or see them play.
+Multi-MP3 is for music you are allowed to download: your own, music that is free to share, or where the law where you live allows a private copy. Spotify, Apple Music, YouTube and SoundCloud each have terms that restrict downloading, and following them is up to you. It doesn't decrypt protected songs: what SoundCloud only streams encrypted isn't downloaded from there, and nothing is from Apple Music. If you like an artist, buy their music or see them play.
 
 ## Contributing
 
@@ -440,4 +445,4 @@ MIT, see [LICENSE](LICENSE). Some things in this repository were made by others 
 | `.claude/skills/impeccable` | [pbakaus/impeccable](https://github.com/pbakaus/impeccable), with [modern-screenshot](https://github.com/qq15725/modern-screenshot) | [Apache 2.0](.claude/skills/impeccable/LICENSE) ([notices](.claude/skills/impeccable/NOTICE.md)), [MIT](.claude/skills/impeccable/scripts/modern-screenshot.LICENSE) |
 | `.claude/skills/python-testing-patterns` | [wshobson/agents](https://github.com/wshobson/agents) | [MIT](.claude/skills/python-testing-patterns/LICENSE) |
 
-The skills are tools for working on the code with Claude Code: the app doesn't use them. The logos of Spotify, YouTube and SoundCloud belong to those companies, which have nothing to do with this project.
+The skills are tools for working on the code with Claude Code: the app doesn't use them. The logos of Spotify, Apple Music, YouTube and SoundCloud belong to those companies, which have nothing to do with this project.
