@@ -39,6 +39,21 @@ def _to_check(playlist: str, title: str, artist: str, length: int,
                             "length": c[2], "differs": c[3]} for i, c in enumerate(close)]}
 
 
+def _did(name: str, done: int, total: int, **songs: list[str]) -> dict[str, object]:
+    """A playlist in the answer of /api/jobs/<id>/changes."""
+    kinds = {k: {"count": len(songs.get(k, [])), "names": songs.get(k, [])}
+             for k in ("new", "youtube", "missing", "removed")}
+    return {"provider": "soundcloud", "key": "k", "name": name, "url": "https://soundcloud.com/a/sets/b", "done": done,
+            "total": total, "failed": kinds["missing"]["count"], "pending": 0, "unavailable": 0, **kinds}
+
+
+CHANGES = [
+    _did("GYM ROTATION", 82, 95, youtube=["Velvet Highway", "Quiet Arcade"],
+         new=["Electric Highway", "Golden Signals (Extended Mix)", "Neon Arcade", "Velvet Highway", "Quiet Arcade"],
+         missing=["Lucky Signals", "Paper Parade", "Broken Parade", "Faded Motel"]),
+    _did("Songs I Found At 3am While Pretending To Study For Finals (Extended Edition)", 36, 48, new=["Paper Lanterns"],
+         removed=["Neon Tides", "Slow Arcade"]),
+    _did("Late Night Drive", 42, 42), _did("Live Sessions", 12, 12)]
 MATCHES = [
     _to_check("GYM ROTATION", "Glass Satellites (Live)", "Kito Vance", 222,
               ("Kito Vance - Glass Satellites (Live at the Harbour)", "Kito Vance", 238, "16 s longer"),
@@ -443,6 +458,24 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.locator("#btn-matches").wait_for(state="hidden")
     for route in ("**/api/matches", "**/api/state/song", "**/api/state/song/link"):
         page.unroute(route)
+
+    problems.where = f"{view}, a run in History"
+    page.route("**/api/jobs/*/changes", lambda r: r.fulfill(json={"playlists": CHANGES}))
+    page.locator("#tab-history").click()
+    opener = page.locator(".run-open").first
+    opener.click()
+    page.get_by_text("Nothing changed in the other 2 playlists.").wait_for()
+    fits(page, problems)
+    big_enough(page, "#history-list button", 44, problems)
+    page.get_by_role("button", name="and 2 more").click()
+    page.get_by_text("Velvet Highway, Quiet Arcade").first.wait_for()
+    page.evaluate("loadHistory()")                              # drawn again, it stays open
+    page.locator(".run-detail .run-playlist").first.wait_for()
+    page.locator(".run-open").first.click()
+    if page.locator(".run-detail").count() or page.locator('.run-open[aria-expanded="true"]').count():
+        problems.add("a run in History doesn't close")
+    page.unroute("**/api/jobs/*/changes")
+    page.locator("#tab-library").click()
 
     problems.where = f"{view}, a question"
     page.locator("#btn-reset-all").click()

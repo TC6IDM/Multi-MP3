@@ -227,6 +227,7 @@ class PlaylistState:
         # deliberately is not (see reset()).
         self.is_new = True
         self._had: set[str] | None = None       # what was downloaded when this run read the playlist
+        self.left: list[dict[str, Any]] = []    # the songs that had a file and left the playlist in this run
         loaded = _read_record(path, logger)
         if loaded is not None:
             self.data.update(loaded)
@@ -391,6 +392,7 @@ class PlaylistState:
                 # Only tracks with something on disk are worth remembering.
                 if old[k].get("file"):
                     removed[k] = dict(old[k], removed_at=now)
+            self.left += [dict(old[k]) for k in gone if old[k].get("file")]
             self.data["tracks"] = fresh
             self.data["total"] = len(fresh)
             self.data["updated_at"] = now

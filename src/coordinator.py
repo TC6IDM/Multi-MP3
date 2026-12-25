@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-from src import aac, acoustid, health, lyrics, removed
+from src import aac, acoustid, health, lyrics, removed, run_report
 from src.chosen import ChosenLinks
 from src.dedupe import DoneIndex
 from src.downloaders.applemusic import AppleMusicDownloader
@@ -292,6 +292,10 @@ class Coordinator:
             for k in totals:
                 totals[k] += int(s.get(k, 0))
         return totals
+
+    def changes(self) -> list[dict[str, Any]]:
+        """What this run did in each playlist."""
+        return run_report.playlists(self.store)
 
     def _log_summary(self) -> None:
         t = self.totals()

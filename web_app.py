@@ -346,6 +346,7 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
     exit_code = CODE_FAILED
     totals: dict[str, int] = {}
     advice: list[str] = []
+    changes: list[dict[str, Any]] | None = None
     input_file = web_file(output_dir, f"input_{job_id}.txt")
     try:
         # The link list rides on the first event so a page that connects (or
@@ -361,22 +362,22 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
         try:
             exit_code = coord.process_all(input_file, job.providers)
         finally:
-            totals, advice = coord.totals(), coord.advice
+            totals, advice, changes = coord.totals(), coord.advice, coord.changes()
     except Exception as e:
         exit_code = CODE_FAILED
         logger.exception(f"💥 The run stopped: {e}")
     finally:
         with suppress(OSError):
             input_file.unlink(missing_ok=True)
-        _end_job(job, exit_code, totals, advice, bus, logger)
+        _end_job(job, exit_code, totals, advice, bus, logger, changes)
 
 
-def _end_job(job: Job, exit_code: int, totals: dict[str, int], advice: list[str],
-             bus: EventBus, logger: logging.Logger) -> None:
+def _end_job(job: Job, exit_code: int, totals: dict[str, int], advice: list[str], bus: EventBus,
+             logger: logging.Logger, changes: list[dict[str, Any]] | None = None) -> None:
     """Tell the page how the run ended, and start the next one."""
     mgr = JobManager()
     job_id = job.job_id
-    finished = mgr.complete_job(job_id, exit_code, totals)
+    finished = mgr.complete_job(job_id, exit_code, totals, changes)
     end = run_end(finished.status if finished else job_status(exit_code), totals, advice)
     bus.push(events.JOB_ENDED[end.status], job_id=job_id, exit_code=exit_code, status=end.status,
              summary=end.summary, title=end.title, counts=totals,
@@ -676,6 +677,15 @@ def api_stop_preview(preview_id: str):
 @app.get("/api/jobs")
 def api_list_jobs():
     return JobManager().get_jobs()
+
+
+@app.get("/api/jobs/{job_id}/changes")
+def api_job_changes(job_id: str):
+    """What a run did in each playlist (#36). `playlists` is null when that wasn't kept."""
+    job = JobManager().get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="That run isn’t in the history any more.")
+    return {"playlists": job.changes}
 
 
 @app.post("/api/queue/resume")

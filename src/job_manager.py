@@ -63,6 +63,7 @@ class Job:
     unavailable: int = 0    # gone or blocked at the source: in the total, never fetched
     total: int = 0
     new: int = 0            # downloaded by this run
+    changes: list[dict[str, Any]] | None = None     # by playlist (src/run_report.py); None: a run from before that
 
     def to_dict(self) -> dict[str, Any]:
         return {f.name: getattr(self, f.name) for f in fields(self)}
@@ -313,7 +314,8 @@ class JobManager:
             except ValueError:
                 return 0
 
-    def complete_job(self, job_id: str, exit_code: int, counts: dict[str, int] | None = None) -> Job | None:
+    def complete_job(self, job_id: str, exit_code: int, counts: dict[str, int] | None = None,
+                     changes: list[dict[str, Any]] | None = None) -> Job | None:
         """Called by the job's own thread once every download has stopped.
 
         Only the current job can end. A call for any other is ignored (None):
@@ -332,6 +334,7 @@ class JobManager:
                 job.unavailable = int(counts.get("unavailable", 0))
                 job.total = int(counts.get("total", 0))
                 job.new = int(counts.get("new", 0))
+                job.changes = changes
                 job.finished_at = time.time()
                 self._current_job_id = None
                 finished = job
@@ -371,7 +374,8 @@ class JobManager:
             return self._jobs.get(job_id)
 
     def get_jobs(self) -> list[dict[str, Any]]:
+        """The newest first, without what each changed: that is asked for one at a time."""
         with self._lock:
-            return [j.to_dict() for j in sorted(
+            return [{k: v for k, v in j.to_dict().items() if k != "changes"} for j in sorted(
                 self._jobs.values(), key=lambda j: j.created_at, reverse=True
             )]

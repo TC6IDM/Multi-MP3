@@ -595,6 +595,9 @@ def _run(client, monkeypatch, code, totals, advice=()):
         def totals(self):
             return totals
 
+        def changes(self):
+            return []
+
     monkeypatch.setattr(web_app, "Coordinator", Coordinator)
     job_id = client.post("/api/jobs", json={"links": LINK}).json()["job_id"]
     queued = client.post("/api/jobs", json={"links": LINK, "speed": "careful"}).json()["job_id"]

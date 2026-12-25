@@ -578,6 +578,22 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
 .table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .table th { text-align: left; font: 600 0.8rem var(--font-ui); color: var(--text-3); padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line-strong); }
 .table td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.table tr.open td { border-bottom: 0; }
+.run-detail td { padding: 0 0 18px; }
+.run-detail .report { margin: 0; }
+.run-detail .report > p { margin: 0; }
+.run-open { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; margin: -4px 0; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.run-open .icon { width: 16px; height: 16px; color: var(--text-3); }
+.run-open[aria-expanded="true"] .icon { transform: rotate(180deg); }
+.run-playlist { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.run-playlist:first-child { padding-top: 0; }
+.run-playlist:last-child { padding-bottom: 0; border-bottom: 0; }
+.run-playlist + p { padding-top: 12px; }
+.run-top { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; gap: 2px 12px; align-items: center; }
+.run-top h3 { font-size: 0.98rem; overflow-wrap: anywhere; }
+.run-playlist dl { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 6px 12px; margin: 8px 0 0 30px; }
+.run-playlist dt { font: 600 0.84rem/1.6 var(--font-ui); color: var(--text-2); }
+.run-playlist dd { margin: 0; color: var(--text-3); overflow-wrap: anywhere; }
 .status-chip { font: 600 0.78rem var(--font-ui); padding: 2px 8px; white-space: nowrap; }
 
 /* ── System ── */
@@ -755,6 +771,11 @@ main.has-player { padding-bottom: var(--player-room); }
   .table thead { display: none; }
   .table tr { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .table td { border: 0; padding: 2px 0; }
+  .table tr.open { border-bottom: 0; }
+  .table tr.run-detail { display: block; }
+  .run-top > .muted { grid-column: 2; }
+  .run-playlist dl { grid-template-columns: minmax(0, 1fr); gap: 0; margin-left: 0; }
+  .run-playlist dd { margin-bottom: 8px; }
   .table .num { font-family: var(--font-text); font-size: 1em; }
   /* The head isn't there, so each value says what it is */
   .table td[data-label]::before { content: attr(data-label) " "; color: var(--text-3); font: 600 0.78rem var(--font-ui); }
@@ -783,6 +804,7 @@ main.has-player { padding-bottom: var(--player-room); }
   .link-row .link-label { min-height: 44px; }
   .lane-toggle { min-height: 44px; }
   .raw-editor summary, .run-log summary { padding: 12px 0; line-height: 20px; }
+  .run-open { min-height: 44px; }
   .match-row a, .as-link { min-height: 44px; display: inline-flex; align-items: center; }
   .report-track a { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
   .switch { width: 44px; height: 26px; }
