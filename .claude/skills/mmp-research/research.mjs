@@ -4,8 +4,8 @@
 //
 //   node research.mjs setup                make the research folder; hide it from git through .git/info/exclude, or show it when TRACK
 //   node research.mjs pace                 the budget verdict and what to do next (GO / SMALL / WRAP / STOP / UNKNOWN)
-//   node research.mjs wait [--under 60]    block until the verdict is GO again (and the 5-hour figure under the line), in chunks of at most 55 minutes
-//   node research.mjs wait --once          ONE chunk of at most 55 minutes, then exit: 0 at GO, 10 still waiting (run it in the
+//   node research.mjs wait [--under 60]    block until the verdict is GO again (and the 5-hour figure under the line), in chunks of at most 50 minutes
+//   node research.mjs wait --once          ONE chunk of at most 50 minutes, then exit: 0 at GO, 10 still waiting (run it in the
 //                                          background, so its exit wakes the chat; start the next one until GO)
 //   node research.mjs refresh              cache every issue title (number, state, title, labels) for duplicate checks
 //   node research.mjs dup <words...>       likely duplicates: the cache, then GitHub's own title search
@@ -125,8 +125,8 @@ if (cmd === 'setup') {
   const p = pace();
   out(p.line); out(`VERDICT: ${p.verdict}`); out(`DO: ${ADVICE[p.verdict]}`);
   if (!['GO', 'SMALL'].includes(p.verdict) && p.resumeInSeconds != null) {
-    const d = Math.max(60, Math.min(3300, p.resumeInSeconds));
-    out(`PAUSE: the ${p.binding} limit resets in ${Math.round(p.resumeInSeconds / 60)} min. Wake the chat every 55 minutes at most, never one long wait: under /loop, ScheduleWakeup delaySeconds=${d} with the same prompt; otherwise run \`node research.mjs wait --once\` in the background (its exit wakes the chat). Each wake: pace; not GO, start the next.`);
+    const d = Math.max(60, Math.min(3000, p.resumeInSeconds));
+    out(`PAUSE: the ${p.binding} limit resets in ${Math.round(p.resumeInSeconds / 60)} min. Wake the chat every 50 minutes at most, never one long wait: under /loop, ScheduleWakeup delaySeconds=${d} with the same prompt; otherwise run \`node research.mjs wait --once\` in the background (its exit wakes the chat). Each wake: pace; not GO, start the next.`);
   }
 } else if (cmd === 'wait') {
   // The reading can stay stale after a reset (nothing refreshes the status line while the session waits),
@@ -142,7 +142,7 @@ if (cmd === 'setup') {
     if (p.verdict !== 'UNKNOWN' && p.resumeInSeconds != null) resetAt = Date.now() + p.resumeInSeconds * 1000;
     if (p.verdict !== 'UNKNOWN' && resetAt !== null && Date.now() >= resetAt) { out(`the reset time has passed (reading still says: ${p.line}); carry on and pace again after the first step`); process.exit(0); }
     const left = resetAt !== null ? Math.ceil((resetAt - Date.now()) / 1000) : 1800;
-    const s = Math.max(60, Math.min(3300, left));
+    const s = Math.max(60, Math.min(3000, left));
     out(`${new Date().toISOString()} ${p.verdict}: waiting ${Math.round(s / 60)} min (${p.line})`);
     await sleep(s * 1000);
   }

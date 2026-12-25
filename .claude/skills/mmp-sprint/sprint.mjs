@@ -91,7 +91,7 @@ import { readAnswer } from '../../hooks/permission-rules.mjs';
 import { ensureKeepAwake } from './keep-awake.mjs';
 
 import { REPO, REPO_NAME, OWNER, PROJECT, MILESTONE_ORDER as MILESTONES, LINKED_REPOS, linkedRepoOf, NAME, PREFIX, NEEDS_LIVE_TEXT } from './repo.mjs';
-import { windDownLines, STALE_HOURS, LOOP_STALE_HOURS, DEFAULT_SMALL_AT, DEFAULT_NEW_AT, DEFAULT_STOP_AT, DEFAULT_WEEKLY_NEW_AT, DEFAULT_WEEKLY_STOP_AT, FABLE_LINES, LARGE_WEEKLY_UNDER, DEFAULT_ISSUE_COST, defaultLines, largeSessionAt, until, judge, isLarge, largeAllowed, averageCost, finishRefusal, takenAway, USAGE_FIELD, MEASURED_AFTER, issueUsage, usageNote, sizeAverages, expectedCost, misSized, readingLine, usageLines, decisionsComment, ANSWERERS, answersSince, answeredTexts, openQuestions, outsideQuestions, numberQuestions, nowLine, stopReason, wakeAt, pauseLine, withDone, findStalls, stallSummary, transcriptSince, takeable, nothingLeft, TIERS, HANDED_OFF, WATCHED, WATCHED_LABEL, watchedLines, sprintRecord, readRecord, resumableSprint, resumeState, closedSettles, answerPrs, ciResult, bodyDue, labelChanges, sameBody, owedReviews, checksFor, dryWake, DRY_AFTER, clarifyComment, needsClarify, LOCK_FILE, conflictPlan } from './verdict.mjs';
+import { CACHE_WAIT, cacheReturn, cacheLine, windDownLines, STALE_HOURS, LOOP_STALE_HOURS, DEFAULT_SMALL_AT, DEFAULT_NEW_AT, DEFAULT_STOP_AT, DEFAULT_WEEKLY_NEW_AT, DEFAULT_WEEKLY_STOP_AT, FABLE_LINES, LARGE_WEEKLY_UNDER, DEFAULT_ISSUE_COST, defaultLines, largeSessionAt, until, judge, isLarge, largeAllowed, averageCost, finishRefusal, takenAway, USAGE_FIELD, MEASURED_AFTER, issueUsage, usageNote, sizeAverages, expectedCost, misSized, readingLine, usageLines, decisionsComment, ANSWERERS, answersSince, answeredTexts, openQuestions, outsideQuestions, numberQuestions, nowLine, stopReason, wakeAt, pauseLine, withDone, findStalls, stallSummary, transcriptSince, takeable, nothingLeft, TIERS, HANDED_OFF, WATCHED, WATCHED_LABEL, watchedLines, sprintRecord, readRecord, resumableSprint, resumeState, closedSettles, answerPrs, ciResult, bodyDue, labelChanges, sameBody, owedReviews, checksFor, dryWake, DRY_AFTER, clarifyComment, needsClarify, LOCK_FILE, conflictPlan } from './verdict.mjs';
 // Values a repo may leave out of its config.mjs (DEVICE_LABEL, CHECKS): read by name, so none is an error.
 import * as config from './repo.mjs';
 const DIR = join(tmpdir(), `${PREFIX}-sprint`);
@@ -876,10 +876,11 @@ if (action === 'budget') {
   if (s) { record(s, u, 'budget'); writeState(s); }
   dropIfLost(s);
   ciNews(s);
+  await cacheNews(s);
   console.log(j.line);
   if (j.verdict !== 'GO' && j.verdict !== 'SMALL' && j.resumeInSeconds !== null) {
     console.log(`the ${j.binding} limit resets in ${Math.round(j.resumeInSeconds / 60)} min (resumeInSeconds=${j.resumeInSeconds})`);
-    const delay = Math.max(60, Math.min(3300, j.resumeInSeconds));
+    const delay = Math.max(60, Math.min(CACHE_WAIT, j.resumeInSeconds));
     if (s && !s.loop) console.log(NO_LOOP);
     else if (s) console.log(`WAKE: run \`sprint.mjs wake ${delay}\`, then ScheduleWakeup delaySeconds=${delay} (the PR then names the next wake-up)`);
   }
@@ -1177,10 +1178,34 @@ if (action === 'wind-down') {
   process.exit(0);
 }
 
+// This checkout's Claude Code transcripts' folder, or null.
+function transcriptDir() {
+  const projects = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
+  const slug = sh('git', ['rev-parse', '--show-toplevel']).replace(/[^A-Za-z0-9]/g, '-').toLowerCase();
+  try { const dir = readdirSync(projects).find(d => d.toLowerCase() === slug); return dir ? join(projects, dir) : null; } catch { return null; }
+}
+
+// Once after each wake: was the prompt cache still warm? From the newest transcript, this session's own
+// (claude-workflow#34). A nicety: nothing here ever stops the sprint.
+async function cacheNews(s) {
+  if (!s?.loop || !s.nextWake || Date.parse(s.nextWake) > Date.now() || s.cacheSaid === s.nextWake) return;
+  s.cacheSaid = s.nextWake;
+  writeState(s);
+  try {
+    const dir = transcriptDir();
+    if (!dir) return;
+    const newest = readdirSync(dir).filter(f => f.endsWith('.jsonl')).map(f => ({ f, at: statSync(join(dir, f)).mtimeMs })).sort((a, b) => b.at - a.at)[0];
+    if (!newest) return;
+    const line = cacheLine(cacheReturn(await transcriptSince(join(dir, newest.f), Date.now() - 6 * 3600e3)));
+    if (line) console.log(line);
+  } catch { /* no transcript to read: say nothing */ }
+}
+
 // What to take next. `next` prints it, and so do `finish`, `skip` and `handoff` at their end, so
 // the loop goes from one issue to the next without a turn of its own for `next` (each turn
 // re-reads the whole conversation, the largest cost of a long sprint).
 async function listNext(s) {
+  await cacheNews(s);
   if (s?.windDown) {
     for (const line of windDownLines(s)) console.log(line);
     return;
@@ -1626,7 +1651,11 @@ if (action === 'wake') {
   if (!s.loop) { console.log(NO_LOOP); process.exit(1); }
   const seconds = Number(args[1]);
   if (!(seconds > 0)) { console.log('usage: sprint.mjs wake <seconds> (the delaySeconds about to go to ScheduleWakeup)'); process.exit(1); }
-  s.nextWake = wakeAt({ wakeIn: String(Math.round(seconds)) });
+  // Never past the prompt cache's hour (claude-workflow#34): a longer wait is a chain of these.
+  const wait = Math.min(CACHE_WAIT, Math.round(seconds));
+  if (wait < seconds) console.log(`${seconds} s would let the prompt cache go cold: ScheduleWakeup delaySeconds=${wait} instead, and again at that wake`);
+  s.nextWake = wakeAt({ wakeIn: String(wait) });
+  s.activeAt = new Date().toISOString();
   writeState(s);
   const at = s.pausedAt && !s.external ? s.pr ?? openPr(s.branch)?.number : null;
   if (at) {
