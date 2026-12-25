@@ -415,6 +415,11 @@ def _spotdl_found(_minute: int) -> bool:
     return bool(spotdl_command())
 
 
+def _songs_folder() -> str:
+    """Where the songs go, in words that mean something to the person: a path inside Docker doesn't."""
+    return "downloads, in the app's folder" if maintenance.in_docker() else str(DEFAULT_OUTPUT)
+
+
 @app.get("/api/status")
 def api_status():
     mgr = JobManager()
@@ -427,6 +432,7 @@ def api_status():
         "queue": [{"job_id": j.job_id, "links": len(j.links), "providers": j.providers,
                    "speed": j.speed, "created_at": j.created_at} for j in mgr.queued()],
         "queue_paused": mgr.queue_paused,
+        "songs_folder": _songs_folder(),
         "spotdl": spotdl,
         "deno": deno,
         "notices": maintenance.missing_tools(spotdl, deno),
@@ -838,6 +844,7 @@ def api_cover(name: str):
 @app.get("/api/system")
 def api_system(check: bool = False):
     info = maintenance.versions()
+    info["songs_folder"] = _songs_folder()
     if check:
         info["yt_dlp_latest"] = maintenance.latest_ytdlp()
     # Providers whose last run failed far more than usual — the sign of a

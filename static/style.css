@@ -271,6 +271,10 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .parse-preview strong { color: var(--text); }
 .pp-count { display: inline-flex; gap: 4px; align-items: center; }
 
+/* A click takes the whole path, to paste into Explorer */
+.songs-in { margin: 24px 0 0; color: var(--text-2); font-size: 0.88rem; }
+.songs-in strong { color: var(--text); font-weight: 600; overflow-wrap: anywhere; user-select: all; }
+.songs-in + .run-bar { margin-top: 12px; }
 .run-bar {
   position: sticky; bottom: 0; z-index: var(--z-run-bar);
   margin: 24px calc(-1 * var(--gutter)) 0; padding: 14px var(--gutter);
@@ -460,7 +464,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 8px 24px; margin: 0; }
 .facts dt { color: var(--text-3); font: 600 0.88rem var(--font-ui); }
-.facts dd { margin: 0; }
+.facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .sys-block { padding: 20px 0; border-top: 1px solid var(--line); }
 .sys-block:first-of-type { border-top: 0; padding-top: 0; }
 .sys-block p { color: var(--text-2); max-width: 64ch; margin: 6px 0 12px; }

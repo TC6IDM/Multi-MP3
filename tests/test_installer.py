@@ -1,7 +1,11 @@
 """setup.ps1 and the Windows installer (#269), read as text: installer.yml really runs them."""
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 ISS = (ROOT / "installer" / "multi-mp3.iss").read_text(encoding="utf-8")
@@ -34,6 +38,25 @@ def test_uninstalling_leaves_what_is_the_persons_own():
     assert deleted and "{app}\\.venv" in deleted
     assert not [d for d in deleted if re.search(r"links|\.env$|downloads|[*?]", d)]
     assert "Type: dirifempty; Name: \"{app}\"" in ISS and 'filesandordirs; Name: "{app}"' not in ISS
+
+
+@pytest.mark.skipif(shutil.which("powershell") is None, reason="needs Windows PowerShell")
+@pytest.mark.parametrize("documents, music", [
+    ("C:\\Users\\Zoe\\Documents", "C:\\Users\\Zoe\\Documents\\Multi-MP3"),
+    ("C:\\Users\\Zoe\\OneDrive\\Documents", "C:\\Users\\Zoe\\Music\\Multi-MP3")])
+def test_new_songs_go_to_documents_but_not_into_onedrive(documents, music):
+    function = re.search(r"^function Get-MusicFolder \{.+?^\}", SETUP, re.M | re.S)
+    assert function
+    script = function[0].replace('[Environment]::GetFolderPath("MyDocuments")', f"'{documents}'")
+    said = subprocess.run(["powershell", "-NoProfile", "-Command",
+                           f"$env:USERPROFILE = 'C:\\Users\\Zoe'\n{script}\nGet-MusicFolder"],
+                          capture_output=True, text=True, timeout=60)
+    assert said.stdout.strip() == music
+
+
+def test_a_set_up_that_exists_keeps_its_folder():
+    assert 'if (-not $Music -and -not (Test-Path "downloads")) { $Music = Get-MusicFolder }\n' \
+           '    if ($Music -and -not (Test-Path ".env")) {' in SETUP
 
 
 def test_what_is_fetched_is_pinned():

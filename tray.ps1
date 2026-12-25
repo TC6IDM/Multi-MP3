@@ -142,7 +142,7 @@ finally {
 }
 if ($script:died) {
     if (-not $QuitAfter) {
-        Show-Message "$name stopped by itself. The end of downloads\.web\server.log says why." "OK" "Error" | Out-Null
+        Show-Message "$name stopped by itself. The end of .web\server.log, in the songs' folder, says why." "OK" "Error" | Out-Null
     }
     exit 1
 }

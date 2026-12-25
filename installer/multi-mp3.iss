@@ -83,13 +83,25 @@ begin
   Result := FileExists(ExpandConstant('{app}\.venv\Scripts\python.exe'));
 end;
 
+{ The same as in setup.ps1. OneDrive would upload every song }
+function MusicFolder: String;
+begin
+  Result := ExpandConstant('{param:music}');
+  if Result <> '' then
+    Exit;
+  Result := ExpandConstant('{userdocs}');
+  if Pos('onedrive', Lowercase(Result)) > 0 then
+    Result := ExpandConstant('{%USERPROFILE}\Music');
+  Result := Result + '\Multi-MP3';
+end;
+
 procedure InitializeWizard;
 begin
   MusicPage := CreateInputDirPage(wpSelectDir, 'Where should the music go?',
     'Each playlist gets a folder of its own in here.',
     'Uninstalling Multi-MP3 never touches this folder.', False, 'Multi-MP3');
   MusicPage.Add('');
-  MusicPage.Values[0] := ExpandConstant('{param:music|{%USERPROFILE}\Music\Multi-MP3}');
+  MusicPage.Values[0] := MusicFolder;
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;

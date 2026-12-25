@@ -6,8 +6,8 @@ From nothing to songs on your iPhone. It takes about 15 minutes, most of it wait
 
 No terminal, no Docker. The first start fetches what the app needs (Python, spotdl, ffmpeg), which takes a few minutes and about half a gigabyte. All of it stays in the app's own folder.
 
-1. Download **Multi-MP3-setup.exe** from the [Releases page](https://github.com/TC6IDM/Multi-MP3/releases) and open it. Windows doesn't know the program yet and warns about it: **More info → Run anyway**. It asks where the music should go, and then opens the app.
-2. No installer on that page? On the [front page](https://github.com/TC6IDM/Multi-MP3) choose **Code → Download ZIP**, unpack it into a folder that can stay, and double-click **Multi-MP3.cmd** in it. The songs then go to `downloads` in that folder.
+1. Download **Multi-MP3-setup.exe** from the [Releases page](https://github.com/TC6IDM/Multi-MP3/releases) and open it. Windows doesn't know the program yet and warns about it: **More info → Run anyway**. It asks where the music should go (it proposes `Documents\Multi-MP3`), and then opens the app.
+2. No installer on that page? On the [front page](https://github.com/TC6IDM/Multi-MP3) choose **Code → Download ZIP**, unpack it into a folder that can stay, and double-click **Multi-MP3.cmd** in it. The songs then go to `Documents\Multi-MP3`.
 
 The app is the small icon by the clock: click it to open the page, right-click it to quit. Go on with [step 3](#3-download-a-playlist).
 
@@ -57,7 +57,9 @@ The last line is the one to use every time (on Mac and Linux: `./web.sh`). On Wi
 
 Start with a small playlist. A few hundred songs take a while, because every service limits how fast anyone may download.
 
-The songs are in the `downloads` folder, one folder per playlist, named `(0001) Song.m4a`. Run the same playlist again any time: only new songs are downloaded, and songs that left the playlist move to `downloads/_removed`.
+**Links** says where the songs are saved, just above the Download button. There is one folder per playlist, with songs named `(0001) Song.m4a`. Run the same playlist again any time: only new songs are downloaded, and songs that left the playlist move to `_removed`.
+
+To save them somewhere else: close the app, move everything in that folder to the new one (the hidden folders too, they remember what is done), put `OUTPUT_DIR=D:/Music/Multi-MP3` in the file `.env` in the app's folder, and start the app again. On Windows, `Documents\Multi-MP3` becomes `Music\Multi-MP3` when OneDrive backs up your documents, so that it doesn't upload every song.
 
 ## 4. Copy it to your iPhone
 

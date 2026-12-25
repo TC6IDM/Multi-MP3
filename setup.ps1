@@ -11,7 +11,7 @@ after an update, or when it was interrupted: what is there already is kept.
 ./setup.ps1
 
 .EXAMPLE
-./setup.ps1 -Music "D:\Music\Multi-MP3"     # where the songs go, if there is no .env yet
+./setup.ps1 -Music "D:\Music\Multi-MP3"     # where the songs go, if there is no .env yet. Otherwise Documents\Multi-MP3
 #>
 param(
     [string]$Music,
@@ -71,6 +71,14 @@ function Invoke-Uv([string]$what) {
     if ($LASTEXITCODE) { throw "That didn't work: $what. The lines above say why." }
 }
 
+# The installer proposes the same one (installer/multi-mp3.iss)
+function Get-MusicFolder {
+    $documents = [Environment]::GetFolderPath("MyDocuments")
+    # OneDrive has taken it over: it would upload every song, and hold on to files we still change
+    if (-not $documents -or $documents -like "*OneDrive*") { $documents = Join-Path $env:USERPROFILE "Music" }
+    Join-Path $documents "Multi-MP3"
+}
+
 Push-Location $root
 try {
     $running = Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith("$root\.", "OrdinalIgnoreCase") }
@@ -99,13 +107,15 @@ try {
     Invoke-Uv "Installing spotdl, for Spotify" pip install --python .venv-spotdl -r requirements-spotdl.txt
     Remove-Item $env:UV_CACHE_DIR -Recurse -Force -ErrorAction SilentlyContinue
 
+    # A set-up from before this keeps its folder: "downloads", beside the app
+    if (-not $Music -and -not (Test-Path "downloads")) { $Music = Get-MusicFolder }
     if ($Music -and -not (Test-Path ".env")) {
         New-Item -ItemType Directory -Force $Music | Out-Null
         $path = $Music.Replace("\", "/").Replace("'", "\'")
         # Without the mark at the start that Set-Content writes: it would be part of the first name
         [IO.File]::WriteAllText((Join-Path $root ".env"), "# Where the songs go. .env-example has every setting`r`nOUTPUT_DIR='$path'`r`n")
     }
-    Write-Host "Multi-MP3 is ready." -ForegroundColor Green
+    Write-Host "Multi-MP3 is ready. The Links tab says where the songs are saved." -ForegroundColor Green
 }
 catch {
     Write-Host "$_" -ForegroundColor Red

@@ -185,6 +185,15 @@ def test_a_missing_tool_is_told_about_before_a_run(client, monkeypatch):
     assert ["spotdl" in said[0], "Deno" in said[1], len(said)] == [True, True, 2]
 
 
+def test_the_page_says_where_the_songs_are_saved(client, monkeypatch):
+    from src import maintenance
+    for path in ("/api/status", "/api/system"):
+        assert client.get(path).json()["songs_folder"] == str(web_app.DEFAULT_OUTPUT)
+    # "/app/downloads" is nowhere to be found on the computer Docker runs on
+    monkeypatch.setattr(maintenance, "in_docker", lambda: True)
+    assert client.get("/api/status").json()["songs_folder"] == "downloads, in the app's folder"
+
+
 def test_status_reports_tooling(client):
     s = client.get("/api/status").json()
     assert {"spotdl", "deno", "speeds", "queue"} <= set(s)

@@ -61,6 +61,7 @@
 
   <div id="env-warnings"></div>
 
+  <p id="songs-in" class="songs-in" hidden>Songs are saved in <strong id="songs-folder"></strong></p>
   <div class="run-bar">
     <fieldset id="provider-chips">
       <legend>From</legend>
@@ -449,6 +450,8 @@ async function pollStatus() {
   try { s = await api('/api/status'); } catch (_) { return; }
   lastStatus = s;
   renderEnvWarnings(s);
+  setText($('songs-folder'), s.songs_folder);
+  $('songs-in').hidden = !s.songs_folder;
   renderQueue(s.queue || [], s.queue_paused);
   // Opened on System, that tab draws before the first poll has answered.
   if (!$('panel-system').hidden) renderNotifyButton();
@@ -1894,6 +1897,7 @@ async function loadSystem(check) {
   const dl = $('sys-facts');
   dl.textContent = '';
   const fact = (k, val) => { dl.appendChild(mk('dt', '', k)); dl.appendChild(mk('dd', 'num', val)); };
+  fact('Songs are saved in', v.songs_folder);
   let yt = v.yt_dlp || '—';
   if (v.restart_required) yt += ` (running ${v.yt_dlp_loaded} until the app restarts)`;
   if (v.yt_dlp_latest) yt += v.yt_dlp_latest === v.yt_dlp ? ' — up to date' : ` — ${v.yt_dlp_latest} available`;
@@ -1917,8 +1921,8 @@ async function loadRemoved() {
   try { removedSongs = await api('/api/system/removed'); } catch (e) { setText($('removed-text'), e.message); return; }
   const r = removedSongs;
   setText($('removed-text'), r.songs
-    ? `${plural(r.songs, 'song')} (${fmtBytes(r.bytes)}) that left their playlists are kept in downloads/_removed. A song that is added to its playlist again comes back from there.`
-    : 'Songs that leave a playlist are kept in downloads/_removed, not deleted. There are none now.');
+    ? `${plural(r.songs, 'song')} (${fmtBytes(r.bytes)}) that left their playlists are kept in _removed, in the songs’ folder. A song that is added to its playlist again comes back from there.`
+    : 'Songs that leave a playlist are kept in _removed, in the songs’ folder, not deleted. There are none now.');
   $('removed-some').hidden = !r.songs;
   $('removed-folders').replaceChildren(...r.folders.map(f => {
     const li = mk('li');
