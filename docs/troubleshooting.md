@@ -7,8 +7,16 @@ The **System** tab shows which tools the app found and their versions. **Failed 
 **The installer says "Multi-MP3 isn't complete yet"**
 Something couldn't be downloaded. Open Multi-MP3 from the Start menu: it offers to try again, and says in its window what went wrong.
 
-**"spotdl not found"**
-Without Docker, spotdl needs its own environment. Run the two `.venv-spotdl` lines from [Getting started](getting-started.md#2-start-it). YouTube and SoundCloud work without it.
+**"spotdl not found", or "spotdl isn't working"**
+Until spotdl works again, the app reads a Spotify playlist from Spotify's own page and searches YouTube for each song. That page shows the first 100 songs of a playlist (ten of an artist), so songs further down wait. Nothing leaves your playlists meanwhile.
+
+To set spotdl up again:
+
+- With the installer: close the app, delete the folder `.venv-spotdl` inside its folder and open it again. It offers to complete itself.
+- Without Docker: delete `.venv-spotdl`, then run its two lines from [Getting started](getting-started.md#2-start-it).
+- With Docker: get the newest version, then `docker compose up -d --build web`.
+
+If it still fails, Spotify has probably changed something, and spotdl needs an update from its makers.
 
 **ffmpeg is "not found" on the System tab**
 Install it (`./setup.ps1` in the app's folder, or `winget install Gyan.FFmpeg`), open a new terminal and start the app from there. Without it most downloads fail, and the volume isn't evened out.

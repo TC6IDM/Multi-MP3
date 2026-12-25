@@ -18,6 +18,10 @@ steps, in the order they have to happen:
     8. _tidy             final names
     9. the done index, the health count, tags and volume, the cover, the page
 
+spotdl that never got as far as listing the songs (not installed, broken by an
+update) is done without: _without_spotdl reads Spotify's own page and searches
+YouTube for every song still to do, with 1-3 before it and 6-9 after it (#48).
+
 Whatever happens on the way, the page is told how the link ended.
 """
 
@@ -35,6 +39,7 @@ from typing import Any
 from src import health
 from src.covers import save_cover
 from src.dedupe import DoneIndex, copy_duplicate
+from src.downloaders import spotify_page
 from src.downloaders.base import GONE
 from src.downloaders.spotdl_output import read_errors
 from src.downloaders.spotify import SearchError, SpotifyDownloader, link_kind
@@ -76,6 +81,9 @@ class _Link:
     ended: float = 0
     errors_file: Path | None = None
     matches: dict[str, dict[str, Any]] = field(default_factory=dict)    # by track: what our own search found
+    # Set by _without_spotdl
+    searched: bool = False                          # spotdl had no part in this
+    reasons: dict[str, str] = field(default_factory=dict)               # by track: why there is no file
 
 
 class SpotifyLane:
@@ -95,6 +103,8 @@ class SpotifyLane:
         self._lock = threading.Lock()
         self._downloaded = 0
         self._failures: list[str] = []
+        self._searched = 0              # links done without spotdl
+        self.advice: list[str] = []     # for the end of the run
 
     def run(self, links: list[str]) -> list[LinkResult]:
         links = once_each(PROVIDER, links, self.logger)
@@ -111,6 +121,11 @@ class SpotifyLane:
                 results.append(future.result())
                 self.progress.advance(task_name)
         health.record(self.output_dir, PROVIDER, self._downloaded, self._failures)
+        if self._searched:
+            self.advice.append(f"spotdl isn't working: {self._searched} Spotify playlist(s) had their songs searched "
+                               f"for on YouTube instead. Set spotdl up again: docs/troubleshooting.md, "
+                               f"“spotdl isn't working”")
+            self.logger.warning(f"🩺 {self.advice[-1]}")
         return results
 
     def run_link(self, url: str, index: int, total: int) -> LinkResult:
@@ -170,8 +185,12 @@ class SpotifyLane:
             ln.ended = time.time()
             if ln.exit_code not in (0, 130, GONE):
                 self.logger.warning(f"spotdl exited with code {ln.exit_code}")
-            if ln.st is not None and not ln.refused and not self.cancel.is_set():
+            if self.cancel.is_set() or ln.refused:
+                return
+            if ln.st is not None:
                 self._recover(ln)
+            elif ln.exit_code not in (0, 130, GONE) and self.downloader.keeps_a_record():
+                self._without_spotdl(ln)
         except Exception as e:
             self.logger.error(f"💥 {PROVIDER} error on {ln.url}: {e}")
             ln.exit_code = 1
@@ -183,12 +202,45 @@ class SpotifyLane:
             ln.refused = True
             raise                   # the caller tells spotdl to stop, and says why
 
+    def _without_spotdl(self, ln: _Link) -> None:
+        """spotdl never listed the songs. Spotify's own page does, and YouTube has them."""
+        self.logger.warning(f"⚠️ spotdl couldn't read {ln.url.split('?')[0]}. "
+                            f"Reading Spotify's page and searching YouTube for its songs instead")
+        try:
+            songs = spotify_page.read_songs(ln.url)
+        except (spotify_page.PageError, OSError) as e:
+            self.logger.error(f"❌ {LABEL}: that didn't work either: {e}")
+            return
+        ln.searched = True
+        with self._lock:
+            self._searched += 1
+        try:
+            if self._prepare(ln, songs).get("abort"):
+                return
+        except Exception:
+            ln.refused = True
+            raise
+        if len(songs) >= spotify_page.SHOWN:
+            self.logger.warning(f"⚠️ {ln.name}: Spotify's page shows only the first {len(songs)} songs. "
+                                f"New ones further down wait until spotdl works again")
+        ln.exit_code = 0            # from here on it is about the songs, not about spotdl
+        by_key = {t["key"]: t for t in ln.tracks}
+        self._search(ln, [(t.get("id") or "", t) for t in map(by_key.get, ln.todo) if t is not None])
+        ln.ended = time.time()
+
     def _prepare(self, ln: _Link, songs: list[dict[str, Any]]) -> dict[str, Any]:
         """spotdl has read the playlist and handed over its songs (see
         spotdl_runner.py). Get everything ready, and say which it can skip."""
         own_folder = self.downloader.folder_for(songs, ln.kind)
         ln.name = self.downloader.list_name(songs, ln.kind, ln.name)
         ln.tracks = self.downloader.tracks_from_songs(songs, ln.kind)
+        before = self.store.open(PROVIDER, ln.url)
+        known = not before.is_new
+        if ln.searched and known:
+            # The page is only good for what it adds. Its name for the playlist could
+            # differ from spotdl's in a space, which is another folder.
+            own_folder = before.folder or own_folder
+            ln.tracks = spotify_page.with_known(ln.tracks, before.ordered(), numbered=ln.kind == "playlist")
         st, tidied = self._open_record(ln, own_folder)
         ln.st = st                  # from here on _settle has something to put right
         copied = self._copy_duplicates(st, ln.folder)
@@ -198,7 +250,7 @@ class SpotifyLane:
         ln.todo = [t["key"] for t in st.ordered() if t.get("status") not in SETTLED and t["key"] not in ln.stuck]
         # The first song's artwork stands for the playlist. Fetched at the end:
         # spotdl is waiting for this answer, and a slow picture took 15 s of it (#112).
-        ln.cover_url = songs[0].get("cover_url") if songs else None
+        ln.cover_url = songs[0].get("cover_url") if songs and not (ln.searched and known) else None
 
         note = f" ({copied} copied from other playlists)" if copied else ""
         if tidied.note():
@@ -266,6 +318,11 @@ class SpotifyLane:
                 there = self.downloader.match_files(ln.folder, ln.tracks)
                 places = [t for t in places if t["key"] in ln.todo and t["key"] not in there]
             targets += [(tid, t) for t in places]
+        if targets:
+            self._search(ln, targets)
+
+    def _search(self, ln: _Link, targets: list[tuple[str, dict[str, Any]]]) -> None:
+        """Search YouTube for these songs, one after the other: (Spotify's id, track)."""
         if not targets:
             return
         # Same numbering as spotdl's {list-position} / {track-number}.
@@ -277,7 +334,8 @@ class SpotifyLane:
         def say(msg: str) -> None:
             emit("log", {"line": msg})
 
-        say(f"🔁 {len(targets)} track(s) failed — retrying via YouTube search...")
+        say(f"🔁 {len(targets)} track(s) to search for on YouTube" if ln.searched else
+            f"🔁 {len(targets)} track(s) failed — retrying via YouTube search...")
         recovered = unanswered = 0
         for i, (tid, t) in enumerate(targets, start=1):
             if self.cancel.is_set():
@@ -304,20 +362,27 @@ class SpotifyLane:
                 recovered += 1
                 ln.matches[t["key"]] = found.record()
                 emit("track_complete", {"title": title, "recovered": True, "match": found.record()})
-            else:
-                emit("track_failed", {
-                    "track_id": tid, "title": title,
-                    "error": f"spotdl's YouTube video wouldn't download, and {why}",
-                })
+            elif not self.cancel.is_set():
+                reason = (f"spotdl isn't working, and a search found {why}" if ln.searched and why.startswith("no")
+                          else f"spotdl isn't working, and {why}" if ln.searched
+                          else f"spotdl's YouTube video wouldn't download, and {why}")
+                if ln.searched:
+                    ln.reasons[t["key"]] = reason
+                emit("track_failed", {"track_id": tid, "title": title, "error": reason})
             if unanswered >= SEARCH_FAILURES and i < len(targets):
                 msg = (f"⚠️ YouTube isn't answering searches ({why}) — leaving the other "
-                       f"{len(targets) - i} failed track(s) for the next run")
+                       f"{len(targets) - i} {'' if ln.searched else 'failed '}track(s) for the next run")
                 say(msg)
                 self.logger.warning(msg)
+                if ln.searched:
+                    ln.reasons |= {t["key"]: "Not searched for: YouTube stopped answering" for _, t in targets[i:]}
                 break
-        say(f"🔁 Recovered {recovered}/{len(targets)} previously failed track(s)")
         # One line in the global log so the run summary still reflects it
-        self.logger.info(f"🔁 recovered {recovered}/{len(targets)} failed track(s)")
+        if ln.searched:
+            self.logger.info(f"🔁 {ln.name}: found {recovered}/{len(targets)} song(s) on YouTube")
+        else:
+            say(f"🔁 Recovered {recovered}/{len(targets)} previously failed track(s)")
+            self.logger.info(f"🔁 recovered {recovered}/{len(targets)} failed track(s)")
 
     # ── Afterwards ───────────────────────────────────────────────────
 
@@ -338,7 +403,7 @@ class SpotifyLane:
         self.downloader.reconcile(st, ln.folder, ln.tracks, ln.started, ln.errors_file,
                                   completed=not stopped and ln.exit_code != 130,
                                   check_truncation=stopped or ln.exit_code != 0, stuck=ln.stuck,
-                                  written_since=ln.ended - 30 if stopped else 0, matches=ln.matches)
+                                  written_since=ln.ended - 30 if stopped else 0, matches=ln.matches, reasons=ln.reasons)
         restored = self.downloader.restore_stale(st, ln.folder, ln.tracks)
         if restored:
             self.logger.info(f"📦 Put back {restored} old cop{'y' if restored == 1 else 'ies'} "
@@ -347,7 +412,8 @@ class SpotifyLane:
         with self.store.folder_lock:
             self._tidy(ln, st, foreign_files(self.store, st))
         self.done_index.add_all(st)
-        self._count_health(st, ln.todo)
+        if not ln.searched:         # says nothing about spotdl's yt-dlp
+            self._count_health(st, ln.todo)
         self.finisher.submit_playlist(st)
         write_playlist(st, self.logger)
         save_cover(st, ln.cover_url, self.logger, self.cancel)

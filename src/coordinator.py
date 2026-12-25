@@ -142,6 +142,8 @@ class Coordinator:
         # Once it runs, a lane tells the page itself how each of its links ended,
         # also when something in it breaks.
         results = provider_lane.run(links)
+        if isinstance(provider_lane, SpotifyLane):
+            self.advice += provider_lane.advice
         worst = max((r.code for r in results if r.code != CODE_GONE), default=CODE_OK)
         self.logger.info(f"🏁 {provider} lane done (worst code: {worst})")
         return results

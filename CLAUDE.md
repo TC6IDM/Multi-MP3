@@ -141,6 +141,7 @@ main.py / web_app.py
 | `src/downloaders/ytdlp_engine.py` | yt-dlp as a library: resolve → reconcile → queue → workers → staging → promote. |
 | `src/downloaders/spotify.py` | spotdl command, track list from songs, file matching, set-aside/restore, reconcile, YouTube-search recovery. |
 | `src/downloaders/spotify_lane.py` | The Spotify flow: handshake → record → tidy → copy duplicates → set aside → spotdl → recovery → reconcile → restore → tidy → finish. |
+| `src/downloaders/spotify_page.py` | A link's songs from Spotify's embed page, for when spotdl never got as far as listing them (#48): `SpotifyLane._without_spotdl` then searches YouTube for each one still to do. |
 | `src/downloaders/spotdl_runner.py` | Runs inside spotdl's venv; must not import `src`. |
 | `src/downloaders/soundcloud.py` | client_id resolution/cache, title + length backfill, engine profile. |
 | `src/downloaders/youtube.py` | YouTube engine profile (`youtube_args`), and `YouTubeMatcher`: search → score → download, for the fallback and Spotify recovery. |
@@ -368,6 +369,8 @@ until its replacement is complete. This bit us once:
   refuses development-mode apps whose owner lacks Premium (`403 … Active
   premium subscription required`), so the app no longer calls Spotify's API
   itself; `CLIENTID`/`CLIENTSECRET` are optional pass-throughs.
+- **Without spotdl** (#48) the list is Spotify's embed page: the first 100 songs, and nothing says there are
+  more. Never take a song that isn't on it for one that left the playlist (`with_known`).
 - The track list comes from `spotdl_runner.py`'s handshake inside the same
   spotdl run. A separate `spotdl save` took 25+ min for 137 songs — never add a
   second metadata pass.

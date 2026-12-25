@@ -261,7 +261,7 @@ Spotify, YouTube and SoundCloud always run **at the same time**. They're differe
 - One track that is refused every time only pauses the others twice. After that it is retried like any failed track, and the rest carry on.
 - If the service is still refusing after five cooldowns in a row, it stops. Everything not yet downloaded stays recorded as still to do.
 
-**Spotify** runs through spotdl, with several playlists at once and spotdl's own threads. spotdl hands the app the playlist's song list as soon as it has read it. The app answers with the songs already done, so spotdl only works on what's missing. A 135-track playlist that's already downloaded is checked in about 20 seconds.
+**Spotify** runs through spotdl, with several playlists at once and spotdl's own threads. spotdl hands the app the playlist's song list as soon as it has read it. The app answers with the songs already done, so spotdl only works on what's missing. A 135-track playlist that's already downloaded is checked in about 20 seconds. When spotdl itself doesn't work, the app reads the playlist from Spotify's public page (its first 100 songs) and searches YouTube for each song that is missing.
 
 | Speed | SoundCloud | YouTube | Spotify |
 |-------|-----------|---------|---------|
@@ -385,6 +385,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │       ├── youtube.py            # YouTube profile + search-and-match fallback
 │       ├── spotify_lane.py       # the Spotify flow, step by step
 │       ├── spotify.py            # spotdl + records against disk
+│       ├── spotify_page.py       # a playlist's songs from Spotify's page, when spotdl doesn't work
 │       ├── spotdl_runner.py      # spotdl with the track-list handshake
 │       ├── spotdl_output.py      # what the lines spotdl prints mean
 │       └── base.py               # starts, watches and stops spotdl

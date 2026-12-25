@@ -148,6 +148,12 @@ class SpotifyDownloader(BaseDownloader):
                               on_progress=on_progress, on_songs=on_songs if python else None,
                               env=own_app if python else None)
 
+    @staticmethod
+    def keeps_a_record() -> bool:
+        """False when spotdl is there but runs without the handshake. It may then have
+        fetched songs that nobody knows of, and searching would fetch them again."""
+        return spotdl_python() is not None or not spotdl_command()
+
     # ── Track list ───────────────────────────────────────────────────
 
     @staticmethod
@@ -412,7 +418,8 @@ class SpotifyDownloader(BaseDownloader):
     def reconcile(self, st: PlaylistState, folder: str, tracks: list[dict[str, Any]],
                   run_started: float, errors_file: Path | None, completed: bool,
                   check_truncation: bool = False, stuck: Collection[str] = (),
-                  written_since: float = 0, matches: dict[str, dict[str, Any]] | None = None) -> None:
+                  written_since: float = 0, matches: dict[str, dict[str, Any]] | None = None,
+                  reasons: dict[str, str] | None = None) -> None:
         """Record what this run actually produced.
 
         The files on disk are the truth: a file written during this run means
@@ -423,6 +430,7 @@ class SpotifyDownloader(BaseDownloader):
         the files that were finished before spotdl was killed: a radio edit is
         also shorter than Spotify's song, and Stop deleted those too (#104).
         `matches`: by track, what a YouTube search found where spotdl's own pick failed.
+        `reasons`: by track, why there is no file, where spotdl had no part in it.
         """
         files = self.match_files(folder, tracks)
         errors = read_errors(errors_file)
@@ -439,7 +447,9 @@ class SpotifyDownloader(BaseDownloader):
                 with suppress(OSError):
                     written = path.stat().st_mtime
             fresh = written >= run_started - 5
+            # A song our own search found was moved into place whole, so it can't be cut off
             if fresh and path is not None and check_truncation and written >= written_since \
+                    and t["key"] not in (matches or {}) \
                     and self._looks_truncated(path, int(t.get("duration_ms") or 0)):
                 self.logger.warning(f"⚠️ {path.name} was cut off mid-write — removing it")
                 path.unlink(missing_ok=True)
@@ -447,6 +457,8 @@ class SpotifyDownloader(BaseDownloader):
             if fresh:
                 found: dict[str, Any] = {"match": matches[t["key"]]} if matches and t["key"] in matches else {}
                 st.mark(t["key"], DONE, file=path, save=False, **found)
+            elif reasons and t["key"] in reasons:
+                st.mark(t["key"], FAILED, error=reasons[t["key"]], save=False)
             elif t.get("id") in errors:
                 st.mark(t["key"], FAILED, error=errors[t["id"]] or "spotdl couldn't download this track",
                         save=False)
