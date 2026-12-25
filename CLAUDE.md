@@ -378,7 +378,8 @@ until its replacement is complete. This bit us once:
   refuses development-mode apps whose owner lacks Premium (`403 … Active
   premium subscription required`), so the app no longer calls Spotify's API
   itself; `CLIENTID`/`CLIENTSECRET` are optional pass-throughs.
-- **Without spotdl** (#48) the list is Spotify's embed page: the first 100 songs, and nothing says there are
+- **spotdl gets a second try** when it ends before listing the songs (#285): one timeout sent a 67-song playlist to the
+  YouTube search. **Without spotdl** (#48) the list is Spotify's embed page: the first 100 songs, and nothing says there are
   more. Never take a song that isn't on it for one that left the playlist (`with_known`).
 - The track list comes from `spotdl_runner.py`'s handshake inside the same
   spotdl run. A separate `spotdl save` took 25+ min for 137 songs — never add a

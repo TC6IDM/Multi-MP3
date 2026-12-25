@@ -52,6 +52,7 @@ from src.playlist_file import write_playlist
 from src.settings import Lane
 from src.state import DONE, FAILED, SETTLED, PlaylistState, StateStore
 from src.tidy import TidyReport, tidy_playlist
+from src.tools import spotdl_command
 from src.tui import DownloadProgress
 
 PROVIDER = "spotify"
@@ -59,6 +60,10 @@ LABEL = PROVIDER_LABELS[PROVIDER]
 # Searches in a row YouTube may leave unanswered before a link's retries end. A
 # playlist with 60 failures used to send 60 more to a YouTube already refusing.
 SEARCH_FAILURES = 3
+# spotdl's second try: this long after the first, and not when that one took longer
+# than a dropped connection does (it hangs for 15 minutes before it is stopped).
+AGAIN_AFTER = 3.0
+AGAIN_WITHIN = 180.0
 
 
 @dataclass
@@ -180,20 +185,35 @@ class SpotifyLane:
         """spotdl, then the songs it gave up on. A crash in here still leaves
         songs on disk, so it's logged and the link is settled all the same."""
         try:
-            ln.exit_code, ln.errors_file = self.downloader.download(
-                ln.url, on_progress=self._emit(ln), on_songs=lambda songs: self._answer(ln, songs))
-            ln.ended = time.time()
-            if ln.exit_code not in (0, 130, GONE):
-                self.logger.warning(f"spotdl exited with code {ln.exit_code}")
+            began = time.monotonic()
+            self._spotdl(ln)
+            # In the first real run one request to Spotify timed out, and all 67 songs were
+            # searched for instead, one by one. An hour later spotdl listed them in 10 s (#285).
+            if self._never_listed(ln) and spotdl_command() and not self._searched \
+                    and time.monotonic() - began < AGAIN_WITHIN and not self.cancel.wait(AGAIN_AFTER):
+                self.logger.warning("🔁 spotdl stopped before it had listed the songs. Trying it once more")
+                self._spotdl(ln)
             if self.cancel.is_set() or ln.refused:
                 return
             if ln.st is not None:
                 self._recover(ln)
-            elif ln.exit_code not in (0, 130, GONE) and self.downloader.keeps_a_record():
+            elif self._never_listed(ln):
                 self._without_spotdl(ln)
         except Exception as e:
             self.logger.error(f"💥 {PROVIDER} error on {ln.url}: {e}")
             ln.exit_code = 1
+
+    def _spotdl(self, ln: _Link) -> None:
+        ln.exit_code, ln.errors_file = self.downloader.download(
+            ln.url, on_progress=self._emit(ln), on_songs=lambda songs: self._answer(ln, songs))
+        ln.ended = time.time()
+        if ln.exit_code not in (0, 130, GONE):
+            self.logger.warning(f"spotdl exited with code {ln.exit_code}")
+
+    def _never_listed(self, ln: _Link) -> bool:
+        """It broke before handing over the songs, so nothing was downloaded either."""
+        return (ln.st is None and not ln.refused and not self.cancel.is_set()
+                and ln.exit_code not in (0, 130, GONE) and self.downloader.keeps_a_record())
 
     def _answer(self, ln: _Link, songs: list[dict[str, Any]]) -> dict[str, Any]:
         try:

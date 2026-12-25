@@ -7,7 +7,7 @@ import pytest
 
 from src.coordinator import Coordinator
 from src.downloaders import page as web
-from src.downloaders import spotify, spotify_page
+from src.downloaders import spotify, spotify_lane, spotify_page
 from src.downloaders.base import GONE
 from src.downloaders.page import PageError
 from src.downloaders.spotify_page import songs_from
@@ -104,8 +104,14 @@ class Fakes:
 
     def __init__(self, tmp_path, monkeypatch, code=1, shown=(1, 2, 3), misses=(), refuses=()):
         self.root, self.code, self.shown, self.misses, self.refuses = tmp_path, code, shown, misses, refuses
-        self.searched, self.read = [], 0
+        self.searched, self.read, self.tries = [], 0, 0
         monkeypatch.setattr(spotify_page, "read_songs", self.songs)
+        monkeypatch.setattr(spotify_lane, "spotdl_command", lambda: "spotdl")
+        monkeypatch.setattr(spotify_lane, "AGAIN_AFTER", 0)
+
+    def spotdl(self, link, on_progress=None, on_songs=None):
+        self.tries += 1
+        return self.code, self.root / "none.txt"
 
     def songs(self, link):
         self.read += 1
@@ -125,17 +131,17 @@ class Fakes:
         (folder / f"{position:0{padding}d} {title} - A.mp3").write_bytes(b"from youtube")
         return Scored(Candidate("https://youtu.be/x", title, "A"), 0.9), ""
 
-    def run(self, prepare=None):
+    def run(self, prepare=None, links=(LINK,)):
         coord = Coordinator(self.root, LOG, progress=DownloadProgress(enabled=False))
         coord.finisher = Finisher(LOG, coord.cancel, level=False, workers=1)
         lane = coord._spotify_lane()
-        lane.downloader.download = lambda *a, **kw: (self.code, self.root / "none.txt")   # type: ignore[method-assign]
+        lane.downloader.download = self.spotdl                  # type: ignore[method-assign]
         lane.downloader.search_and_download = self.search       # type: ignore[method-assign]
         if prepare:
             prepare(coord, lane)
-        [result] = lane.run([LINK])
+        results = lane.run(list(links))
         coord.finisher.close()
-        return result.code, coord.store.open("spotify", LINK), lane
+        return results[0].code, coord.store.open("spotify", LINK), lane
 
 
 def names(root, folder="PL"):
@@ -154,6 +160,38 @@ def test_a_playlist_arrives_without_spotdl(tmp_path, monkeypatch, caplog):
     assert "1 Spotify playlist(s)" in advice and "docs/troubleshooting.md" in advice and advice in caplog.text
     fakes.run()
     assert len(fakes.searched) == 3         # it has them all: nothing is searched for twice
+
+
+def test_spotdl_gets_a_second_try_after_a_dropped_connection(tmp_path, monkeypatch, caplog):
+    fakes = Fakes(tmp_path, monkeypatch)
+
+    def drops_once(coord, lane):
+        def download(link, on_progress=None, on_songs=None):
+            fakes.tries += 1
+            if fakes.tries == 1:
+                return 1, tmp_path / "none.txt"
+            on_songs(listing(1, 2))
+            for n in (1, 2):
+                (tmp_path / "PL").mkdir(exist_ok=True)
+                (tmp_path / "PL" / f"{n:03d} Song {n} - A.mp3").write_bytes(b"from spotdl")
+            return 0, tmp_path / "none.txt"
+        lane.downloader.download = download
+    code, st, lane = fakes.run(drops_once)
+    assert code == CODE_OK and fakes.tries == 2 and not fakes.read and not lane.advice
+    assert all(t["status"] == DONE and "match" not in t for t in st.ordered()) and "once more" in caplog.text
+
+
+def test_a_spotdl_that_is_broken_isnt_tried_twice_for_every_playlist(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPOTIFY_WORKERS", "1")
+    fakes = Fakes(tmp_path, monkeypatch)
+    fakes.run(links=[LINK, LINK.replace("37i9", "38i9"), LINK.replace("37i9", "39i9")])
+    assert fakes.tries == 4 and fakes.read == 3
+    fakes.tries = 0
+    monkeypatch.setattr(spotify_lane, "AGAIN_WITHIN", 0)        # it hung, and was stopped
+    fakes.run()
+    monkeypatch.setattr(spotify_lane, "spotdl_command", lambda: None)
+    fakes.run()
+    assert fakes.tries == 2
 
 
 def test_songs_that_arent_found_say_why_and_are_tried_again(tmp_path, monkeypatch):
