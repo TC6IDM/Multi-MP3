@@ -14,6 +14,9 @@ CODE_PARTIAL = 2     # some tracks failed or are still to do — re-run to conti
 CODE_CANCELLED = 3   # stopped by Cancel / Ctrl-C; the rest stays pending
 CODE_GONE = 4        # deleted or private at the source: nothing to do, and no failure of the run
 
+# What a song that failed says when nothing said why
+NO_REASON = "It failed without giving a reason"
+
 
 @dataclass
 class LinkResult:

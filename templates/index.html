@@ -135,7 +135,7 @@
     <p>Get told when a run finishes. In this browser, or on your phone through <a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a> or a Discord webhook — set <code>NOTIFY_URL</code> in <code>.env</code>.</p>
     <div class="sys-actions">
       <button id="btn-notify-permission" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg><span>Allow browser notifications</span></button>
-      <button id="btn-test-notify" class="btn" type="button">Send a test to NOTIFY_URL</button>
+      <button id="btn-test-notify" class="btn" type="button" aria-describedby="notify-result">Send a test message</button>
       <span id="notify-result" class="result" role="status"></span>
     </div>
   </div>
@@ -221,7 +221,7 @@ async function api(path, opts = {}) {
   let data = null;
   try { data = await r.json(); } catch (_) { /* empty body */ }
   if (!r.ok) {
-    const err = new Error((data && data.detail) || `Request failed (${r.status})`);
+    const err = new Error((data && data.detail) || `Something went wrong in the app (error ${r.status}). If it keeps happening, the window it runs in says why.`);
     err.status = r.status;
     err.data = data;
     throw err;
@@ -1029,7 +1029,7 @@ function finalizeTrackStates(provider, linkId, info) {
   for (const t of info.tracks) {
     if (t.status === 'downloading' || t.status === 'retrying') {
       if (stoppedEarly) setTrackStatus(info, t, 'pending');
-      else { if (!t.error) t.error = 'Download failed'; setTrackStatus(info, t, 'failed'); }
+      else setTrackStatus(info, t, 'failed');
     }
   }
   updateTrackStatusDOM(provider, linkId, info);
@@ -1176,7 +1176,7 @@ function applyTrackEvent(info, d) {
     if (idx === undefined && d.index) idx = d.index - 1;
     const tr = idx !== undefined && info.tracks ? info.tracks[idx] : null;
     if (tr) {
-      tr.error = d.error || 'Download failed';
+      tr.error = d.error || '';
       if (info._dirty) info._dirty.add(tr.num);
       setTrackStatus(info, tr, d.unavailable ? 'unavailable' : 'failed');
     }
@@ -1254,8 +1254,13 @@ function resetLiveDOM() {
   $('provider-accordion').textContent = '';
 }
 
+// Records from before #209 say "Download failed", which only repeats the status.
+function reason(t) {
+  if (t.error && t.error !== 'Download failed') return t.error;
+  return t.status === 'failed' ? 'It failed without giving a reason' : 'Not available at the source';
+}
 function trackNote(t) {
-  if (t.status === 'failed' || t.status === 'unavailable') return t.error || (t.status === 'failed' ? 'Download failed' : 'Not available at the source');
+  if (t.status === 'failed' || t.status === 'unavailable') return reason(t);
   if (t.recovered && t.match) return `From YouTube: “${t.match.title}” · ${Math.round(t.match.score * 100)}% match`;
   if (t.recovered) return 'Recovered by searching YouTube after spotdl’s match failed';
   if (t.copied) return 'Copied from another playlist that already had it';
@@ -1767,6 +1772,7 @@ function drawReport(root, report) {
   actions.appendChild(txt);
   head.appendChild(actions);
   root.appendChild(head);
+  if (total) root.appendChild(mk('p', 'muted', 'Press Retry these to try a playlist’s songs once more. One that keeps failing is often gone at the source: its links look for another copy.'));
   for (const g of report) {
     const group = mk('div', 'report-group');
     const h = mk('h3');
@@ -1787,7 +1793,7 @@ function drawReport(root, report) {
         a.setAttribute('aria-label', `Search ${site} for ${song} (opens in a new tab)`);
         row.appendChild(a);
       }
-      row.appendChild(mk('span', 'why', (t.status === 'unavailable' ? 'Unavailable: ' : '') + t.error));
+      row.appendChild(mk('span', 'why', (t.status === 'unavailable' && !/available/i.test(reason(t)) ? 'Unavailable: ' : '') + reason(t)));
       group.appendChild(row);
     }
     root.appendChild(group);
@@ -1895,8 +1901,8 @@ $('btn-update-ytdlp').addEventListener('click', async () => {
     const r = await api('/api/system/update-ytdlp', { method: 'POST' });
     out.className = 'result ' + (r.ok ? 'ok' : 'bad');
     setText(out, r.ok
-      ? (r.before === r.after ? `Already on the latest (${r.after}).` : `Updated ${r.before} → ${r.after}. Restart the app to use it.`)
-      : 'Update failed: ' + r.error);
+      ? (r.before === r.after ? `Already on the latest (${r.after}).` : `Updated ${r.before} → ${r.after}. ${r.restart}`)
+      : 'yt-dlp wasn’t updated: ' + r.error);
     if (r.ok && r.spotdl && !r.spotdl.ok) {
       out.className = 'result bad';
       setText(out, out.textContent + ' spotdl’s own copy, which downloads the Spotify playlists, wasn’t updated: ' + r.spotdl.error);
@@ -1923,7 +1929,9 @@ function renderNotifyButton() {
   const p = Notification.permission;
   btn.disabled = p !== 'default';
   setText(btn.lastChild, p === 'granted' ? 'Browser notifications on' : p === 'denied' ? 'Blocked in browser settings' : 'Allow browser notifications');
-  $('btn-test-notify').disabled = !(lastStatus && lastStatus.notify_configured);
+  const on = !!(lastStatus && lastStatus.notify_configured);
+  $('btn-test-notify').disabled = !on;
+  if (lastStatus && !on) setText($('notify-result'), 'To send messages to your phone, set NOTIFY_URL in .env and restart the app.');
 }
 $('btn-notify-permission').addEventListener('click', async () => {
   try { await Notification.requestPermission(); } catch (_) { /* ignore */ }
@@ -1934,7 +1942,7 @@ $('btn-test-notify').addEventListener('click', async () => {
   try {
     const r = await api('/api/system/test-notification', { method: 'POST' });
     out.className = 'result ' + (r.sent ? 'ok' : 'bad');
-    setText(out, r.sent ? 'Sent.' : 'Couldn’t reach NOTIFY_URL — check the server log.');
+    setText(out, r.sent ? 'Sent.' : 'It didn’t get through. Check that NOTIFY_URL in .env is right and that this computer is online.');
   } catch (e) { out.className = 'result bad'; setText(out, e.message); }
 });
 

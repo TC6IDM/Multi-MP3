@@ -441,6 +441,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .report { margin: 0 0 24px; padding: 16px; border-radius: var(--r); background: var(--surface); }
 .report-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
 .report-head .actions { margin-left: auto; display: flex; gap: 8px; }
+.report > p { font-size: 0.88rem; margin-bottom: 10px; }
 .report-group { padding: 10px 0; border-top: 1px solid var(--line); }
 .report-group h3 { font-size: 0.95rem; display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .report-track { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 3px 0; font-size: 0.88rem; }

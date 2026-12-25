@@ -195,6 +195,8 @@ def update_ytdlp(logger: logging.Logger | None = None) -> dict[str, Any]:
             elif r:
                 logger.warning(f"⚠️ {name} wasn't updated: {r['error']}")
     result["restart_required"] = result["after"] != result["before"]
+    result["restart"] = ("Run `docker compose restart web`" if Path("/.dockerenv").exists()
+                         else "Close the app and start it again") + " to use it."
     return result
 
 

@@ -172,6 +172,7 @@ def machine(monkeypatch):
 def test_the_update_reaches_both_environments(machine, pip):
     machine.pip = pip           # an environment that uv made has none
     result = maintenance.update_ytdlp()
+    assert "start it again" in result.pop("restart") or os.path.exists("/.dockerenv")
     assert result == {"before": "2026.8.19", "after": "2026.12.20", "ok": True, "error": "", "restart_required": True,
                       "spotdl": {"ok": True, "error": "", "before": "2026.8.19", "after": "2026.12.20"}}
     # spotdl's own pins stay: only yt-dlp itself, without the extras the app asks for.

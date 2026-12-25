@@ -41,7 +41,7 @@ from src.downloaders.spotify import SearchError, SpotifyDownloader, link_kind
 from src.folders import claim_folder, foreign_files
 from src.lanes import known_playlist, log_end, log_start, show_gone, ui_tracks
 from src.links import once_each
-from src.models import CODE_CANCELLED, CODE_FAILED, CODE_GONE, CODE_OK, PROVIDER_LABELS, LinkResult
+from src.models import CODE_CANCELLED, CODE_FAILED, CODE_GONE, CODE_OK, NO_REASON, PROVIDER_LABELS, LinkResult
 from src.playlist_file import write_playlist
 from src.settings import Lane
 from src.state import DONE, FAILED, SETTLED, PlaylistState, StateStore
@@ -358,5 +358,5 @@ class SpotifyLane:
         asked = [t for t in map(st.track, todo) if t is not None]
         with self._lock:
             self._downloaded += sum(t.get("status") == DONE for t in asked)
-            self._failures += [str(t.get("error") or "Download failed")
+            self._failures += [str(t.get("error") or NO_REASON)
                                for t in asked if t.get("status") == FAILED]

@@ -28,7 +28,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from src.layout import ARCHIVE_DIR, STATE_DIR
-from src.models import PROVIDERS
+from src.models import NO_REASON, PROVIDERS
 from src.utils import write_safely
 
 PENDING = "pending"
@@ -401,7 +401,7 @@ class PlaylistState:
                     t.pop("match", None)
             elif status == FAILED:
                 t["attempts"] = int(t.get("attempts") or 0) + 1
-                t["error"] = (error or "Download failed")[:300]
+                t["error"] = (error or NO_REASON)[:300]
             elif status == UNAVAILABLE:
                 t["error"] = (error or "Not available")[:300]
             elif status == PENDING and error is not None:
