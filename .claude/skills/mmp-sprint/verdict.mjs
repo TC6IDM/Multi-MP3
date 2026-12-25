@@ -65,15 +65,26 @@ export const until = iso => {
   return `${at}, in ${m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : `${m}m`}`;
 };
 
+// Every other sprint at work on this computer spends the same limits (the owner, 2026-12-25, claude-workflow#36):
+// between two looks the figure rises once for each of them, and each may be in the middle of an issue. So the lines
+// come down by this much for each one, on top of whatever they were (a named line too), and go back up when it stops.
+// While usage counts half (BOOST) an issue takes half as much, so half of it is enough.
+export const PER_OTHER = { smallAt: 8, newAt: 4, stopAt: 2 };
+export function sharedLines({ smallAt, newAt, stopAt, weeklyNewAt, weeklyStopAt }, others = 0, now = Date.now()) {
+  const by = Math.min(others, 6) * (boosted(now) ? 0.5 : 1), week = others >= 2 ? 1 : 0;
+  return { smallAt: smallAt - PER_OTHER.smallAt * by, newAt: newAt - PER_OTHER.newAt * by, stopAt: stopAt - PER_OTHER.stopAt * by, weeklyNewAt: weeklyNewAt - week, weeklyStopAt: weeklyStopAt - week };
+}
+
 // newAt, stopAt and smallAt are the 5-hour window's lines; weeklyNewAt and
 // weeklyStopAt the week's (a sprint started before they existed gets the defaults).
 // `room` is how far the nearer checkpoint line is.
 // `afterBoost` holds the lines a sprint started during the holiday offer goes back to when it ends.
-export function judge(u, s, now = Date.now()) {
+// `others`: how many other sprints are at work on this computer (others.mjs).
+export function judge(u, s, now = Date.now(), others = 0) {
   if (s?.afterBoost && !boosted(now)) s = { ...s, ...s.afterBoost };
-  const newAt = s?.newAt ?? DEFAULT_NEW_AT, stopAt = s?.stopAt ?? DEFAULT_STOP_AT;
-  const smallAt = Math.min(s?.smallAt ?? DEFAULT_SMALL_AT, newAt);
-  const weeklyNewAt = s?.weeklyNewAt ?? DEFAULT_WEEKLY_NEW_AT, weeklyStopAt = s?.weeklyStopAt ?? DEFAULT_WEEKLY_STOP_AT;
+  const { smallAt, newAt, stopAt, weeklyNewAt, weeklyStopAt } = sharedLines({
+    smallAt: Math.min(s?.smallAt ?? DEFAULT_SMALL_AT, s?.newAt ?? DEFAULT_NEW_AT), newAt: s?.newAt ?? DEFAULT_NEW_AT, stopAt: s?.stopAt ?? DEFAULT_STOP_AT,
+    weeklyNewAt: s?.weeklyNewAt ?? DEFAULT_WEEKLY_NEW_AT, weeklyStopAt: s?.weeklyStopAt ?? DEFAULT_WEEKLY_STOP_AT }, others, now);
   if (u.error) return { verdict: 'UNKNOWN', smallAt, newAt, stopAt, weeklyNewAt, weeklyStopAt, used: null, room: null, line: `UNKNOWN: ${u.error}. Finish the current issue, then checkpoint.` };
   const session = u.session ?? 0, weekly = u.weekly ?? 0;
   const used = Math.max(session, weekly);
@@ -91,10 +102,10 @@ export function judge(u, s, now = Date.now()) {
 }
 
 export const isLarge = labels => labels.some(l => (l.name ?? l) === 'size:L' || (l.name ?? l) === 'size:XL');
-export function largeAllowed(u, s, asked = false, now = Date.now()) {
+export function largeAllowed(u, s, asked = false, now = Date.now(), others = 0) {
   if (!s?.keepGoing) return { ok: false, why: 'size:L only in a keep-going sprint' };
   if (u.error || typeof u.session !== 'number' || typeof u.weekly !== 'number') return { ok: false, why: 'size:L needs a usage reading' };
-  const at = largeSessionAt(now);
+  const at = Math.floor(largeSessionAt(now) / (others + 1)); // four large ones at once would fill the window
   if (u.session > at && !asked) return { ok: false, why: `size:L starts only with the 5-hour window at most ${at}% used, now ${u.session}%` };
   if (u.weekly >= LARGE_WEEKLY_UNDER) return { ok: false, why: `size:L needs weekly room (under ${LARGE_WEEKLY_UNDER}%, now ${u.weekly}%)` };
   return { ok: true, why: `size:L may start: the 5-hour window is at ${u.session}% (at most ${at}%) in a keep-going sprint` };

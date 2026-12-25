@@ -1,0 +1,13 @@
+{
+  "about": "Third-party skill, brought by design-skills.mjs. Not edited here.",
+  "source": "funboy322/avoid-ai-design",
+  "commit": "4be4bd52cb176f323d974379ff31ca594a3c36e5",
+  "path": ".",
+  "licence": "MIT",
+  "only": [
+    "SKILL.md",
+    "LICENSE",
+    "references/",
+    "scripts/detect.mjs"
+  ]
+}

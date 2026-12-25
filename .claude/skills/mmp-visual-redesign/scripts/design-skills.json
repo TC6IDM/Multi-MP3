@@ -1,0 +1,251 @@
+{
+  "about": "The third-party design skills the visual-redesign method reads, by step (claude-workflow#35). Not copied into this library: design-skills.mjs brings them into the repos that use the method, each at the exact commit below and with its licence. group: core (every repo with the method gets it), optional (named when wanted), by-hand (never brought unasked; why says it). To move a pin: read the diff between the two commits whole, then change the commit.",
+  "skills": [
+    {
+      "skill": "hallmark",
+      "group": "core",
+      "step": "0, 2, 8",
+      "use": "The anti-slop audit. Reads design.md first; its passes found stock neon, cool ink on warm panels and haloed controls.",
+      "source": "nutlope/hallmark",
+      "commit": "04977e15f3dfd6ee4b74c887dac3eb52665d6c92",
+      "path": "skills/hallmark",
+      "licence": "MIT",
+      "leaveOut": [
+        "scripts/",
+        "agents/",
+        "references/themes/",
+        "references/comp.md"
+      ]
+    },
+    {
+      "skill": "avoid-ai-design",
+      "group": "core",
+      "step": "2, 8",
+      "use": "What makes a page look AI-made, with a scanner for what the code can show (scripts/detect.mjs reads files and prints).",
+      "source": "funboy322/avoid-ai-design",
+      "commit": "4be4bd52cb176f323d974379ff31ca594a3c36e5",
+      "path": ".",
+      "licence": "MIT",
+      "only": [
+        "SKILL.md",
+        "LICENSE",
+        "references/",
+        "scripts/detect.mjs"
+      ]
+    },
+    {
+      "skill": "frontend-design",
+      "group": "core",
+      "step": "3",
+      "use": "Sets each direction's aesthetic before its mock-up, so the directions are different ideas.",
+      "source": "anthropics/skills",
+      "commit": "41bbe19d1a1a7eaab5e7bb9050a417e5c6cffc8f",
+      "path": "skills/frontend-design",
+      "licence": "Apache-2.0"
+    },
+    {
+      "skill": "improve-animations",
+      "group": "core",
+      "step": "2 (motion)",
+      "use": "The motion audit, and self-contained plans for the fixes.",
+      "source": "emilkowalski/skills",
+      "commit": "64eb3deb9a5fbfa041faf783e0bc3fd635872e9c",
+      "licence": "MIT",
+      "path": "skills/improve-animations"
+    },
+    {
+      "skill": "remove-animations",
+      "group": "core",
+      "step": "2 (motion)",
+      "use": "Motion the screen does not need: on keyboard actions, on things used all day, on data.",
+      "source": "emilkowalski/skills",
+      "commit": "64eb3deb9a5fbfa041faf783e0bc3fd635872e9c",
+      "licence": "MIT",
+      "path": "skills/remove-animations"
+    },
+    {
+      "skill": "find-animation-opportunities",
+      "group": "core",
+      "step": "2, 3 (motion)",
+      "use": "Where motion is missing.",
+      "source": "emilkowalski/skills",
+      "commit": "64eb3deb9a5fbfa041faf783e0bc3fd635872e9c",
+      "licence": "MIT",
+      "path": "skills/find-animation-opportunities"
+    },
+    {
+      "skill": "emil-design-eng",
+      "group": "core",
+      "step": "2, 3, 7 (motion)",
+      "use": "The curves and durations in each direction's Motion fact; the small details that make a control feel right.",
+      "source": "emilkowalski/skills",
+      "commit": "64eb3deb9a5fbfa041faf783e0bc3fd635872e9c",
+      "licence": "MIT",
+      "path": "skills/emil-design-eng"
+    },
+    {
+      "skill": "design-motion-principles",
+      "group": "core",
+      "step": "2, 3 (motion)",
+      "use": "Per-designer motion reads.",
+      "source": "kylezantos/design-motion-principles",
+      "commit": "57e6fe2416d5f417ab731d247b6ab606eb408c9a",
+      "path": "skills/design-motion-principles",
+      "licence": "MIT"
+    },
+    {
+      "skill": "animation-vocabulary",
+      "group": "core",
+      "step": "3 (motion)",
+      "use": "The name for an effect the owner described.",
+      "source": "emilkowalski/skills",
+      "commit": "64eb3deb9a5fbfa041faf783e0bc3fd635872e9c",
+      "licence": "MIT",
+      "path": "skills/animation-vocabulary"
+    },
+    {
+      "skill": "review-animations",
+      "group": "core",
+      "step": "7 (motion)",
+      "use": "Reviewing a built animation against the pick.",
+      "source": "emilkowalski/skills",
+      "commit": "64eb3deb9a5fbfa041faf783e0bc3fd635872e9c",
+      "licence": "MIT",
+      "path": "skills/review-animations"
+    },
+    {
+      "skill": "mobile-native",
+      "group": "core",
+      "step": "2, 7 (phones)",
+      "use": "What makes a web page feel wrong on a phone: hover that sticks, 100vh, inputs that zoom, notches.",
+      "source": "emilkowalski/skills",
+      "commit": "64eb3deb9a5fbfa041faf783e0bc3fd635872e9c",
+      "licence": "MIT",
+      "path": "skills/mobile-native"
+    },
+    {
+      "skill": "break-ui",
+      "group": "core",
+      "step": "7, 8",
+      "use": "The worst-case data: long names, nothing at all, huge numbers, non-Latin text.",
+      "source": "emilkowalski/skills",
+      "commit": "64eb3deb9a5fbfa041faf783e0bc3fd635872e9c",
+      "licence": "MIT",
+      "path": "skills/break-ui"
+    },
+    {
+      "skill": "accessibility",
+      "group": "core",
+      "step": "2, 8",
+      "use": "WCAG 2.2: contrast, focus, screen readers, touch targets.",
+      "source": "addyosmani/web-quality-skills",
+      "commit": "c6b06ad1285cd6b129b58455b2eec96ab6b67fa7",
+      "path": "skills/accessibility",
+      "licence": "MIT"
+    },
+    {
+      "skill": "humanizer",
+      "group": "core",
+      "step": "3, 7 (copy)",
+      "use": "New English copy that sounds AI-written.",
+      "source": "blader/humanizer",
+      "commit": "772ddef05eaca885ea74a24eb3ff56c96a200a3b",
+      "path": ".",
+      "licence": "MIT",
+      "only": [
+        "SKILL.md",
+        "LICENSE"
+      ]
+    },
+    {
+      "skill": "impeccable",
+      "group": "core",
+      "step": "2, 7, 8",
+      "use": "Audit, critique and polish against a direction (reference/audit.md, critique.md, polish.md, craft-floor.md). Text only: its program, which downloads itself, is left out, so skip its launcher steps, as its SKILL.md allows.",
+      "source": "pbakaus/impeccable",
+      "commit": "d631a8827f99414d2b6daba4ef08b7f8701751d7",
+      "path": ".agents/skills/impeccable",
+      "licence": "Apache-2.0",
+      "leaveOut": [
+        "scripts/",
+        "agents/",
+        "reference/live.md",
+        "reference/live-setup.md",
+        "reference/generate.md",
+        "reference/hooks.md"
+      ]
+    },
+    {
+      "skill": "web-design-guidelines",
+      "group": "core",
+      "step": "2, 8",
+      "use": "Reviewing UI code against the Web Interface Guidelines. It fetches the current rules at each run: a checklist to read the code with, nothing more.",
+      "source": "vercel-labs/agent-skills",
+      "commit": "ba46938889d4e58635362fb8f618e1178ac3ec46",
+      "path": "skills/web-design-guidelines",
+      "licence": "MIT (its README)"
+    },
+    {
+      "skill": "design-taste-frontend",
+      "group": "optional",
+      "step": "3 (public pages)",
+      "use": "Researched directions for a marketing or portfolio page; a better fit there than for an app or game screen.",
+      "source": "leonxlnx/taste-skill",
+      "licence": "MIT",
+      "commit": "9da1763c950baed17a69158a5f4c76f8f85bf49b",
+      "path": "skills/taste-skill"
+    },
+    {
+      "skill": "high-end-visual-design",
+      "group": "optional",
+      "step": "3 (public pages)",
+      "use": "Premium visual polish.",
+      "source": "leonxlnx/taste-skill",
+      "licence": "MIT",
+      "commit": "3206dd44fce91412cbfd5b2dbead29fb29a91bb9",
+      "path": "skills/soft-skill"
+    },
+    {
+      "skill": "awesome-design-md",
+      "group": "optional",
+      "step": "3",
+      "use": "74 named sites' design languages: borrow one technique from a mature system."
+    },
+    {
+      "skill": "ui-ux-pro-max",
+      "group": "optional",
+      "step": "3",
+      "use": "A large style, palette and type reference; not used in a round yet."
+    },
+    {
+      "skill": "redesign-existing-projects",
+      "group": "optional",
+      "step": "0",
+      "use": "Upgrading an existing project's look; not used in a round yet."
+    },
+    {
+      "skill": "design-md",
+      "group": "optional",
+      "step": "0, 6",
+      "use": "Writing a DESIGN.md."
+    },
+    {
+      "skill": "game-audio",
+      "group": "optional",
+      "step": "1, 7 (sound)",
+      "use": "Synthesis ideas, with the repo's own audio lab."
+    },
+    {
+      "skill": "ui-sound-design",
+      "group": "optional",
+      "step": "1, 7 (sound)",
+      "use": "Interface sounds, and a preview page for them."
+    },
+    {
+      "skill": "sound-engineer",
+      "group": "optional",
+      "step": "1, 7 (sound)",
+      "use": "Spatial and procedural sound."
+    }
+  ]
+}
