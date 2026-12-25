@@ -59,7 +59,7 @@ def test_starting_and_stopping_a_run_keeps_your_place_and_says_so():
     page = PAGE.read_text(encoding="utf-8")
     launch = page[page.index("async function launchJob("):]
     launch = launch[:launch.index("\n}\n")]
-    assert launch.index("attachToJob(") < launch.index("$('live-heading').focus()") < launch.index("announce(")
+    assert launch.index("attachToJob(") < launch.index("$('live-heading').focus()") < launch.index("toast(`Started ")
     stop = page[page.index("$('btn-cancel').addEventListener("):]
     assert "$('live-heading').focus()" in stop[:stop.index("\n});")]
     assert re.search(r'id="live-heading" tabindex="-1"', page) and re.search(r'id="run-status"[^>]*role="status"', page)

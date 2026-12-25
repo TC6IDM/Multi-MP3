@@ -213,6 +213,11 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.locator("#failed-report a").first.wait_for()
     if (page.locator("#failed-count").bounding_box() or {"height": 99})["height"] > 24:
         problems.add("the number on the Library tab is broken over two lines")
+    page.locator("#panel-library .segmented label", has_text="Careful").click()
+    said = page.locator(".lib-row [data-act=go]").first.get_attribute("title") or ""
+    if page.evaluate("selectedSpeed()") != "careful" or "at Careful speed" not in said:
+        problems.add("the Library's speed isn't the one its buttons use")
+    page.locator("#panel-library .segmented label", has_text="Balanced").click()
     bars = page.locator(".lib-row .bar").evaluate_all("els => els.map(e => Math.round(e.getBoundingClientRect().left))")
     if len(set(bars)) != 1:
         problems.add(f"the Library's bars don't line up: {bars}")

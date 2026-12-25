@@ -320,7 +320,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .chip:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chip .num { color: var(--text-3); }
 /* .run-bar in front: it is a fieldset, and .run-bar fieldset strips the box. */
-.run-bar .segmented, .sys-actions .segmented { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 4px; gap: 4px; }
+:is(.run-bar, .lib-tools, .sys-actions) .segmented { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 4px; gap: 4px; }
 .segmented label { position: relative; cursor: pointer; }
 .segmented input { position: absolute; opacity: 0; pointer-events: none; }
 .segmented span {
@@ -446,7 +446,10 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 #panel-library .panel-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 4px 24px; }
 #panel-library .lib-tools { grid-column: 2; grid-row: 1 / span 2; }
 .lib-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-left: auto; }
-.lib-tools input[type="search"] { width: 220px; }
+.lib-tools input[type="search"] { width: 200px; }
+.lib-tools fieldset { display: flex; margin: 0; min-width: 0; }
+/* With the speed in it, one line of tools leaves no room for the totals beside it */
+@media (max-width: 1200px) { .lib-tools { justify-content: flex-end; max-width: 28rem; } }
 .lib-row {
   /* Three buttons wide, whatever a row has: with `auto` every bar began somewhere else. */
   display: grid; grid-template-columns: 48px minmax(0, 1fr) 200px 292px;
@@ -615,8 +618,8 @@ main.has-player { padding-bottom: var(--player-room); }
   .report-track { gap: 0 12px; }
   .report-track .report-song { flex: 1 0 calc(100% - 40px); }
   .report-song + a { margin-left: 40px; }
-  .lib-tools { width: 100%; margin-left: 0; }
-  .lib-tools input[type="search"] { flex: 1; width: auto; }
+  .lib-tools { width: 100%; max-width: none; justify-content: flex-start; margin-left: 0; }
+  .lib-tools input[type="search"] { flex: 1 1 100%; width: auto; }
   .table thead { display: none; }
   .table tr { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .table td { border: 0; padding: 2px 0; }

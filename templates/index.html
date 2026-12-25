@@ -99,6 +99,12 @@
     <h1 id="library-heading" tabindex="-1">Library</h1>
     <span id="lib-totals" class="muted"></span>
     <div class="lib-tools">
+      <fieldset class="segmented" title="How fast Resume, Check for new and Retry failed download. The same setting as in Links.">
+        <legend class="sr-only">Speed</legend>
+        <label><input type="radio" name="lib-speed" value="careful"><span>Careful</span></label>
+        <label><input type="radio" name="lib-speed" value="balanced" checked><span>Balanced</span></label>
+        <label><input type="radio" name="lib-speed" value="fast"><span>Fast</span></label>
+      </fieldset>
       <label for="lib-search" class="sr-only">Search playlists</label>
       <input id="lib-search" type="search" placeholder="Search playlists">
       <button id="btn-report" class="btn btn-ghost" type="button" aria-expanded="false" aria-controls="failed-report"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span id="btn-report-label">Failed tracks</span></button>
@@ -904,13 +910,18 @@ function selectedSpeed() {
   const r = document.querySelector('input[name="speed"]:checked');
   return r ? r.value : 'balanced';
 }
-document.querySelectorAll('input[name="speed"]').forEach(r => r.addEventListener('change', () => {
-  try { localStorage.setItem('mm3-speed', selectedSpeed()); } catch (_) { /* private mode */ }
+// One setting, shown in Links and in the Library, whose buttons use it too (#212)
+function setSpeed(value) {
+  for (const r of document.querySelectorAll('input[name="speed"], input[name="lib-speed"]')) r.checked = r.value === value;
+}
+document.querySelectorAll('input[name="speed"], input[name="lib-speed"]').forEach(r => r.addEventListener('change', () => {
+  setSpeed(r.value);
+  try { localStorage.setItem('mm3-speed', r.value); } catch (_) { /* private mode */ }
+  if (libItems.length) renderLibrary();        // its buttons say the speed
 }));
 try {
   const saved = localStorage.getItem('mm3-speed');
-  const r = saved && document.querySelector(`input[name="speed"][value="${saved}"]`);
-  if (r) r.checked = true;
+  if (saved && document.querySelector(`input[name="speed"][value="${saved}"]`)) setSpeed(saved);
 } catch (_) { /* private mode */ }
 
 // The pressed button is off until the server has answered, and a second press of
@@ -939,11 +950,13 @@ $('btn-start').addEventListener('click', () => launchOnce($('btn-start'), async 
 // Shared by Links' start button and the Library's Resume / Retry buttons.
 async function launchJob(links, providers) {
   let r;
+  const speed = selectedSpeed();
   try {
-    r = await api('/api/jobs', { method: 'POST', body: { links, providers, speed: selectedSpeed() } });
+    r = await api('/api/jobs', { method: 'POST', body: { links, providers, speed } });
   } catch (e) { toast(e.message, 'bad'); return; }
   if (r.status === 'queued') {
-    toast(`${r.existing ? 'Already queued' : 'Queued'} — starts after the current run (#${r.position} in line).`);
+    toast(r.existing ? `Already queued — starts after the current run (#${r.position} in line).`
+      : `Queued at ${speedName(speed)} speed — starts after the current run (#${r.position} in line).`);
     pollStatus();
     return;
   }
@@ -952,7 +965,7 @@ async function launchJob(links, providers) {
   // keyboard starts over at the top of the page, and a screen reader says nothing.
   $('live-heading').focus();
   if (r.existing) toast('This run is already going.');
-  else announce(`Run started: ${plural(r.total_links, 'playlist')}`);
+  else toast(`Started ${plural(r.total_links, 'playlist')} at ${speedName(speed)} speed.`);     // read out as well
 }
 
 // ── Live: state ─────────────────────────────────────────────────────────
@@ -1802,14 +1815,15 @@ function libraryRow(it) {
     const go = mk('button', 'btn btn-sm', it.gone_at ? 'Check again' : it.left ? 'Resume' : 'Check for new');
     go.type = 'button';
     go.dataset.act = 'go';
-    go.title = it.gone_at ? `See if the playlist is back at ${PROVIDER_BRANDS[it.provider]?.label || it.provider}` : it.left ? `Download the ${it.left} track(s) still to do` : 'Re-check the playlist and fetch anything added since';
+    const at = ` at ${speedName(selectedSpeed())} speed`;
+    go.title = it.gone_at ? `See if the playlist is back at ${PROVIDER_BRANDS[it.provider]?.label || it.provider}` : it.left ? `Download the ${plural(it.left, 'track')} still to do${at}` : `Re-check the playlist and fetch anything added since${at}`;
     go.addEventListener('click', () => launchOnce(go, () => launchJob(it.url, [it.provider])));
     actions.appendChild(go);
     if (!it.gone_at && (it.failed || it.unavailable)) {
       const retry = mk('button', 'btn btn-sm btn-ghost', 'Retry failed');
       retry.type = 'button';
       retry.dataset.act = 'retry';
-      retry.title = 'Try the failed and unavailable tracks again';
+      retry.title = 'Try the failed and unavailable tracks again' + at;
       retry.addEventListener('click', () => launchOnce(retry, () => retryAndRun([it])));
       actions.appendChild(retry);
     }
