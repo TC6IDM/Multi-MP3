@@ -33,12 +33,12 @@
 <section id="panel-links" role="tabpanel" tabindex="0" aria-labelledby="tab-links">
   <div class="panel-head">
     <h1>Links</h1>
-    <p class="lede">The playlists you keep downloaded. Switch one off to skip it without losing it; every run only fetches what's missing.</p>
+    <p class="lede">The playlists you keep downloaded, from Spotify, Apple Music, YouTube and SoundCloud. Switch one off to skip it without losing it; every run only fetches what's missing.</p>
   </div>
 
   <form id="add-link" class="add-link" autocomplete="off">
     <label for="add-url" class="sr-only">Playlist link</label>
-    <input id="add-url" type="url" placeholder="Paste a Spotify, Apple Music, YouTube or SoundCloud playlist link" required>
+    <input id="add-url" type="url" placeholder="Paste a playlist link" required>
     <label for="add-label" class="sr-only">Label (optional)</label>
     <input id="add-label" type="text" placeholder="Label (optional)">
     <button class="btn" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add</button>
@@ -1325,6 +1325,9 @@ function buildTrackList(info, id) {
   const tracks = info.tracks || [];
   const el = mk('div', 'track-list');
   el.id = id;
+  el.tabIndex = 0;                // it scrolls, so the keyboard has to be able to get to it
+  el.setAttribute('role', 'region');
+  el.setAttribute('aria-label', `Tracks of ${info.name || 'the playlist'}`);
   const header = mk('div', 'track-head');
   el.appendChild(header);
   const rows = {};
@@ -1684,6 +1687,7 @@ function libraryRow(it) {
   const main = mk('div', 'lib-main');
   const name = mk(it.has_folder ? 'a' : 'span', 'lib-name', it.name || it.folder);
   if (it.has_folder) name.href = '/playlist/' + encodeURIComponent(it.folder);
+  name.title = name.textContent;        // a long one is cut
   main.appendChild(name);
   const meta = mk('div', 'lib-meta');
   if (it.provider) meta.appendChild(mk('span', '', PROVIDER_BRANDS[it.provider]?.label || it.provider));
@@ -1865,7 +1869,8 @@ async function loadHistory() {
   const table = mk('table', 'table');
   const thead = mk('thead');
   const hr = mk('tr');
-  for (const h of ['Started', 'Result', 'Playlists', 'Tracks', 'Speed', 'Took']) hr.appendChild(mk('th', '', h));
+  const heads = ['Started', 'Result', 'Playlists', 'Tracks', 'Speed', 'Took'];
+  for (const h of heads) hr.appendChild(mk('th', '', h));
   thead.appendChild(hr);
   table.appendChild(thead);
   const tbody = mk('tbody');
@@ -1883,6 +1888,7 @@ async function loadHistory() {
     tr.appendChild(mk('td', '', speedName(j.speed)));
     const took = j.finished_at ? j.finished_at - (j.started_at || j.created_at) : null;
     tr.appendChild(mk('td', 'num', fmtDuration(took)));
+    [...tr.cells].forEach((td, i) => { if (i > 1) td.dataset.label = heads[i]; });     // a phone shows these, not the head
     tbody.appendChild(tr);
   }
   table.appendChild(tbody);

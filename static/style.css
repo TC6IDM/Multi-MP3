@@ -82,8 +82,8 @@
     --accent: oklch(0.50 0.11 225);
     --accent-ink: oklch(0.99 0.005 225);
     --accent-soft: oklch(0.50 0.11 225 / 0.10);
-    --ok: oklch(0.52 0.13 150);
-    --ok-soft: oklch(0.52 0.13 150 / 0.10);
+    --ok: oklch(0.46 0.13 150);          /* 0.52 was 4.2:1 on its own soft fill (#257) */
+    --ok-soft: oklch(0.46 0.13 150 / 0.10);
     --warn: oklch(0.52 0.12 70);
     --warn-soft: oklch(0.60 0.12 70 / 0.13);
     --bad: oklch(0.53 0.17 28);
@@ -115,6 +115,10 @@ a:hover { text-decoration-thickness: 2px; }
 input, button, select, textarea { font: inherit; color: inherit; }
 * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .num { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 0.86em; }
+/* One face per line of text: a number in the middle of one switched to the
+   mono at a smaller size (#257). Mono is for counters that tick, columns of
+   numbers and logs. */
+:is(.lib-meta, .report-track, .facts, .pl-page-head .meta) .num { font-family: var(--font-text); font-size: 1em; }
 .muted { color: var(--text-3); }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
@@ -171,7 +175,7 @@ input, button, select, textarea { font: inherit; color: inherit; }
 .tab:hover { color: var(--text); }
 .tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
 .tab .count {
-  font: 600 0.72rem var(--font-num); color: var(--accent-ink); background: var(--accent);
+  font: 600 0.72rem var(--font-num); color: var(--bad); background: var(--bad-soft);   /* failed tracks */
   border-radius: 999px; padding: 1px 6px; margin-left: 4px; vertical-align: 1px;
   display: inline-block; position: relative;      /* or its hidden words break the pill in two */
 }
@@ -291,7 +295,9 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .btn-from { font-weight: 500; font-size: 0.8rem; }
 .btn-from:empty { display: none; }
 #provider-chips { flex-wrap: wrap; }
+/* position: its checkbox is absolute, and escaped the row that scrolls on a phone */
 .chip {
+  position: relative;
   display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
   padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line-strong);
   font: 600 0.85rem var(--font-ui); color: var(--text-2); user-select: none;
@@ -393,13 +399,15 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
   font: 0.78rem/1.55 var(--font-num); color: var(--text-2); white-space: pre-wrap; word-break: break-word;
 }
 
-.track-list { margin: 0 0 14px var(--pl-indent); max-height: 380px; overflow: auto; }
+/* position: or the hidden status words of its songs, which are absolute, escape
+   it and make the page 2,200px longer (#257). */
+.track-list { position: relative; margin: 0 0 14px var(--pl-indent); max-height: 380px; overflow: auto; }
 .track-head {
   position: sticky; top: 0; z-index: 1; background: var(--bg);
   padding: 6px 0; font: 600 0.82rem var(--font-ui); color: var(--text-2);
 }
 .trk {
-  display: grid; grid-template-columns: 18px 40px minmax(0, 1fr) minmax(0, 0.6fr);
+  display: grid; grid-template-columns: 18px 40px minmax(0, 26rem) minmax(0, 1fr);
   align-items: center; column-gap: 10px; padding: 5px 4px; border-radius: 4px; font-size: 0.9rem;
 }
 .trk:hover { background: var(--surface); }
@@ -423,10 +431,13 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 
 /* ── Library ── */
 
+#panel-library .panel-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 4px 24px; }
+#panel-library .lib-tools { grid-column: 2; grid-row: 1 / span 2; }
 .lib-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-left: auto; }
 .lib-tools input[type="search"] { width: 220px; }
 .lib-row {
-  display: grid; grid-template-columns: 48px minmax(0, 1fr) minmax(140px, 220px) auto;
+  /* Three buttons wide, whatever a row has: with `auto` every bar began somewhere else. */
+  display: grid; grid-template-columns: 48px minmax(0, 1fr) 200px 292px;
   align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line);
 }
 .cover {
@@ -437,10 +448,17 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .lib-name { font: 600 1rem var(--font-ui); color: var(--text); text-decoration: none; display: block;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-name:hover { text-decoration: underline; }
-.lib-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.82rem; color: var(--text-3); }
+.lib-meta { display: flex; flex-wrap: wrap; gap: 2px 6px; font-size: 0.84rem; color: var(--text-3); }
+.lib-meta > :not(:last-child)::after { content: "·"; margin-left: 6px; color: var(--text-3); }
 .lib-meta .left { color: var(--warn); }
 .lib-meta .bad { color: var(--bad); }
 .lib-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+/* Eight red Resets down the list said "danger" all day. A row's turns red when
+   it is pointed at; Reset all keeps its red. */
+.lib-actions .btn-ghost-danger { color: var(--text-2); border-color: var(--line-strong); }
+.lib-actions .btn-ghost-danger:is(:hover, :focus-visible) {
+  color: var(--bad); background: var(--bad-soft); border-color: color-mix(in oklch, var(--bad) 45%, transparent);
+}
 
 .report { margin: 0 0 24px; padding: 16px; border-radius: var(--r); background: var(--surface); }
 .report-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
@@ -462,7 +480,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 
 /* ── System ── */
 
-.facts { display: grid; grid-template-columns: max-content 1fr; gap: 8px 24px; margin: 0; }
+.facts { display: grid; grid-template-columns: max-content 1fr; align-items: baseline; gap: 8px 24px; margin: 0; }
 .facts dt { color: var(--text-3); font: 600 0.88rem var(--font-ui); }
 .facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .sys-block { padding: 20px 0; border-top: 1px solid var(--line); }
@@ -516,6 +534,7 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
 .song-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .song-note { color: var(--bad); font-size: 0.85rem; }
 .song-size { grid-column: 5; color: var(--text-3); }
+.song.playing .song-size { color: var(--text-2); }
 .has-player ~ .toasts { bottom: var(--player-room); }
 main.has-player { padding-bottom: var(--player-room); }
 .player {
@@ -530,41 +549,80 @@ main.has-player { padding-bottom: var(--player-room); }
 
 /* ── Small screens & touch ── */
 
+/* No room for names beside three fixed columns: the buttons go under them. */
+@media (max-width: 960px) {
+  .lib-row { grid-template-columns: 48px minmax(0, 1fr) 200px; row-gap: 8px; }
+  .lib-row .lib-actions { grid-column: 2 / -1; justify-content: flex-start; }
+}
+
 @media (max-width: 760px) {
   .topbar-inner { flex-wrap: wrap; gap: 0 14px; padding-top: 8px; }
   .tabs { margin-left: 0; width: 100%; overflow-x: auto; scrollbar-width: none; }
-  .tabs { gap: 0; justify-content: space-between; }      /* five tabs and a number fit 390px */
-  .tab { padding: 12px 8px; }
+  .tabs { gap: 0; justify-content: space-between; scroll-snap-type: x mandatory; }   /* five tabs and a number fit 390px */
+  .tab { padding: 12px 8px; scroll-snap-align: start; }
   main { padding-top: 24px; }
   .add-link { grid-template-columns: 1fr auto; }
   .add-link #add-label { grid-column: 1 / -1; grid-row: 2; }
-  .link-row { grid-template-columns: auto 18px minmax(0, 1fr) auto; }
+  .link-row { grid-template-columns: auto 18px minmax(0, 1fr) auto; row-gap: 2px; padding: 8px 0; }
   .link-row .sync { grid-column: 3; justify-self: start; }
   .link-row .icon-btn { grid-row: 1; grid-column: 4; }
-  .run-bar .btn-primary { width: 100%; }
+  /* It was 237px, over a quarter of the screen (#257): the services on one line
+     that scrolls, the speed and Download beside each other. The chips say where
+     from, so the button doesn't. Padding and margin leave room for the focus ring. */
+  .run-bar { padding: 8px var(--gutter); gap: 8px; }
+  .run-bar #provider-chips {
+    flex: 1 0 calc(100% + 8px); min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    padding: 4px; margin: -4px;
+  }
+  .run-bar legend, .btn-from { display: none; }
+  .chip, .run-bar .segmented { flex: none; }
+  .segmented span { padding: 5px 9px; }
+  /* "Download 13 playlists" on two lines, not cut */
+  .run-bar .btn-primary {
+    flex: 1; min-width: 0; min-height: 44px; margin-left: 0; padding: 4px 12px;
+    white-space: normal; text-align: left; font-size: 0.92rem;
+  }
   .pl-line { grid-template-columns: var(--toggle-col) minmax(0, 1fr) var(--toggle-col); row-gap: 6px; }
   .pl-line .progress { grid-column: 2 / 3; grid-row: 2; }
   .track-list, .pl-log-pane { margin-left: 0; }
+  .pl-state { white-space: normal; }       /* or it runs under the log button at 320px */
   .trk { grid-template-columns: 18px 32px minmax(0, 1fr); }
   .trk-artist { display: none; }
-  .lib-row { grid-template-columns: 48px minmax(0, 1fr); }
-  .lib-row .progress, .lib-row .lib-actions { grid-column: 1 / -1; }
+  #panel-library .panel-head { grid-template-columns: minmax(0, 1fr); }
+  #panel-library .lib-tools { grid-column: 1; grid-row: auto; margin-top: 8px; }
+  .lib-row { grid-template-columns: 40px minmax(0, 1fr); gap: 6px 12px; padding: 10px 0; }
+  .lib-row .cover { width: 40px; height: 40px; grid-row: span 2; align-self: start; }
+  .lib-row .progress { grid-column: 2; }
+  .lib-row .lib-actions {
+    grid-column: 1 / -1; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 4px; margin: -4px;
+  }
+  .lib-actions .btn { flex: none; }
   /* The song on its own line, what to do about it under it */
   .report-track { gap: 0 12px; }
   .report-track .report-song { flex: 1 0 calc(100% - 40px); }
   .report-song + a { margin-left: 40px; }
-  .lib-actions { justify-content: flex-start; }
   .lib-tools { width: 100%; margin-left: 0; }
   .lib-tools input[type="search"] { flex: 1; width: auto; }
   .table thead { display: none; }
-  .table tr { display: grid; grid-template-columns: 1fr auto; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .table tr { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .table td { border: 0; padding: 2px 0; }
+  .table .num { font-family: var(--font-text); font-size: 1em; }
+  /* The head isn't there, so each value says what it is */
+  .table td[data-label]::before { content: attr(data-label) " "; color: var(--text-3); font: 600 0.78rem var(--font-ui); }
   /* No room for it, but it announces the song that started: display: none
      takes it away from VoiceOver too (the .sr-only recipe instead). */
   .player-title {
     position: absolute; width: 1px; height: 1px; margin: -1px;
     overflow: hidden; clip: rect(0 0 0 0);
   }
+}
+
+@media (max-width: 360px) {
+  .table tr { grid-template-columns: 7.5rem minmax(0, 1fr); }
+  .tab { padding-inline: 5px; font-size: 0.88rem; }
+  .run-bar .segmented { flex: 1 1 100%; }
+  .run-bar .segmented label { flex: 1; text-align: center; }
+  .run-bar .segmented span { justify-content: center; width: 100%; }
 }
 
 @media (pointer: coarse) {

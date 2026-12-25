@@ -203,7 +203,8 @@ Committed direction, verified with the Impeccable and Hallmark audits
   accent (deliberately none of the provider brand colours), `--ok` / `--warn` /
   `--bad` only for state. All pairs ≥4.5:1 in both themes.
 - **Type:** Bricolage Grotesque (headings, controls), system UI (dense lists),
-  JetBrains Mono only for numbers/logs. Fonts self-hosted in `static/fonts`.
+  JetBrains Mono only for counters that tick, columns of numbers and logs, never
+  for a number inside a line of text (#257). Fonts self-hosted in `static/fonts`.
 - **Icons:** the inline SVG sprite (Lucide geometry) + real provider logos.
   No emoji or Unicode glyphs as icons in the UI.
 - **Banned (Hallmark/Impeccable tells):** coloured side stripes, gradients,

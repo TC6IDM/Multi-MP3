@@ -70,7 +70,8 @@ def visit(page: Page, url: str, filled: str, problems: Problems) -> None:
 
 
 def fits(page: Page, problems: Problems) -> None:
-    wide = page.evaluate("document.documentElement.scrollWidth - innerWidth")
+    # Not innerWidth: a phone zooms out to what sticks out, and innerWidth grows with it (#257)
+    wide = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
     if wide > 0:
         problems.add(f"wider than the screen by {wide}px")
 
@@ -106,6 +107,13 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
     if "Paper Hearts" not in page.locator("#provider-accordion").inner_text():
         problems.add("an opened playlist doesn't list its songs")
     fits(page, problems)
+    # What is hidden in the songs' rows made the page 2,200px longer than what is on it (#257)
+    blank = page.evaluate("document.documentElement.scrollHeight - document.querySelector('main').offsetHeight")
+    if blank > 200:
+        problems.add(f"{blank}px of blank page under an opened playlist")
+    songs = page.locator(".track-list").first
+    if songs.evaluate("e => { e.focus(); return document.activeElement !== e || !e.ariaLabel; }"):
+        problems.add("the keyboard can't get to an opened playlist's songs")
     big_enough(page, "#panel-live button, #panel-live summary", 44, problems)
     page.unroute("**/api/status")
     page.unroute("**/api/jobs/demo-live/events")
@@ -170,6 +178,9 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.locator("#failed-report a").first.wait_for()
     if (page.locator("#failed-count").bounding_box() or {"height": 99})["height"] > 24:
         problems.add("the number on the Library tab is broken over two lines")
+    bars = page.locator(".lib-row .bar").evaluate_all("els => els.map(e => Math.round(e.getBoundingClientRect().left))")
+    if len(set(bars)) != 1:
+        problems.add(f"the Library's bars don't line up: {bars}")
     if page.locator(".tabs").evaluate("e => e.scrollWidth > e.clientWidth"):
         problems.add("the tabs don't all fit")
     if not page.get_by_role("tab", name=re.compile(r"^Library ?, \d+ failed tracks$")).count():

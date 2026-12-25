@@ -12,6 +12,7 @@
 //
 // The states are capture.steps.js's fourteen, reached the same way. The web UI lays out in CSS
 // only, so each state is opened once per device class and measured through its sizes.
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const BASE = process.env.BASE || 'http://127.0.0.1:8082';
@@ -32,7 +33,7 @@ export const classes = {
 //    hidden part "overlaps" the size or counter beside it. On screen the cut is clean at 320-768.
 export const noise = new RegExp([
   'skip-link', 'sr-only', 'visually-hidden', 'a\\.skip "Skip to content"',
-  'span\\.song-title "[^"]*" / .*span\\.song-size', 'a\\.pl-name "[^"]*" / .*span\\.num',
+  'span\\.song-title "[^"]*" / .*span\\.song-size', '(a\\.pl-name|#pl-\\d+) "[^"]*" / .*span\\.num',
 ].join('|'));
 
 export const measure = {
@@ -83,7 +84,7 @@ export async function run(h, browser) {
         await page.route('**/api/jobs/demo-live/events', r => r.fulfill({ status: 204, body: '' }));
         await go('/#live');
         await page.waitForFunction(() => typeof handleLiveEvent === 'function' && attachedJobId === 'demo-live');
-        await page.addScriptTag({ path: LIVE_JS });
+        await page.evaluate(readFileSync(LIVE_JS, 'utf8'));     // a script tag needs the page's nonce
         await page.evaluate(() => mmpDemoLive());
         await h.resizeThrough(page, t('04-live'), cls);
         await page.evaluate(() => {
