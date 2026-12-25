@@ -181,7 +181,8 @@ The files are made to be copied onto an iPhone and played in Apple Music:
 - **Sort title:** `(0001) Song`. Apple Music sorts by this, so a playlist sorted by title plays in playlist order, while the title you see stays clean.
 - **Album:** for SoundCloud and YouTube, the playlist is the album (with one album artist, so it doesn't split up), and the position is the track number. Spotify songs keep their real album and artwork.
 - **Volume:** every track is evened out to −14 LUFS, so a loud club master doesn't follow a quiet upload at twice the volume. It's done the way mp3gain and aacgain do it, by adjusting the file's own gain values in 1.5 dB steps: **lossless**, nothing is re-encoded, and it works in every player (Apple Music ignores ReplayGain tags, and Sound Check isn't run on files copied over with CopyTrans). The change is recorded in a `MULTIMP3_GAIN` tag and checked with ffmpeg before the file is replaced. Set `LEVEL_VOLUME=0` to turn it off, `LEVEL_TARGET_LUFS` to change the target: songs you have move to the new one the next time their playlist runs.
-- **Don't like it?** Set `LEVEL_VOLUME=0` in `.env`, restart, and press **Remove levelling** on the System tab. Every song gets back exactly the volume it was downloaded with.
+- **Lyrics** are put in the file when they are found: see [Lyrics](#lyrics).
+- **Don't like the volume?** Set `LEVEL_VOLUME=0` in `.env`, restart, and press **Remove levelling** on the System tab. Every song gets back exactly the volume it was downloaded with.
 
 New downloads arrive finished. Files already on disk are renamed the next time their playlist runs, and are tagged and levelled in the background. That's a one-off for the library, at a second or two a song. **Stop** leaves the rest for the next run.
 
@@ -219,6 +220,7 @@ Everything is optional. Settings go in a file called `.env`: copy `.env-example`
 | `LEVEL_VOLUME` | 1 | Even out the volume of every song. `0` turns it off |
 | `LEVEL_TARGET_LUFS` | -14 | How loud, in LUFS, from -30 to -5 |
 | `LEVEL_WORKERS` | half the processor's cores, 4 at most | Songs levelled at once, 1 to 16 |
+| `LYRICS` | 1 | Look up each song's [lyrics](#lyrics) and put them in its file. `0` turns it off |
 | `SOUNDCLOUD_WORKERS` / `YOUTUBE_WORKERS` | 3 | Songs downloading at once, 1 to 16 |
 | `SOUNDCLOUD_RATE` / `YOUTUBE_RATE` | 20 / 30 | Songs a minute to start with (instead of the learned rate) |
 | `SOUNDCLOUD_MIN_RATE` / `YOUTUBE_MIN_RATE` | 4 / 6 | The slowest it backs off to, songs a minute |
@@ -261,6 +263,10 @@ Spotify, YouTube and SoundCloud always run **at the same time**. They're differe
 The `_WORKERS`, `_THREADS` and `_RATE` [settings](#configuration) tune the balanced preset. `fast` is derived from it, and `careful` ignores them.
 
 **Your own yt-dlp options** are a way out for when a site changes and the fix is a yt-dlp setting. Write them as JSON, with the names yt-dlp uses [in Python](https://github.com/yt-dlp/yt-dlp/blob/master/yt_dlp/YoutubeDL.py) (`socket_timeout`, not `--socket-timeout`), and in single quotes: `YOUTUBE_YTDLP_OPTS='{"proxy": "http://localhost:8118"}'`. yt-dlp ignores a name it doesn't know, without a word. The options that decide where files go and how failures are noticed can't be changed. spotdl doesn't get these.
+
+### Lyrics
+
+Every song's lyrics are looked up on [LRCLIB](https://lrclib.net), a free and open collection, and put in its file, where Apple Music shows them. LRCLIB is sent the title and the artist. Lyrics are only used when the name, the artist and the length all fit, so remixes and lesser-known uploads often have none. Songs you already have get theirs in the background, some more on every run. `LYRICS=0` turns it off; lyrics already in your files stay.
 
 ### The parts of a music video that aren't music
 
@@ -332,6 +338,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── dedupe.py                 # download each track once, copy into other playlists
 │   ├── playlist_file.py          # the .m3u8 beside each playlist's folder
 │   ├── tidy.py                   # "(0001) Song.m4a", clean tags, _removed/, background finishing
+│   ├── lyrics.py                 # each song's lyrics, from LRCLIB
 │   ├── loudness.py               # lossless volume levelling (global gain); aac.py does .m4a, unlevel.py undoes it
 │   ├── health.py                 # failure trends → "update yt-dlp" advice
 │   ├── links.py                  # links.txt ↔ the Links tab, keeping its shape

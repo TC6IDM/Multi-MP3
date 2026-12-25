@@ -130,6 +130,7 @@ class SpotifyDownloader(BaseDownloader):
             # `Downloaded "Some Title"` across two lines and broke progress
             # parsing entirely. --simple-tui emits plain, unwrapped lines.
             "--simple-tui",
+            "--lyrics",         # none: its sites are dead and take 5 s a song (src/lyrics.py)
             "--log-level", "INFO",
             "--threads", str(max(1, self.threads)),
             "--overwrite", "force" if python else "skip",

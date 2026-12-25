@@ -917,6 +917,9 @@ def default_workers() -> int:
 # A song that couldn't be finished gets this many runs, and then waits until its
 # file or what it should get changes: a broken one cost a full measurement every run.
 MAX_TRIES = 3
+# Asks for a song's lyrics (src/lyrics.py, which needs this module): provider, track, file
+Lyrics = Callable[[str, dict[str, Any], Path], str | None]
+_LYRICS_WAIT = 60.0
 _WARNINGS = 5                   # failures told one by one; a full disk would tell thousands
 
 
@@ -935,8 +938,10 @@ class Finisher:
     """
 
     def __init__(self, logger: logging.Logger, cancel: threading.Event | None = None,
-                 level: bool | None = None, workers: int | None = None) -> None:
+                 level: bool | None = None, workers: int | None = None, lyrics: Lyrics | None = None) -> None:
         self.logger = logger
+        self.lyrics = lyrics
+        self._closing: float | None = None      # since when the run waits for nothing but this
         self.cancel = cancel or threading.Event()
         wanted = loudness.enabled() if level is None else level
         self.level = wanted and bool(shutil.which("ffmpeg"))
@@ -951,6 +956,7 @@ class Finisher:
         self._futures: list[Future[None]] = []
         self.done = 0
         self.levelled = 0
+        self.sung = 0           # got their lyrics
         self.failed = 0
         self.unmeasured = 0
         self._skipped = 0       # queued, but gone or no longer done when its turn came
@@ -963,7 +969,8 @@ class Finisher:
             return False
         unlevelled = self.level and (t.get("gain") is None or self.target != (
             loudness.DEFAULT_TARGET_LUFS if t.get("target") is None else t["target"]))
-        if not unlevelled and t.get("tagged") == plan_for_file(st, t, titles).sig:
+        wordless = self.lyrics is not None and t.get("lyrics") is None
+        if not unlevelled and not wordless and t.get("tagged") == plan_for_file(st, t, titles).sig:
             return False
         stuck = t.get("stuck")
         return not (stuck and stuck["tries"] >= MAX_TRIES and stuck["on"] == self._attempt(st, t, titles))
@@ -1025,7 +1032,10 @@ class Finisher:
             return
         try:
             plan = plan_for_file(st, t, titles)
-            result = finish_file(path, plan.tags, level=self.level, target=self.target,
+            words, tags = self._lyrics_for(st, t, path), dict(plan.tags)
+            if words:
+                tags["USLT"] = words
+            result = finish_file(path, tags, level=self.level, target=self.target,
                                  stopped=self.cancel.is_set)
         except loudness.StoppedError:
             return                      # as if its turn had never come
@@ -1038,6 +1048,8 @@ class Finisher:
                               count=not _passes(e))
             return
         st.note(key, tagged=plan.sig, gain=result.gain, target=result.target)
+        if words is not None:
+            st.note(key, lyrics=bool(words))
         if result.problem:
             self._trouble(st, t, titles, f"Couldn't measure the volume of {path.name}", result.problem)
         elif t.get("stuck"):
@@ -1046,6 +1058,8 @@ class Finisher:
             self.done += 1
             if result.gain:
                 self.levelled += 1
+            if words:
+                self.sung += 1
             if result.problem:
                 self.unmeasured += 1
             report = time.monotonic() - self._last_report > 30
@@ -1055,8 +1069,24 @@ class Finisher:
         if report and left > 0:
             self.logger.info(f"🎚️ {self.done} files tagged/levelled, {left} to go")
 
+    def _lyrics_for(self, st: PlaylistState, t: dict[str, Any], path: Path) -> str | None:
+        """Lyrics to write; "" when the song has none, or has them; None to ask again next run.
+
+        A library from before this has thousands of songs to ask about. The run doesn't
+        wait for those: once it has nothing else to do, they get another minute.
+        """
+        if self.lyrics is None or t.get("lyrics") is not None:
+            return None
+        own = read_tag(path, "USLT")
+        if own:
+            return own                  # a copy of a song that has them, or spotdl's from before
+        if self._closing is not None and time.monotonic() - self._closing > _LYRICS_WAIT:
+            return None
+        return self.lyrics(st.provider, t, path)
+
     def close(self) -> None:
         """Wait for everything queued (or, after Stop, only what's running)."""
+        self._closing = self._closing or time.monotonic()
         if self.cancel.is_set():
             self._pool.shutdown(wait=True, cancel_futures=True)
         else:
@@ -1072,6 +1102,8 @@ class Finisher:
             msg = f"🎚️ Tags and volume brought up to date on {self.done} file(s)"
             if self.level:
                 msg += f" ({self.levelled} turned up or down)"
+            if self.sung:
+                msg += f" · {self.sung} with lyrics"
             if self.unmeasured:
                 msg += f" · {self.unmeasured} couldn't be measured"
             if self.failed:

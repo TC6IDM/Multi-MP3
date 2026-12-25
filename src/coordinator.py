@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-from src import aac, health, removed
+from src import aac, health, lyrics, removed
 from src.dedupe import DoneIndex
 from src.downloaders.soundcloud import SoundCloudDownloader
 from src.downloaders.spotify import SpotifyDownloader
@@ -60,7 +60,8 @@ class Coordinator:
         # playlists is fetched once and copied into the rest.
         self.done_index = DoneIndex(self.store)
         # Tags and volume, in the background while the lanes download.
-        self.finisher = Finisher(logger, self.cancel)
+        self.finisher = Finisher(logger, self.cancel,
+                                 lyrics=lyrics.LyricsFinder(logger).for_track if lyrics.enabled() else None)
         # One per provider, made when first needed: a song SoundCloud or Spotify
         # can't deliver is fetched from YouTube, on top of YouTube's own lane.
         self._limiters: dict[str, AdaptiveRateLimiter] = {}

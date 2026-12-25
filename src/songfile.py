@@ -25,7 +25,7 @@ NUMBER_PREFIX = re.compile(r"^\s*\(?(\d+)\)?\s")
 
 _ATOMS = {
     "TIT2": "\xa9nam", "TPE1": "\xa9ART", "TALB": "\xa9alb", "TPE2": "aART",
-    "TRCK": "trkn", "TSOT": "sonm",
+    "TRCK": "trkn", "TSOT": "sonm", "USLT": "\xa9lyr",
 }
 _FREEFORM = "----:com.apple.iTunes:"
 
@@ -154,6 +154,8 @@ def _atom_value(atom: str, text: str) -> list[Any]:
 # ── Reading and writing ─────────────────────────────────────────────────
 
 def _id3_text(frame: Any) -> str:
+    if frame.FrameID == "USLT":
+        return str(frame.text)          # one text, where the others have a list
     return "/".join(str(x) for x in getattr(frame, "text", []) or [])
 
 
@@ -175,6 +177,23 @@ def read_tag(path: Path, frame_id: str) -> str:
         return str(_reader(path)(frame_id))
     except Exception:
         return ""
+
+
+def seconds(path: Path) -> float | None:
+    """How long the song in this file is."""
+    try:
+        info: Any
+        if _is_mp4(path):
+            from mutagen.mp4 import MP4
+
+            info = MP4(path).info
+        else:
+            from mutagen.mp3 import MP3
+
+            info = MP3(path).info
+        return float(info.length) or None
+    except Exception:
+        return None
 
 
 def tags_differ(path: Path, tags: dict[str, str]) -> bool:
@@ -214,7 +233,7 @@ def _write_id3(path: Path, tags: dict[str, str]) -> None:
     but mutagen's v2.3 conversion strips TSOT as v2.4-only, so tags are read
     untranslated and written back as they came.
     """
-    from mutagen.id3 import ID3, TXXX, Frames, ID3NoHeaderError
+    from mutagen.id3 import ID3, TXXX, USLT, Frames, ID3NoHeaderError
 
     try:
         id3 = ID3(path, translate=False)
@@ -229,6 +248,8 @@ def _write_id3(path: Path, tags: dict[str, str]) -> None:
             continue
         if frame_id.startswith("TXXX:"):
             id3.add(TXXX(encoding=3, desc=frame_id[5:], text=[value]))
+        elif frame_id == "USLT":
+            id3.add(USLT(encoding=3, lang="XXX", desc="", text=value))      # XXX: language not said
         else:
             id3.add(Frames[frame_id](encoding=3, text=[value]))
     id3.save(path, v2_version=version)

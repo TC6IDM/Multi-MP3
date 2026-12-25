@@ -162,6 +162,11 @@ def _credits(title: str) -> tuple[str, list[str]]:
     return _CREDIT.sub(take, title or "").strip(), [n for n in names if n.strip()]
 
 
+def bare_title(title: str) -> str:
+    """The song's name without its credits, and what follows it: "- Remastered 2011", "(Live)"."""
+    return _AFTER_NAME.sub("", _credits(title)[0]).strip() or title
+
+
 def _same(a: str, b: str) -> bool:
     if a == b:
         return True

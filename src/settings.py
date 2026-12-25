@@ -132,7 +132,7 @@ for _name, _lane in _BALANCED.items():
         _NUMBERS[f"{_p}_MAX_RATE"] = _Number(_lane.max_rate, 0.1, 120, whole=False)
         _NUMBERS[f"{_p}_MAX_ATTEMPTS"] = _Number(3, 1, 10)
 _CHOICES = {"AUDIO_QUALITY": (QUALITIES, DEFAULT_QUALITY), "AUDIO_FORMAT": (FORMATS, DEFAULT_FORMAT)}
-_SWITCHES = {"LEVEL_VOLUME": True, "YOUTUBE_SPONSORBLOCK": True}
+_SWITCHES = {"LEVEL_VOLUME": True, "LYRICS": True, "YOUTUBE_SPONSORBLOCK": True}
 # yt-dlp's own options, as JSON. The way out when a site changes and the fix is a
 # setting of yt-dlp's, not ours (#54). These would break how the engine works:
 _OPTIONS = ("YOUTUBE_YTDLP_OPTS", "SOUNDCLOUD_YTDLP_OPTS")
