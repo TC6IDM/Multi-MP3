@@ -4,4 +4,4 @@
 - [Mark the recommended option](questions-mark-recommended.md) — every question to the owner puts "(Recommended)" first
 - [iPhone vs usbipd](iphone-usbipd-conflict.md) — CopyTrans can't see the phone while usbipd force-binds it for WSL
 - [Outside issues and PRs need a yes](outside-issues-and-prs-need-a-yes.md) — public repos: tell the owner about a stranger's issue or PR, start only on a direct yes, merge only on another
-- [Keep waking when wound down](keep-waking-when-wound-down.md) — under /loop a wind-down is a pause: wakes go on every 55 minutes at most, to keep the cache warm
+- [Keep waking when wound down](keep-waking-when-wound-down.md) — under /loop a wind-down is a pause: wakes go on every 50 minutes at most, to keep the cache warm
