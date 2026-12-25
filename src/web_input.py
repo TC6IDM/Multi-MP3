@@ -6,7 +6,7 @@ size was read into memory and, on the Links tab, written to disk (#157).
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -71,6 +71,10 @@ class Targets(BaseModel):
 
     def pairs(self) -> list[tuple[str, str]] | None:
         return None if self.targets is None else [(t.provider, t.key) for t in self.targets]
+
+
+class EmptyRemoved(BaseModel):
+    days: Literal[30, 90, 365]      # src/removed.py AGES: never "all" by a slip
 
 
 async def say_what_is_wrong(_request: Request, exc: Exception) -> JSONResponse:

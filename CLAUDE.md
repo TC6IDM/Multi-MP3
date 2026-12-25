@@ -127,6 +127,7 @@ main.py / web_app.py
 | `src/site_guard.py` | Refuses requests from other websites (Origin) and under names that aren't ours (Host), and puts the security headers on every answer. A page's own `<script>` needs `nonce="{{ nonce }}"`, and inline `on…=` handlers don't run. |
 | `src/web_input.py` | The size of a request (1 MB) and the shape of each JSON body; a wrong one gets a 422 in a sentence. |
 | `src/notify.py` | ntfy / Discord ping on run end (`NOTIFY_URL`). |
+| `src/removed.py` | System's "Removed songs" (#141): what is in `_removed/`, and deleting what left over N days ago. A stray counts from the day it was first seen there (`.cache/removed-seen.json`), never from its file date. |
 | `src/maintenance.py` | Versions, one-click yt-dlp update (pip, or uv in uv-built envs), cleanup. |
 | `src/downloaders/ytdlp_engine.py` | yt-dlp as a library: resolve → reconcile → queue → workers → staging → promote. |
 | `src/downloaders/spotify.py` | spotdl command, track list from songs, file matching, set-aside/restore, reconcile, YouTube-search recovery. |
@@ -301,7 +302,7 @@ until its replacement is complete. This bit us once:
   `.copying` temp files.
 - **Renames** (`tidy._move`) use `os.rename`, which refuses to overwrite on
   Windows, plus a unique-name fallback. Nothing tidy does deletes a file:
-  strays go to `_removed/`. The one delete is `replace_superseded`, the old copy
+  strays go to `_removed/`, which only the owner empties (System, behind a confirm). The one delete is `replace_superseded`, the old copy
   of a re-downloaded track under its old name, only after the new file is in
   place and only if no other track owns it.
 - **Reset keeps each track's `file`**, so a re-download under a new name

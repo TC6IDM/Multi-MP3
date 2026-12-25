@@ -427,6 +427,12 @@ class PlaylistState:
         """The same, for a track that left the playlist."""
         self._note(self.data.get("removed") or {}, key, fields)
 
+    def forget_removed(self, keys: Iterable[str]) -> None:
+        """Their files were deleted from _removed/. The caller saves."""
+        with self._lock:
+            for key in keys:
+                (self.data.get("removed") or {}).pop(key, None)
+
     def _note(self, tracks: dict[str, dict[str, Any]], key: str, fields: dict[str, Any]) -> None:
         with self._lock:
             t = tracks.get(key)

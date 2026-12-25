@@ -150,6 +150,27 @@
   </div>
 
   <div class="sys-block">
+    <h2>Removed songs</h2>
+    <p id="removed-text">Loading…</p>
+    <div id="removed-some" hidden>
+      <details>
+        <summary>Show the folders</summary>
+        <ul id="removed-folders" class="removed-folders"></ul>
+      </details>
+      <p id="removed-ask">Delete the ones that left their playlist longer ago than:</p>
+      <div class="sys-actions">
+        <fieldset class="segmented" aria-labelledby="removed-ask">
+          <label><input type="radio" name="removed-age" value="30"><span>30 days</span></label>
+          <label><input type="radio" name="removed-age" value="90" checked><span>90 days</span></label>
+          <label><input type="radio" name="removed-age" value="365"><span>1 year</span></label>
+        </fieldset>
+        <button id="btn-empty-removed" class="btn btn-ghost-danger" type="button"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span>Delete</span></button>
+      </div>
+    </div>
+    <span id="removed-result" class="result" role="status"></span>
+  </div>
+
+  <div class="sys-block">
     <h2>Housekeeping</h2>
     <p>Removes leftovers: finished jobs' input files, spotdl error lists older than 30 days, and downloads interrupted more than six hours ago. Your music and progress records are never touched.</p>
     <div class="sys-actions">
@@ -1880,7 +1901,50 @@ async function loadSystem(check) {
   showNotices($('sys-health'), v.notices);
   renderNotifyButton();
   loadLevelling();
+  loadRemoved();
 }
+// Songs that left their playlists: how many, where, and which can go (#141)
+let removedSongs = null;
+async function loadRemoved() {
+  try { removedSongs = await api('/api/system/removed'); } catch (e) { setText($('removed-text'), e.message); return; }
+  const r = removedSongs;
+  setText($('removed-text'), r.songs
+    ? `${plural(r.songs, 'song')} (${fmtBytes(r.bytes)}) that left their playlists are kept in downloads/_removed. A song that is added to its playlist again comes back from there.`
+    : 'Songs that leave a playlist are kept in downloads/_removed, not deleted. There are none now.');
+  $('removed-some').hidden = !r.songs;
+  $('removed-folders').replaceChildren(...r.folders.map(f => {
+    const li = mk('li');
+    const at = f.name === '.' ? mk('span', '', '_removed') : mk('a', '', f.name);
+    if (f.name !== '.') at.href = '/playlist/' + encodeURIComponent('_removed/' + f.name);
+    li.append(at, mk('span', 'muted', `${plural(f.songs, 'song')} · ${fmtBytes(f.bytes)}`));
+    return li;
+  }));
+  renderRemovedAge();
+}
+function removedAge() { return document.querySelector('input[name="removed-age"]:checked'); }
+function renderRemovedAge() {
+  const old = removedSongs.older[removedAge().value];
+  setText($('btn-empty-removed').lastChild, old.songs ? `Delete ${plural(old.songs, 'song')}` : 'None that old');
+  $('btn-empty-removed').disabled = !old.songs;
+}
+document.querySelectorAll('input[name="removed-age"]').forEach(r => r.addEventListener('change', renderRemovedAge));
+$('btn-empty-removed').addEventListener('click', async () => {
+  const days = Number(removedAge().value), old = removedSongs.older[days];
+  const ok = await confirmDialog({
+    title: `Delete ${plural(old.songs, 'removed song')}?`,
+    body: `They left their playlists more than ${removedAge().nextSibling.textContent} ago. This frees ${fmtBytes(old.bytes)} and can’t be undone. Songs in your playlists stay as they are.`,
+    ok: 'Delete for good',
+  });
+  if (!ok) return;
+  const out = $('removed-result');
+  try {
+    const r = await api('/api/system/empty-removed', { method: 'POST', body: { days } });
+    out.className = 'result ' + (r.failed ? 'bad' : 'ok');
+    setText(out, `Deleted ${plural(r.removed, 'song')}, freed ${fmtBytes(r.freed_bytes)}.` + (r.failed
+      ? ` ${plural(r.failed, 'song')} couldn’t be deleted. Close them in your player or CopyTrans, then try again.` : ''));
+  } catch (e) { toast(e.message, 'bad'); }
+  loadRemoved();
+});
 let _levelTimer = 0;
 async function loadLevelling() {
   clearTimeout(_levelTimer);

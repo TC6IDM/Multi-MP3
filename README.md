@@ -79,7 +79,7 @@ The app finds `.venv-spotdl` by itself; set `SPOTDL_BIN` if spotdl lives elsewhe
 | **Live** | The run in progress: one section per provider with its download rate or rate-limit countdown, one row per playlist, and every track's state (downloaded, downloading, to do, failed with the reason, unavailable). **Refreshing the page mid-run rebuilds all of it**, and other tabs or devices can watch the same run. |
 | **Library** | Every playlist with its cover, progress, size and failures. **Resume**, **Retry failed**, **Reset**, search, and **Failed tracks**: everything that couldn't be downloaded, why, and YouTube/SoundCloud search links to find it by hand. Click a playlist to play it in the browser. |
 | **History** | Past runs: result, tracks done/failed/left, speed, and how long they took. |
-| **System** | Versions, a one-click **yt-dlp update**, notifications, and leftover cleanup. |
+| **System** | Versions, a one-click **yt-dlp update**, notifications, songs that left their playlists, and leftover cleanup. |
 
 **Starting a run while one is going queues it.** It starts automatically when the current one finishes, and you can drop it from *Up next* on the Live tab. Starting the same run twice gives you the one that is already there. Only one run downloads at a time on purpose: two at once would double the request rate the limiters manage.
 
@@ -109,6 +109,8 @@ The app finds `.venv-spotdl` by itself; set `SPOTDL_BIN` if spotdl lives elsewhe
 | `POST` | `/api/state/retry` | Give failed and unavailable tracks another go |
 | `GET` | `/api/report/failed`, `/api/report/failed.txt` | Everything that couldn't be downloaded, with search links |
 | `GET` | `/api/system`, `/api/system/levelling` | Versions and tools / how far "Remove levelling" is |
+| `GET` | `/api/system/removed` | What is in `_removed/`, and how much of it left over 30, 90 or 365 days ago |
+| `POST` | `/api/system/empty-removed` | Delete those: `{days: 30, 90 or 365}` |
 | `POST` | `/api/system/update-ytdlp`, `/api/system/cleanup`, `/api/system/remove-levelling`, `/api/system/test-notification` | Maintenance |
 | `GET` | `/api/files`, `/api/files/{path}/download`, `/api/covers/{name}` | File browser, song streaming, cover art |
 
@@ -193,7 +195,7 @@ When a playlist was deleted or made private, the run says so once and later runs
 
 ### Songs removed from a playlist
 
-When a song disappears from its Spotify, YouTube or SoundCloud playlist, its file is moved to `downloads/_removed/<playlist>/` rather than left in the folder or deleted. That way the folder always holds exactly the playlist. If the song is added back, it's moved back with no download. Numbered files that don't belong to any song in the playlist (removals from before this existed) are moved there too. Anything that even looks like a current track is left alone.
+When a song disappears from its Spotify, YouTube or SoundCloud playlist, its file is moved to `downloads/_removed/<playlist>/` rather than left in the folder or deleted. That way the folder always holds exactly the playlist. If the song is added back, it's moved back with no download. Numbered files that don't belong to any song in the playlist (removals from before this existed) are moved there too. Anything that even looks like a current track is left alone. **System** shows how many there are, and can delete the ones that left more than 30 days, 90 days or a year ago. Nothing is ever deleted by itself.
 
 ---
 
@@ -341,6 +343,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── job_manager.py            # job lifecycle, queue, history
 │   ├── notify.py                 # ntfy / Discord notifications
 │   ├── maintenance.py            # versions, yt-dlp update, cleanup
+│   ├── removed.py                # what is in _removed/, and emptying it
 │   ├── match.py                  # is this YouTube upload the song? (scoring)
 │   └── downloaders/
 │       ├── ytdlp_engine.py       # in-app yt-dlp worker pool (SoundCloud + YouTube)

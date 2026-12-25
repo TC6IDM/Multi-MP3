@@ -26,10 +26,11 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from src import __version__, events, health, loudness, maintenance
+from src import __version__, events, health, loudness, maintenance, removed
 from src import links as links_file
 from src.coordinator import Coordinator
 from src.event_bus import EventBus
+from src.in_use import is_in_use
 from src.job_manager import QUEUE_LIMIT, Job, JobManager, job_status
 from src.layout import ICONS_DIR, REMOVED_DIR, WEB_DIR, web_file
 from src.match import Want
@@ -42,7 +43,7 @@ from src.state import FAILED, PENDING, UNAVAILABLE, StateStore
 from src.unlevel import Unleveller, levelled
 from src.utils import deno_path, get_spotify_creds, provider_for, spotdl_command
 from src.web_handler import SSELogHandler
-from src.web_input import BodyLimit, JobRequest, LinksSave, LinksText, Targets, say_what_is_wrong
+from src.web_input import BodyLimit, EmptyRemoved, JobRequest, LinksSave, LinksText, Targets, say_what_is_wrong
 from src.web_progress import WebProgress
 
 load_dotenv()
@@ -223,10 +224,11 @@ def _safe_path(rel: str, root: Path | None = None) -> Path:
 def _library_path(rel: str) -> Path:
     """_safe_path, for the playlist folders only. The app's own files sit beside
     them under dot-names, and the file routes handed those out too: the run
-    history and every progress record, labelled as audio (#146)."""
+    history and every progress record, labelled as audio (#146). The folders in
+    _removed/ are open, for the links on System (#141)."""
     path = _safe_path(rel)
     parts = path.relative_to(DEFAULT_OUTPUT.resolve()).parts
-    if any(p.startswith(".") for p in parts) or (parts and parts[0].casefold() == REMOVED_DIR.casefold()):
+    if any(p.startswith(".") for p in parts) or [p.casefold() for p in parts] == [REMOVED_DIR.casefold()]:
         raise HTTPException(status_code=404, detail="Not found")
     return path
 
@@ -396,6 +398,9 @@ def playlist_page(name: str):
                 "size_mb": round(f.stat().st_size / (1024 * 1024), 1),
             })
     total_mb = round(sum(t["size_mb"] for t in tracks), 1)
+    top, _, left = name.partition("/")
+    if top.casefold() == REMOVED_DIR.casefold():
+        name = f"{left}: removed songs"
     return render_template("playlist.html", name=name, tracks=tracks, total_mb=total_mb,
                            cover=_cover_for(name, name))
 
@@ -797,20 +802,12 @@ def api_library():
                       "files": files, "size_bytes": size, "has_folder": True,
                       "cover": _cover_for(name, name)})
     items.sort(key=lambda s: (s.get("name") or "").lower())
-    removed_files = removed_bytes = 0
-    for f in (DEFAULT_OUTPUT / REMOVED_DIR).rglob("*"):
-        if not is_song(f):
-            continue
-        try:
-            removed_bytes += f.stat().st_size
-            removed_files += 1
-        except OSError:
-            pass
+    left = [stat.st_size for _, stat in removed.files(DEFAULT_OUTPUT)]
     return {"items": items,
             "total_bytes": sum(i["size_bytes"] for i in items),
             "total_files": sum(i["files"] for i in items),
             # Songs that left their playlist (kept, not deleted).
-            "removed_files": removed_files, "removed_bytes": removed_bytes}
+            "removed_files": len(left), "removed_bytes": sum(left)}
 
 
 @app.get("/api/covers/{name}")
@@ -854,6 +851,21 @@ def api_update_ytdlp():
 @app.post("/api/system/cleanup")
 def api_cleanup():
     return maintenance.cleanup(DEFAULT_OUTPUT, busy=JobManager().is_running() or _unleveller.running)
+
+
+@app.get("/api/system/removed")
+def api_removed():
+    return removed.summary(StateStore(DEFAULT_OUTPUT))
+
+
+@app.post("/api/system/empty-removed")
+def api_empty_removed(body: EmptyRemoved):
+    with _starting:             # so that no run starts meanwhile
+        _refuse_while_running()
+        if is_in_use(DEFAULT_OUTPUT):
+            raise HTTPException(status_code=409, detail="A download is running in another window. "
+                                                        "Wait for it to finish first.")
+        return removed.empty(StateStore(DEFAULT_OUTPUT), body.days, logging.getLogger("multi-mp3"))
 
 
 @app.get("/api/system/levelling")

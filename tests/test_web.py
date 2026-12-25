@@ -81,7 +81,7 @@ def test_legitimate_download_still_works(client):
 
 @pytest.mark.parametrize("path", [
     ".web/jobs.json", ".cache/soundcloud-client-id.txt", ".state/youtube/x.json", ".partial/youtube/x.mp3",
-    "_removed/Gone/01 Old.mp3", "My Playlist/cover.webp", "My Playlist/.01 A.mp3.finishing",
+    "_removed/.state/01 Old.mp3", "My Playlist/cover.webp", "My Playlist/.01 A.mp3.finishing",
     "My Playlist/.tidy-0123456789.mp3", "My Playlist/../.web/jobs.json",
 ])
 def test_only_songs_in_playlists_are_served(client, path):

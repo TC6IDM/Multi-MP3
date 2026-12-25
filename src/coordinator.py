@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-from src import aac, health
+from src import aac, health, removed
 from src.dedupe import DoneIndex
 from src.downloaders.soundcloud import SoundCloudDownloader
 from src.downloaders.spotify import SpotifyDownloader
@@ -202,6 +202,7 @@ class Coordinator:
         aac.close_helpers()
         for st in self.store.opened():
             st.save()
+        removed.look(self.store)        # writes down when a swept-up song came to _removed/
 
         self._log_summary()
         self._check_health([p for p, _ in active])

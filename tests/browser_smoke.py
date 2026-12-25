@@ -121,6 +121,15 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     problems.where = f"{view}, a run"
     pretend_run(page, base, problems)
 
+    problems.where = f"{view}, removed songs"
+    visit(page, f"{base}/#system", TABS["system"], problems)
+    page.locator("#removed-text", has_text="left their playlists").wait_for()
+    page.locator(".segmented label", has_text="1 year").click()
+    page.locator("#btn-empty-removed", has_text="None that old").wait_for()
+    page.get_by_text("Show the folders").click()
+    page.locator("#removed-folders a").first.click()
+    page.locator("h1", has_text=": removed songs").wait_for()
+
     problems.where = f"{view}, adding a playlist"
     visit(page, f"{base}/#links", TABS["links"], problems)
     rows = page.locator("#link-list > *").count()
