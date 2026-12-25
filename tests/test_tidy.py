@@ -97,6 +97,17 @@ def test_plan_leaves_spotify_album_tags_alone(tmp_path):
     assert plan.name == "(0004) Krazy (Save Me).mp3"
 
 
+@pytest.mark.parametrize("kind, more", [("playlist", {}), ("album", {"TALB": "PL", "TRCK": "4"})])
+def test_a_spotify_song_from_our_own_search_gets_the_songs_artist(tmp_path, kind, more):
+    # It had the uploader's name: spotdl, which tags the others, never saw it (#48)
+    st = StateStore(tmp_path).open("spotify", f"https://open.spotify.com/{kind}/x")
+    st.update_meta(name="PL", folder="PL", url=f"https://open.spotify.com/{kind}/x")
+    st.sync_tracks([{"key": "a", "index": 4, "file_index": 4, "title": "Krazy", "artists": ["Vivace", "B"]}])
+    st.note("a", match={"url": "https://youtu.be/x"})
+    assert plan_for(st, st.track("a") or {}).tags == {
+        "TIT2": "Krazy", "TPE1": "Vivace, B", "TSOT": "(0004) Krazy", **more}
+
+
 def test_plan_names_spotify_songs_without_a_position_after_the_song(tmp_path):
     # Artist pages and single tracks: no position, so no number and no sort
     # title, but "Song.mp3" rather than spotdl's "Song - Artist.mp3".

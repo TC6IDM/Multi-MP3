@@ -12,6 +12,7 @@ from src.downloaders.spotify_page import PageError, songs_from, with_known
 from src.finisher import Finisher
 from src.match import Candidate, Scored
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_GONE, CODE_OK, CODE_PARTIAL
+from src.songfile import read_tag
 from src.state import DONE, FAILED
 from src.tui import DownloadProgress
 
@@ -144,6 +145,8 @@ def test_a_playlist_arrives_without_spotdl(tmp_path, monkeypatch, caplog):
     assert code == CODE_OK and fakes.searched == ["Song 1", "Song 2", "Song 3"]
     assert names(tmp_path) == ["(0001) Song 1.mp3", "(0002) Song 2.mp3", "(0003) Song 3.mp3"]
     assert all(t["status"] == DONE and t["match"]["url"] == "https://youtu.be/x" for t in st.ordered())
+    path = tmp_path / "PL" / "(0001) Song 1.mp3"
+    assert (read_tag(path, "TIT2"), read_tag(path, "TPE1")) == ("Song 1", "A")
     [advice] = lane.advice
     assert "1 Spotify playlist(s)" in advice and "docs/troubleshooting.md" in advice and advice in caplog.text
     fakes.run()

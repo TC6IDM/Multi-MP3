@@ -255,6 +255,14 @@ def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
     tags: dict[str, str] = {}
     if title:
         tags["TIT2"] = title
+    if provider == "spotify" and t.get("match"):
+        # spotdl tags its own files. This one our YouTube search found, and it has the
+        # tags of that upload: "Mr. Brightside" came out as by "Lost Panda", who posted it.
+        artist = _composed(known(", ".join(a for a in (t.get("artists") or []) if a))) or None
+        if "/album/" in str(st.data.get("url") or "") and st.data.get("name"):
+            tags["TALB"] = _composed(str(st.data["name"]))
+            if number:
+                tags["TRCK"] = str(number)
     if artist:
         tags["TPE1"] = artist
     if provider != "spotify":
