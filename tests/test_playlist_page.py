@@ -143,7 +143,7 @@ def test_a_song_from_the_youtube_search_is_marked_with_its_video(client):  # noq
     st.note("1", match=MATCH)
     st.save()
     page = client.get("/playlist/Mix").text
-    assert page.count(" data-youtube>") == page.count('class="song-tag"') == 1
+    assert page.count(" data-youtube data-provider=") == page.count('class="song-tag"') == 1
     assert 'From YouTube <span class="num">1</span>' in page and "Missing" not in page
     assert f'href="{MATCH["url"]}" target="_blank" rel="noopener noreferrer">One (Official Audio)</a>' in page
     assert "94% match" in page and "wrong song" not in page

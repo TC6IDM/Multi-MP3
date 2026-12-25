@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from src import aac, acoustid, health, lyrics, removed
+from src.chosen import ChosenLinks
 from src.dedupe import DoneIndex
 from src.downloaders.applemusic import AppleMusicDownloader
 from src.downloaders.soundcloud import SoundCloudDownloader
@@ -19,9 +20,10 @@ from src.lanes import Planned
 from src.layout import cache_file
 from src.links import read_links
 from src.models import CODE_FAILED, CODE_GONE, CODE_OK, ENGINE_PROVIDERS, PROVIDER_LABELS, PROVIDERS, LinkResult
+from src.playlist_file import write_playlist
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import DEFAULT_SPEED, Lane, audio, effective, env_rate_override, lane, problems
-from src.state import FAILED, StateStore
+from src.state import DONE, FAILED, PlaylistState, StateStore
 from src.tui import DownloadProgress
 
 ENGINE_DOWNLOADERS: dict[str, type[AppleMusicDownloader | SoundCloudDownloader | YouTubeDownloader]] = {
@@ -72,6 +74,7 @@ class Coordinator:
         self._limiters_lock = threading.Lock()
         self._active: set[str] = set()          # providers with a lane in this run
         self._look_again = False                # at a playlist that was gone
+        self.chosen = ChosenLinks(self._link_engine, logger)
         # Suggestions for after the run (e.g. "update yt-dlp"), for the UI.
         self.advice: list[str] = []
 
@@ -83,7 +86,30 @@ class Coordinator:
             self.output_dir, self.logger, self.spotify_client_id, self.spotify_client_secret,
             threads=cfg.threads, cancel=self.cancel, audio=self.audio, matcher=self._matcher())
         return SpotifyLane(downloader, cfg, self.output_dir, self.logger, self.store, self.progress, self.cancel,
-                           done_index=self.done_index, finisher=self.finisher)
+                           done_index=self.done_index, finisher=self.finisher, chosen=self.chosen)
+
+    def _link_engine(self, provider: str) -> YtDlpEngine:
+        """For the songs a person gave a link for, whichever lane they are in (src/chosen.py)."""
+        cfg = lane(provider, self.speed, self.max_workers)
+        profile = ENGINE_DOWNLOADERS[provider](self.output_dir, self.logger, self.audio).profile(
+            cfg, self._limiter(provider))
+        return YtDlpEngine(profile, self.output_dir, self.logger, self.store, self.progress, self.cancel)
+
+    def use_link(self, records: list[PlaylistState], key: str, url: str) -> None:
+        """Download one song from this link now, outside a run: the page's "Use another
+        source" (#41). `records` are the playlist's, from this coordinator's store."""
+        first, *others = records
+        path = self.chosen.put(self.store, first, key, url)
+        self.finisher.submit(first, key)
+        self.finisher.close()       # its lyrics
+        aac.close_helpers()
+        t = first.track(key) or {}
+        same = {k: t[k] for k in ("match", "chosen", "tagged", "gain", "target", "lyrics") if k in t}
+        for st in others:           # one playlist saved under two links
+            st.mark(key, DONE, file=path, **same)
+        for st in records:
+            st.save()
+        write_playlist(first, self.logger)      # its file can have another name now
 
     def _limiter(self, provider: str) -> AdaptiveRateLimiter:
         """The provider's one limiter, shared by everything that asks it for songs."""
@@ -129,7 +155,7 @@ class Coordinator:
                                                     "workers": cfg.workers})
         return YtDlpEngine(profile, self.output_dir, self.logger, self.store, self.progress, self.cancel,
                            done_index=self.done_index, finisher=self.finisher,
-                           matcher=self._matcher())
+                           matcher=self._matcher(), chosen=self.chosen.download)
 
     # ── Cross-provider orchestration ─────────────────────────────────
 

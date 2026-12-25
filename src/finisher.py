@@ -213,7 +213,9 @@ class Finisher:
 
     def _unheard(self, t: dict[str, Any]) -> bool:
         """Found by searching YouTube, and nobody has listened whether it is the song."""
-        return self.listen is not None and bool(t.get("match")) and not t["match"].get("heard")
+        match = t.get("match") or {}
+        # One from a link a person gave (src/chosen.py) isn't questioned
+        return self.listen is not None and bool(match) and not match.get("heard") and not match.get("by_hand")
 
     def _attempt(self, st: PlaylistState, t: dict[str, Any], titles: Counter[str] | None) -> str:
         """What a try was about: this file, as it is now, with these tags and this volume."""

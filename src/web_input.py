@@ -82,6 +82,16 @@ class SongChoice(BaseModel):
     do: Literal["ignore", "again"]
 
 
+class SongLink(BaseModel):
+    """Another place to get one song from (#41)."""
+    folder: str = Field(max_length=MAX_LINE)
+    provider: str
+    key: str
+    url: str = Field(max_length=MAX_LINE)
+    quality: str | None = None      # as for a run
+    format: str | None = None
+
+
 class EmptyRemoved(BaseModel):
     days: Literal[30, 90, 365]      # src/removed.py AGES: never "all" by a slip
 

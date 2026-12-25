@@ -32,7 +32,7 @@ class Row:
     why: str = ""                   # it isn't there
     video: dict[str, Any] | None = None         # the one our YouTube search took it from (#39)
     found: bool = False             # and the playlist's own service didn't have it
-    provider: str = ""              # and its key in the record: which song the buttons of a missing one mean
+    provider: str = ""              # and its key in the record: which song its buttons mean
     key: str = ""
 
 
@@ -55,9 +55,10 @@ def rows(root: Path, files: Iterable[Path], records: list[PlaylistState]) -> lis
         if row.path in tracks:
             st, t = tracks[row.path]
             row.title = known(song_for(st.provider, t)[0])
+            row.provider, row.key = st.provider, t["key"]
             row.video = _video(t.get("match"))
             # Every song of an Apple Music playlist comes from YouTube, so there it says nothing
-            row.found = row.video is not None and st.provider != "applemusic"
+            row.found = row.video is not None and st.provider != "applemusic" and not row.video["by_hand"]
         row.title = row.title or NUMBER_PREFIX.sub("", f.stem) or f.stem
         found.append(row)
     return sorted(found + _missing(records, {r.path for r in found}),
@@ -69,6 +70,8 @@ def _video(match: dict[str, Any] | None) -> dict[str, Any] | None:
         return None
     url, title = str(match.get("url") or ""), str(match.get("title") or "")
     return {"url": url if url.startswith("https://") else "", "title": title or "a video",
+            "by_hand": bool(match.get("by_hand")),                                  # src/chosen.py
+            "where": PROVIDER_LABELS["soundcloud" if "soundcloud.com/" in url else "youtube"],
             "percent": round(float(match.get("score") or 0) * 100),
             "sounds_like": str((match.get("heard") or {}).get("as") or "")}        # src/acoustid.py
 

@@ -27,6 +27,7 @@ from pathlib import Path
 
 from playwright.sync_api import Page, Route, sync_playwright
 
+MADE_UP = "/api/state/song/link"      # one of its answers in here is a failure, on purpose
 ROOT = Path(__file__).resolve().parent.parent
 DEMO = ROOT / ".claude" / "skills" / "mmp-visual-redesign" / "demo"
 # What each tab fills in once its data is there.
@@ -53,8 +54,10 @@ def watch(page: Page, base: str, problems: Problems) -> None:
 
     page.route("**/*", only_here)
     page.on("pageerror", lambda e: problems.add(f"script error: {e}"))
-    page.on("console", lambda m: problems.add(f"console: {m.text}") if m.type == "error" else None)
-    page.on("response", lambda r: problems.add(f"{r.status} for {r.url}") if r.status >= 400 else None)
+    page.on("console", lambda m: problems.add(f"console: {m.text}")
+            if m.type == "error" and MADE_UP not in m.location["url"] else None)
+    page.on("response", lambda r: problems.add(f"{r.status} for {r.url}")
+            if r.status >= 400 and MADE_UP not in r.url else None)
 
 
 def visit(page: Page, url: str, filled: str, problems: Problems) -> None:
@@ -449,6 +452,24 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     row.first.locator(".song-open").click()
     fits(page, problems)
     big_enough(page, ".song.missing button", 44, problems)
+    # Another source for it. The answers are made up: nothing here downloads
+    answers = [{"status": 502, "json": {"detail": "There is no song at that link."}}, {"json": {"ok": True}}]
+    given = []
+    page.route("**/api/state/song/link", lambda r: (given.append(r.request.post_data_json),
+                                                    r.fulfill(**answers[len(given) - 1])))
+    field = row.first.get_by_label("Use another source")
+    big_enough(page, ".song.missing input", 44, problems)
+    field.fill("https://youtu.be/dQw4w9WgXcQ")
+    field.press("Enter")
+    page.locator('.another [role="alert"]', has_text="There is no song at that link").wait_for()
+    fits(page, problems)
+    if field.input_value() != "https://youtu.be/dQw4w9WgXcQ" or not field.evaluate("f => f === document.activeElement"):
+        problems.add("a link that didn't work is gone, or the keyboard lost its place")
+    row.first.get_by_role("button", name="Download", exact=True).click()
+    page.get_by_text("is downloaded from that link").wait_for()
+    if len(given) != 2 or given[0]["url"] != "https://youtu.be/dQw4w9WgXcQ" or not given[0]["key"]:
+        problems.add(f"the link given for a song was sent as {given}")
+    row.first.locator(".song-open").click()             # drawn again, so it is closed
     row.first.get_by_role("button", name="Ignore this song").click()
     page.get_by_text("is ignored: runs leave it out").wait_for()
     left, said = row.count(), page.locator("#meta").inner_text()

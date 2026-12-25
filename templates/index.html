@@ -1845,6 +1845,7 @@ function reason(t) {
 }
 function trackNote(t) {
   if (t.status === 'failed' || t.status === 'unavailable') return reason(t);
+  if (t.match && t.match.by_hand) return `From the link you gave: “${t.match.title}”`;
   if (t.recovered && t.match) {
     const heard = t.match.heard && t.match.heard.as;       // src/acoustid.py
     return `From YouTube: “${t.match.title}” · ` + (heard ? `may be the wrong song, it sounds like “${heard}”`

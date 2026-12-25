@@ -118,6 +118,7 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 | `POST` | `/api/state/reset` | Forget progress: `{targets: [{provider, key}]}`, or `{}` for all |
 | `POST` | `/api/state/retry` | Give failed and unavailable tracks another go |
 | `POST` | `/api/state/song` | Ignore one missing song (`do: ignore`), or give it another go (`do: again`) |
+| `POST` | `/api/state/song/link` | Download one song now from another YouTube or SoundCloud link: `{folder, provider, key, url}` |
 | `GET` | `/api/report/failed`, `/api/report/failed.txt` | Everything that couldn't be downloaded, with search links |
 | `GET` | `/api/system`, `/api/system/levelling` | Versions and tools / how far "Remove levelling" is |
 | `GET` | `/api/system/removed` | What is in `_removed/`, and how much of it left over 30, 90 or 365 days ago |
@@ -335,6 +336,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 - **The same song in two playlists** is downloaded once and copied into the second, re-tagged for that playlist. A song you have from Spotify is also copied into SoundCloud, YouTube and Apple Music playlists, when the title, the artist and the length (within 2 seconds) all fit. To get the upload itself, **Reset** that playlist.
 - **Retry failed** gives failed and unavailable tracks another go. Runs otherwise skip unavailable ones so they don't cost a request every time, and ask for each once more after a week: some are only private for a while.
 - **Ignore this song**, under a missing song on the playlist's page, ends that for good: runs leave it out, nothing counts it, and a reset doesn't bring it back. **Stop ignoring** does.
+- **Use another source**, in a song's details on the playlist's page, is for when the app has the wrong version of a song, or found none. Paste a YouTube or SoundCloud link to that one song: it is downloaded at once, with the playlist's own name, number, tags and volume. What you had stays until the new one is complete, and a reset takes the song from your link again.
 - **Reset** (per playlist, or **Reset all**) makes the next run **re-download every track and replace the existing files**. Old files stay in place until each replacement has *completely* downloaded, so a reset run that's stopped or rate-limited never leaves you with fewer files.
 - **Upgrading:** the first time a playlist is seen, files already on disk (and the old `.archive/` files) count as done, so nothing you have is fetched again.
 

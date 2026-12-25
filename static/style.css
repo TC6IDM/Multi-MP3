@@ -218,7 +218,7 @@ main { max-width: var(--measure); margin: 0 auto; padding: 32px var(--gutter) 96
 }
 .icon-btn:hover, .icon-btn[aria-expanded="true"] { background: var(--hover); color: var(--text); }
 
-input[type="text"], input[type="search"], textarea {
+input[type="text"], input[type="search"], input[type="url"], textarea {
   background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-sm);
   padding: 8px 10px; min-height: 36px; color: var(--text);
 }
@@ -636,6 +636,13 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
 }
 .song.missing .song-main { grid-column: 3 / 6; display: block; }
 .song.ignored .song-title { color: var(--text-3); }
+.another { max-width: 620px; margin: 0 0 10px; }
+.another label { display: block; margin: 8px 0 4px; font: 600 0.88rem var(--font-ui); }
+.another > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.another input { flex: 1 1 230px; min-width: 0; }
+.another .bad { margin: 6px 0 0; color: var(--bad); font-size: 0.88rem; }
+.song-more .facts + .btn { margin-top: 10px; }
+.song-more .facts ~ div .another { margin-top: 12px; }
 .song-more .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .song.missing .song-title { display: block; color: var(--text-2); }
 .song .why { display: block; font-size: 0.82rem; color: var(--text-3); overflow-wrap: anywhere; }
@@ -754,7 +761,7 @@ main.has-player { padding-bottom: var(--player-room); }
 
 @media (pointer: coarse) {
   .preview-row, .filters button { min-height: 44px; }
-  .btn, .tab, input[type="text"], input[type="search"], .add-link textarea { min-height: 44px; }
+  .btn, .tab, input[type="text"], input[type="search"], input[type="url"], .add-link textarea { min-height: 44px; }
   .add-link textarea { padding-block: 11px; }
   .run-old button { min-height: 44px; margin-block: -10px; }
   .icon-btn { width: 44px; height: 44px; }

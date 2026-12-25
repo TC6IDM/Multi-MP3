@@ -139,8 +139,10 @@ class DoneIndex:
 def find_copy(index: DoneIndex, st: PlaylistState, t: dict[str, Any], folder: str) -> tuple[str, Any, Path] | None:
     """Where this track can be copied from: (the service, its id there, the file).
     None when it has to be downloaded."""
-    if not folder or t.get("refresh"):
-        return None                       # refresh: reset, so download it, don't copy the old one in
+    if not folder or t.get("refresh") or t.get("chosen"):
+        # refresh: reset, so download it, don't copy the old one in. chosen: somebody gave it a
+        # link of its own, because it was the wrong song (src/chosen.py)
+        return None
     source, source_id = st.provider, t.get("id")
     src = index.find(source, source_id, not_in=st.root / folder)
     if src is None:

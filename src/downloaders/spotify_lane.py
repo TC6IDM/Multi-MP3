@@ -37,12 +37,14 @@ from pathlib import Path
 from typing import Any
 
 from src import health
+from src.chosen import ChosenLinks
 from src.covers import save_cover
 from src.dedupe import DoneIndex, copy_duplicate
 from src.downloaders import spotify_page
 from src.downloaders.base import GONE
 from src.downloaders.spotdl_output import read_errors
 from src.downloaders.spotify import SearchError, SpotifyDownloader, link_kind
+from src.downloaders.ytdlp_engine import classify
 from src.finisher import Finisher
 from src.folders import claim_folder, foreign_files
 from src.lanes import Planned, known_playlist, log_end, log_start, show_gone, ui_tracks, with_known
@@ -80,6 +82,7 @@ class _Link:
     tracks: list[dict[str, Any]] = field(default_factory=list)
     cover_url: str | None = None
     todo: list[str] = field(default_factory=list)
+    chosen: list[str] = field(default_factory=list)     # to fetch from the link a person gave (src/chosen.py)
     stuck: set[str] = field(default_factory=set)    # their old file can't be moved: left alone
     refused: bool = False           # _prepare failed, so spotdl was stopped
     # Set by spotdl
@@ -95,8 +98,9 @@ class _Link:
 class SpotifyLane:
     def __init__(self, downloader: SpotifyDownloader, cfg: Lane, output_dir: Path, logger: logging.Logger,
                  store: StateStore, progress: DownloadProgress, cancel: threading.Event,
-                 done_index: DoneIndex, finisher: Finisher) -> None:
+                 done_index: DoneIndex, finisher: Finisher, chosen: ChosenLinks | None = None) -> None:
         self.downloader = downloader
+        self.chosen = chosen
         self.cfg = cfg
         self.output_dir = output_dir
         self.logger = logger
@@ -250,9 +254,31 @@ class SpotifyLane:
                 self._recover(ln)
             elif self._never_listed(ln):
                 self._without_spotdl(ln)
+            self._from_links(ln)
         except Exception as e:
             self.logger.error(f"💥 {PROVIDER} error on {ln.url}: {e}")
             ln.exit_code = 1
+
+    def _from_links(self, ln: _Link) -> None:
+        """The songs a person gave a link for (#41). spotdl was told to leave them out."""
+        if self.chosen is None or ln.st is None or ln.refused:
+            return
+        emit = self._emit(ln)
+        for t in filter(None, map(ln.st.track, ln.chosen)):
+            if self.cancel.is_set():
+                break
+            about = {"track_id": t.get("id") or "", "title": t.get("title") or ""}
+            emit("log", {"line": f"🔗 {about['title']}: from the link you gave for it ({t['chosen']})"})
+            try:
+                self.chosen.put(self.store, ln.st, t["key"], str(t["chosen"]))
+            except Exception as e:
+                f = classify(e)
+                if f.kind == "cancelled":
+                    break
+                ln.reasons[t["key"]] = f"The link you gave for it didn't work: {f.message}"
+                emit("track_failed", {**about, "error": ln.reasons[t["key"]][:200]})
+                continue
+            emit("track_complete", {**about, "recovered": True, "match": (ln.st.track(t["key"]) or {}).get("match")})
 
     def _spotdl(self, ln: _Link, answer: Callable[[list[dict[str, Any]]], dict[str, Any]]) -> None:
         ln.exit_code, ln.errors_file = self.downloader.download(ln.url, on_progress=self._emit(ln), on_songs=answer)
@@ -324,7 +350,9 @@ class SpotifyLane:
         if self.cancel.is_set():
             return {"abort": True}          # nothing will be downloaded, so nothing has to make room
         moved, ln.stuck = self.downloader.set_aside_stale(st, ln.folder, ln.tracks)
-        ln.todo = [t["key"] for t in st.ordered() if t.get("status") not in SETTLED and t["key"] not in ln.stuck]
+        todo = [t for t in st.ordered() if t.get("status") not in SETTLED and t["key"] not in ln.stuck]
+        ln.chosen = [t["key"] for t in todo if t.get("chosen") and self.chosen is not None]
+        ln.todo = [t["key"] for t in todo if t["key"] not in ln.chosen]
         # The first song's artwork stands for the playlist. Fetched at the end:
         # spotdl is waiting for this answer, and a slow picture took 15 s of it (#112).
         ln.cover_url = songs[0].get("cover_url") if songs and not (ln.searched and known) else None
@@ -341,7 +369,7 @@ class SpotifyLane:
         # Where spotdl would write by itself, unless told otherwise. That isn't
         # always own_folder, which can be an older run's spelling of the name.
         spotdls = self.downloader.spotdls_folder(songs) or ln.own_folder
-        return {"skip": self.downloader.to_skip(st, ln.tracks, ln.stuck),
+        return {"skip": self.downloader.to_skip(st, ln.tracks, ln.stuck.union(ln.chosen)),
                 **({"folder": ln.folder} if ln.folder != spotdls else {})}
 
     def _open_record(self, ln: _Link, own_folder: str) -> tuple[PlaylistState, TidyReport]:

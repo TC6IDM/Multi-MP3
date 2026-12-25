@@ -30,6 +30,14 @@ class Planned:
     tidied: TidyReport | None = None
 
 
+def from_youtube(match: dict[str, Any] | None) -> dict[str, Any]:
+    """What the page is told about a song that isn't its own service's: the video a search
+    found for it, or the link a person gave (src/chosen.py), which nobody had to find."""
+    if not match:
+        return {}
+    return {"match": match, **({} if match.get("by_hand") else {"recovered": True})}
+
+
 def ui_tracks(st: PlaylistState, failed: str = "pending") -> list[dict[str, Any]]:
     """The track list the page shows. `failed` is what a song that failed counts
     as: "pending" at the start of a run that will try it again."""
@@ -43,7 +51,7 @@ def ui_tracks(st: PlaylistState, failed: str = "pending") -> list[dict[str, Any]
             "artists": t.get("artists") or [], "id": t.get("id") or "",
             "status": shown.get(status, "pending"),
             "error": t.get("error") or "", "archived": status == DONE,
-            **({"recovered": True, "match": t["match"]} if status == DONE and t.get("match") else {}),
+            **(from_youtube(t.get("match")) if status == DONE else {}),
         })
     return rows
 

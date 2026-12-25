@@ -29,9 +29,10 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from src import __version__, acoustid, events, health, link_check, loudness, maintenance, playlist_page, removed
 from src import links as links_file
+from src.chosen import LinkError, song_link, what_went_wrong
 from src.coordinator import Coordinator
 from src.event_bus import EventBus
-from src.in_use import is_in_use
+from src.in_use import in_use, is_in_use
 from src.job_manager import QUEUE_LIMIT, Job, JobManager, job_status
 from src.layout import ICONS_DIR, REMOVED_DIR, WEB_DIR, web_file
 from src.match import Want
@@ -53,6 +54,7 @@ from src.web_input import (
     LinksSave,
     LinksText,
     SongChoice,
+    SongLink,
     Targets,
     say_what_is_wrong,
 )
@@ -71,6 +73,8 @@ SHUTDOWN_SECONDS = 45
 # The running job's thread, for a server that is closing to wait for.
 _job_thread: threading.Thread | None = None
 _unleveller = Unleveller()
+_fetching = threading.Event()       # one song, from a link given for it on its playlist's page (#41)
+_closing = threading.Event()
 
 
 def _stop_for_good() -> None:
@@ -80,6 +84,7 @@ def _stop_for_good() -> None:
     doing. After "docker compose up --build" during a Spotify run, the songs it
     had set aside stayed out of their folder until the next one (#167).
     """
+    _closing.set()
     _unleveller.stop(SHUTDOWN_SECONDS)      # never beside a run, so there is only one to wait for
     mgr = JobManager()
     for job in mgr.queued():        # first, or the next one starts when this one ends
@@ -772,6 +777,9 @@ def _refuse_while_changing() -> None:
     if _updating.is_set():
         # A run that starts now would load a half-written yt-dlp
         raise HTTPException(status_code=409, detail="yt-dlp is being updated. Try again in a minute.")
+    if _fetching.is_set():
+        raise HTTPException(status_code=409, detail="A song is being downloaded from its own link. "
+                                                    "Try again in a minute.")
     if _unleveller.running:
         raise HTTPException(status_code=409, detail="Songs are being turned back to their own volume. "
                                                     "Wait for that to finish first.")
@@ -847,6 +855,39 @@ def api_state_song(data: SongChoice):
             st.mark(t["key"], PENDING, error="", save=False)
         st.save()
     return {"playlists": len(found)}
+
+
+@app.post("/api/state/song/link")
+def api_state_song_link(data: SongLink):
+    """Download one song from another place, over the one that is there if there is one (#41).
+    Answers when it is done: a few seconds, mostly."""
+    try:
+        url = song_link(data.url)
+    except LinkError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if problem := maintenance.cant_write(DEFAULT_OUTPUT):
+        raise HTTPException(status_code=503, detail=problem)
+    log = logging.getLogger("multi-mp3")
+    with _starting:                 # so that no run starts meanwhile
+        _refuse_while_running()
+        _fetching.set()
+    try:
+        with in_use(DEFAULT_OUTPUT):
+            run = Coordinator(DEFAULT_OUTPUT, log, cancel_event=_closing, quality=data.quality, format=data.format)
+            records = [st for st in playlist_page.records_of(run.store, data.folder)
+                       if st.provider == data.provider and st.track(data.key) is not None]
+            if not records:
+                raise HTTPException(status_code=404, detail="That song isn’t in this playlist any more. "
+                                                            "Reload the page.")
+            run.use_link(records, data.key, url)
+    except HTTPException:
+        raise
+    except Exception as e:
+        log.warning(f"⚠️ Couldn't download a song from {url}: {e}")
+        raise HTTPException(status_code=502, detail=what_went_wrong(e, url))
+    finally:
+        _fetching.clear()
+    return {"ok": True}
 
 
 def _report_track(t: dict[str, Any]) -> dict[str, Any]:
@@ -978,7 +1019,8 @@ def api_update_ytdlp():
 
 @app.post("/api/system/cleanup")
 def api_cleanup():
-    return maintenance.cleanup(DEFAULT_OUTPUT, busy=JobManager().is_running() or _unleveller.running)
+    busy = JobManager().is_running() or _fetching.is_set() or _unleveller.running
+    return maintenance.cleanup(DEFAULT_OUTPUT, busy=busy)
 
 
 @app.get("/api/system/removed")
@@ -1061,4 +1103,6 @@ def api_download_file(path: str):
         media_type=MEDIA_TYPES[file_path.suffix.lower()],
         filename=file_path.name,
         content_disposition_type="inline",
+        # Asked for again each time, or the browser goes on playing the song this one replaced (#41)
+        headers={"Cache-Control": "no-cache"},
     )

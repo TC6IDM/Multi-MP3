@@ -45,7 +45,7 @@ from src.dedupe import DoneIndex, copy_duplicate
 from src.downloaders.sponsorblock import open_ydl
 from src.finisher import Finisher, finish_file
 from src.folders import claim_folder, is_foreign
-from src.lanes import Planned, known_playlist, log_end, log_start, show_gone, ui_tracks, with_known
+from src.lanes import Planned, from_youtube, known_playlist, log_end, log_start, show_gone, ui_tracks, with_known
 from src.layout import metadata_for, staging, ytdlp_cache
 from src.links import once_each
 from src.match import wanted
@@ -417,7 +417,8 @@ class YtDlpEngine:
                  cancel: threading.Event | None = None,
                  done_index: DoneIndex | None = None,
                  finisher: Finisher | None = None,
-                 matcher: YouTubeMatcher | None = None) -> None:
+                 matcher: YouTubeMatcher | None = None,
+                 chosen: Callable[[str, str], tuple[Path, dict[str, Any]]] | None = None) -> None:
         self.p = profile
         self.look_again = False         # ask for playlists that were gone, too
         # Tracks already downloaded for another playlist are copied, not fetched.
@@ -425,6 +426,8 @@ class YtDlpEngine:
         # Songs the source can't deliver (encrypted, gone, blocked) are looked
         # for on YouTube instead of being left out (_from_youtube).
         self.matcher = matcher
+        # Songs a person gave a link for come from that link (src/chosen.py).
+        self.chosen = chosen
         # Tags and volume for files that predate this run (new downloads are
         # finished by the worker before they're moved into place).
         self.finisher = finisher
@@ -707,6 +710,42 @@ class YtDlpEngine:
         cover = min(small, key=lambda t: t["width"])["url"] if small else pl.cover_url
         return Peek(pl.name, info.get("playlist_count") or None, str(by), cover)
 
+    def fetch_one(self, url: str, name: str) -> tuple[Path, dict[str, Any]]:
+        """One song by its own link, into staging: the file, and what yt-dlp knows about
+        it (src/chosen.py). Raises what yt-dlp raises."""
+        if self.p.before_run:
+            self.p.before_run(self)
+        try:
+            return self._fetch_one(url, name)
+        except Exception as e:
+            if classify(e).kind != "forbidden" or not self.p.refresh_auth or not self.p.refresh_auth(self):
+                raise
+            return self._fetch_one(url, name)
+
+    def _fetch_one(self, url: str, name: str) -> tuple[Path, dict[str, Any]]:
+        if not self.p.limiter.acquire(self.cancel):
+            raise DownloadCancelled("Cancelled")
+        issued = self.p.limiter.stamp()
+        # A short link can still turn out to be a set: then only its first song comes, and goes
+        params = {**self._params, "noplaylist": True, "playlist_items": "1",
+                  "paths": {"home": str(self.staging / "chosen")},
+                  "outtmpl": {**self._params["outtmpl"], "default": f"{name.replace('%', '%%')}.%(ext)s"}}
+        try:
+            with open_ydl(with_cookies(params, self.p.cookies)) as ydl:
+                info: dict[str, Any] = ydl.extract_info(url, download=True) or {}
+        except Exception as e:
+            f = classify(e)
+            if f.kind == "rate_limited":
+                self.p.limiter.on_rate_limited(f.retry_after, issued_at=issued, reason=f.message)
+            raise
+        self.p.limiter.on_success()
+        if info.get("_type") in ("playlist", "multi_video"):
+            raise RuntimeError("that link is a whole playlist, not one song")
+        path = self._final_path(info)
+        if path is None or not path.is_file():
+            raise RuntimeError("yt-dlp finished without producing a file")
+        return path, info
+
     def _peek(self, link: str) -> dict[str, Any]:
         if self.p.read_playlist:
             return self.p.read_playlist(link)
@@ -950,9 +989,12 @@ class YtDlpEngine:
             except OSError as e:
                 self._blocked(item, e, queue)
             return
+        known = (pl.state.track(item.key) if pl.state else None) or {}
+        if known.get("chosen") and self.chosen is not None:
+            self._from_link(item, str(known["chosen"]), queue)
+            return
         if self._copy_duplicate(item):
             return
-        known = (pl.state.track(item.key) if pl.state else None) or {}
         if item.gone is None and known.get("drm") and self.matcher is not None:
             item.gone = Failure("drm", "DRM protected (seen on an earlier run)")
         if item.gone is None and self.p.read_playlist:
@@ -1000,10 +1042,34 @@ class YtDlpEngine:
             return
         self._landed(item, path)
 
+    def _from_link(self, item: _Track, url: str, queue: _WorkQueue) -> None:
+        """The link a person gave for this song (#41), and nothing else when it fails:
+        what the app would find by itself is what they didn't want."""
+        pl = item.pl
+        assert self.chosen is not None and pl.state is not None
+        self._start_playlist(pl)
+        self._emit(pl, "track", {"current": item.index, "total": pl.total})
+        self._log(pl, f"🔗 #{item.index}: from the link you gave for it ({url})")
+        try:
+            staged, match = self.chosen(url, f"{pl.state.key[-8:]}-{item.key}")
+            path = self._land(item, staged, match=match)
+        except Exception as e:
+            if isinstance(e, RecordSaveError):
+                raise
+            if item.ready is not None and isinstance(e, OSError):
+                self._blocked(item, e, queue)
+                return
+            f = classify(e)
+            if f.kind == "cancelled":
+                queue.put(item, front=True)
+                return
+            self._record_failure(item, f"The link you gave for it didn't work: {f.message}", breakage=False)
+            return
+        self._landed(item, path)
+
     def _landed(self, item: _Track, path: Path) -> None:
         match = item.ready.record.get("match") if item.ready else None
-        self._emit(item.pl, "track_complete", {"index": item.index, "title": path.stem,
-                                               **({"recovered": True, "match": match} if match else {})})
+        self._emit(item.pl, "track_complete", {"index": item.index, "title": path.stem, **from_youtube(match)})
         self._track_finished(item.pl)
 
     def _blocked(self, item: _Track, e: OSError, queue: _WorkQueue) -> None:
