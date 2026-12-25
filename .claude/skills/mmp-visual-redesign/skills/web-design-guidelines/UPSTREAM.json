@@ -1,0 +1,7 @@
+{
+  "about": "Third-party skill, brought by design-skills.mjs. Not edited here.",
+  "source": "vercel-labs/agent-skills",
+  "commit": "ba46938889d4e58635362fb8f618e1178ac3ec46",
+  "path": "skills/web-design-guidelines",
+  "licence": "MIT (its README)"
+}
