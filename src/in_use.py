@@ -5,17 +5,23 @@ of them knows about the others. A restart of the web container cleaned up "since
 no job can be running yet", and deleted the half-finished downloads of a
 command-line run (#128). So each run keeps a small file in .web/ fresh for as
 long as it lasts. Not a real file lock: those don't reach across from Docker to
-Windows, and not a process id, which means nothing on the other side.
+Windows, and not only a process id, which means nothing on the other side. The file
+does say which computer and process it is from, so that on the same computer nobody
+waits for a run whose window was closed.
 """
 
 from __future__ import annotations
 
+import os
+import platform
 import threading
 import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
+
+import psutil
 
 from src.layout import WEB_DIR, web_file
 
@@ -37,7 +43,7 @@ def in_use(output_dir: Path) -> Iterator[None]:
     # A disk that can't take it is no reason not to run
     with suppress(OSError):
         note.parent.mkdir(parents=True, exist_ok=True)
-        note.touch()
+        note.write_text(f"{os.getpid()} {psutil.Process().create_time()} {platform.node()}", encoding="utf-8")
     threading.Thread(target=freshen, name="in-use", daemon=True).start()
     try:
         yield
@@ -47,12 +53,26 @@ def in_use(output_dir: Path) -> Iterator[None]:
             note.unlink(missing_ok=True)
 
 
+def _is_dead(note: Path) -> bool:
+    """Was it killed? Only for a process of this computer: nothing is known of others."""
+    pid, started, computer = note.read_text(encoding="utf-8").split(" ", 2)
+    if computer != platform.node():
+        return False
+    try:
+        return bool(abs(psutil.Process(int(pid)).create_time() - float(started)) > 1)     # its number, used again
+    except psutil.NoSuchProcess:
+        return True
+
+
 def is_in_use(output_dir: Path) -> bool:
     """Is any run going on in this folder? Files of runs that are over are deleted."""
     found = False
     for note in (output_dir / WEB_DIR).glob("running-*.lock"):
         with suppress(OSError):
-            if time.time() - note.stat().st_mtime < _OVER_AFTER:
+            dead = False
+            with suppress(ValueError, psutil.Error):        # one from an older version says nothing
+                dead = _is_dead(note)
+            if not dead and time.time() - note.stat().st_mtime < _OVER_AFTER:
                 found = True
             else:
                 note.unlink()

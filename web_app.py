@@ -538,6 +538,8 @@ def api_create_job(data: JobRequest):
         raise HTTPException(status_code=503, detail=problem)
     with _starting:
         _refuse_while_changing()
+        if not mgr.is_running():
+            _refuse_beside_another()
         existing = mgr.same_job(links, providers, speed, quality)
         if existing is None and len(mgr.queued()) >= QUEUE_LIMIT:
             raise HTTPException(status_code=409, detail=f"{QUEUE_LIMIT} runs are already waiting. "
@@ -573,6 +575,8 @@ def api_resume_queue():
     """Go on with the runs that Stop left waiting."""
     with _starting:
         _refuse_while_changing()
+        if not JobManager().is_running():
+            _refuse_beside_another()
         started = JobManager().resume_queue(on_start=_open_bus)
         if started is not None:
             _launch(started)
@@ -661,6 +665,15 @@ def _refuse_while_running() -> None:
     if JobManager().is_running():
         raise HTTPException(status_code=409, detail="Wait for the current download to finish first.")
     _refuse_while_changing()
+    _refuse_beside_another()
+
+
+def _refuse_beside_another() -> None:
+    """The daily sync, a command line or another copy of the app, at work in this folder.
+    Each keeps the records in its own memory, and would write them over the other's."""
+    if is_in_use(DEFAULT_OUTPUT):
+        raise HTTPException(status_code=409, detail="Another run is downloading into this folder: the daily sync, "
+                                                    "or one in another window. Wait for it to finish first.")
 
 
 def _refuse_while_changing() -> None:
@@ -863,9 +876,6 @@ def api_removed():
 def api_empty_removed(body: EmptyRemoved):
     with _starting:             # so that no run starts meanwhile
         _refuse_while_running()
-        if is_in_use(DEFAULT_OUTPUT):
-            raise HTTPException(status_code=409, detail="A download is running in another window. "
-                                                        "Wait for it to finish first.")
         return removed.empty(StateStore(DEFAULT_OUTPUT), body.days, logging.getLogger("multi-mp3"))
 
 

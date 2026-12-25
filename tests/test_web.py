@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 import web_app
 from src import notify
 from src.event_bus import EventBus
+from src.in_use import in_use
 from src.job_manager import OVER, QUEUE_LIMIT, JobManager
 from src.models import CODE_PARTIAL
 from src.state import DONE, FAILED, StateStore
@@ -102,6 +103,22 @@ def test_songs_in_playlists_still_are(client):
     assert (r.status_code, r.content, r.headers["content-type"]) == (200, b"m4a", "audio/mp4")
     assert client.get("/api/files/My%20Playlist/01%20A%20-%20Song.mp3/download").status_code == 200
     assert "02 B" in client.get("/playlist/My%20Playlist").text
+
+
+def test_nothing_starts_beside_the_daily_sync(client, monkeypatch):
+    launched = []
+    monkeypatch.setattr(web_app, "_launch", launched.append)
+    link = {"links": "https://soundcloud.com/a/sets/b"}
+    with in_use(web_app.DEFAULT_OUTPUT):
+        for path, body in (("/api/jobs", link), ("/api/queue/resume", {}), ("/api/state/reset", {}),
+                           ("/api/system/update-ytdlp", {})):
+            r = client.post(path, json=body)
+            assert r.status_code == 409 and "daily sync" in r.json()["detail"], path
+    assert not launched
+    assert client.post("/api/jobs", json=link).status_code == 200 and len(launched) == 1
+    # One of our own that runs is no reason to refuse: the next one waits for it
+    with in_use(web_app.DEFAULT_OUTPUT):
+        assert client.post("/api/jobs", json={"links": "https://soundcloud.com/a/sets/c"}).status_code == 200
 
 
 def test_closing_the_server_stops_the_run_and_waits_for_it(client, monkeypatch):

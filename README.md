@@ -71,6 +71,19 @@ $link.Save()
 
 The app finds `.venv-spotdl` by itself; set `SPOTDL_BIN` if spotdl lives elsewhere. `ffmpeg` must be on your PATH. **Deno**, which yt-dlp needs for YouTube's JavaScript challenge, comes as a pip package, so there's nothing else to install.
 
+### Every day by itself
+
+Windows can download what is new in your playlists once a day, without the page being open:
+
+```powershell
+./schedule.ps1                 # every day at 4:00; -At 21:30 for another time
+./schedule.ps1 -Remove         # stop doing it
+```
+
+It needs the set-up [without Docker](#without-docker), and works on the same `links.txt` and `downloads` as the page. If the computer is asleep at that time, it runs as soon as it is on again. While it runs, the page can't start a download, and it skips a day when one is going on already. The result comes to your phone if `NOTIFY_URL` is set, and is in `downloads/multi-mp3.log`.
+
+On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/python main.py links.txt downloads --skip-if-busy`
+
 ### The tabs
 
 | Tab | What it's for |
@@ -142,6 +155,7 @@ python main.py [input] [output] [options]
 | `--providers ...` | `all` | Any of `spotify`, `youtube`, `soundcloud`, `all` |
 | `--tui` | off | Rich progress bars in the terminal, with the song and pace of each provider |
 | `--status` | — | Show what every playlist has and still needs, and stop. Asks nobody online |
+| `--skip-if-busy` | — | Do nothing if a run is already going on in that folder. For a run on a schedule |
 | `--reset KEY\|URL` | — | Have the next run download that playlist again, and stop. A link, or the key that `--status` shows |
 
 Ctrl-C stops cleanly: finished tracks are saved and the rest stay to do.
@@ -327,6 +341,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 ├── .env-example                  # every setting, to copy to .env
 ├── docker-compose.yml            # the web UI in Docker; run.ps1 and run.sh are the command line in it
 ├── web.ps1 / web.sh              # the web UI without Docker
+├── schedule.ps1                  # a daily run, by Windows' Task Scheduler
 ├── Dockerfile                    # Python 3.13 + uv images: web and cli
 ├── pyproject.toml / uv.lock      # app dependencies, pinned
 ├── requirements-spotdl.txt       # spotdl's environment, pinned

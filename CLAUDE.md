@@ -43,6 +43,7 @@ uv pip install --python .venv-spotdl -r requirements-spotdl.txt
 # Docker (Python 3.13 + uv)
 docker compose up -d --build web
 .\run.ps1 -InputFile links.txt
+.\schedule.ps1                                  # a daily run by Task Scheduler. The owner's to start: it downloads
 ```
 
 Requires `ffmpeg` on PATH. Deno (yt-dlp's JS runtime for YouTube) is the
@@ -113,7 +114,7 @@ main.py / web_app.py
 | `src/finisher.py` | `finish_file` (tags, lyrics, volume in one rewrite) and the background `Finisher`. |
 | `src/playlist_file.py` | The `.m3u8` beside each playlist's folder, after tidy (#45). |
 | `src/layout.py` / `src/covers.py` | The names under `downloads/` (every other module asks it), and fetching a playlist's cover. |
-| `src/in_use.py` | Tells every other process that a run is writing here; cleanup asks it. |
+| `src/in_use.py` | Tells every other process that a run is writing here. Cleanup asks it, and the page, before it starts anything beside the daily sync (#15). |
 | `src/folders.py` | Which folder a playlist gets when another has its name (`claim_folder`). |
 | `src/songfile.py` | Which files count as songs (`.mp3`, `.m4a`), and reading/writing their tags in either container. |
 | `src/loudness.py` | Lossless levelling: ffmpeg ebur128 measure, MP3 global_gain shift (mp3gain's method). |

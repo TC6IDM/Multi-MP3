@@ -93,6 +93,20 @@ def test_reset_changes_nothing_when_it_cant(library, monkeypatch, capsys):
     assert _main(monkeypatch, "--reset", SET, "--status") == 2
 
 
+def test_a_scheduled_run_steps_aside_for_another(tmp_path, monkeypatch):
+    ran = []
+    monkeypatch.setattr(main, "Coordinator", lambda *a, **kw: ran.append(1) or 1 / 0)
+    monkeypatch.setattr(main, "load_dotenv", lambda: None)
+    links, out = tmp_path / "in.txt", tmp_path / "out"
+    links.write_text(SET, encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["main.py", str(links), str(out), "--skip-if-busy"])
+    with in_use(out):
+        main.main()
+    assert not ran and "skipped" in (out / "multi-mp3.log").read_text(encoding="utf-8")
+    with pytest.raises(ZeroDivisionError):
+        main.main()
+
+
 def test_the_bars_say_what_each_provider_is_doing():
     p = DownloadProgress()
     p.add_task("soundcloud (2 playlists)", total=2)

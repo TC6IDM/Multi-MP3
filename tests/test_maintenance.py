@@ -105,6 +105,23 @@ def test_a_run_that_was_killed_stops_counting(tmp_path, monkeypatch):
         assert is_in_use(tmp_path)
 
 
+def test_a_run_whose_window_was_closed_stops_counting_at_once(tmp_path):
+    # Otherwise a page started again would refuse to download for ten minutes
+    with in_use(tmp_path):
+        [note] = (tmp_path / ".web").glob("running-*.lock")
+        pid, started, computer = note.read_text(encoding="utf-8").split(" ", 2)
+    said = {
+        f"{pid} {started} {computer}": True,
+        f"{pid} {float(started) - 500} {computer}": False,      # another program has its number now
+        f"{2**22 + 1} {started} {computer}": False,
+        f"{2**22 + 1} {started} the-container": True,           # nobody here can know
+        "": True, "junk": True, f"x y {computer}": True,
+    }
+    for text, counts in said.items():
+        _file(note).write_text(text, encoding="utf-8")
+        assert is_in_use(tmp_path) is counts, text
+
+
 def test_a_run_goes_on_where_its_note_cant_be_written(tmp_path):
     _file(tmp_path / ".web")                    # a file where the folder should be
     with in_use(tmp_path):

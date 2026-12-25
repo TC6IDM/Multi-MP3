@@ -74,6 +74,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Enable rich-based progress display"
     )
+    parser.add_argument(
+        "--skip-if-busy", action="store_true",
+        help="Do nothing if a run is already going on in the output folder, whatever "
+             "started it. For a run on a schedule"
+    )
     records = parser.add_mutually_exclusive_group()
     records.add_argument(
         "--status", action="store_true",
@@ -152,6 +157,9 @@ def main() -> None:
         print(problem, file=sys.stderr)
         sys.exit(1)
     logger = setup_logging(args.output)
+    if args.skip_if_busy and is_in_use(args.output):
+        logger.info("⏭️ A run is already going on in this folder, so this one is skipped")
+        return
 
     if args.input == Path("links.txt") and links.create_missing(args.input):
         logger.error("📝 There was no links.txt, so here is an empty one. "
