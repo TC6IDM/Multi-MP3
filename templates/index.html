@@ -45,7 +45,7 @@
   </form>
 
   <div id="link-list" class="link-list" role="list" aria-label="Playlists"></div>
-  <p id="links-empty" class="empty" hidden>No links yet. Paste a playlist link above.</p>
+  <p id="links-empty" class="empty" hidden>No playlists yet. Paste a link above.</p>
 
   <details id="raw-editor" class="raw-editor">
     <summary>Edit links.txt as text</summary>
@@ -393,7 +393,7 @@ const STATES = {
   stopping: { run: 'Stopping…' },
   completed: { icon: 'check', run: 'All done', playlist: 'Done' },
   downloaded: { icon: 'check', track: 'Downloaded' },
-  partial: { icon: 'alert', run: 'Finished — tracks left', playlist: '' },
+  partial: { icon: 'alert', run: 'Finished — tracks to do', playlist: '' },
   cancelled: { icon: 'stop', run: 'Stopped', playlist: '' },
   interrupted: { run: 'Stopped when the server restarted' },
   failed: { icon: 'x', run: 'Run failed', playlist: 'Failed', track: 'Failed' },
@@ -503,7 +503,7 @@ function renderQueue(queue, paused) {
     const row = mk('div', 'queue-item');
     row.appendChild(mk('span', 'num', String(i + 1)));
     const providers = q.providers.map(p => (PROVIDER_BRANDS[p] || {}).label || p).join(', ');
-    row.appendChild(mk('span', '', `${plural(q.links, 'playlist')} · ${providers} · ${q.speed}`));
+    row.appendChild(mk('span', '', `${plural(q.links, 'playlist')} · ${providers} · ${speedName(q.speed)}`));
     const rm = mk('button', 'icon-btn');
     rm.type = 'button';
     rm.setAttribute('aria-label', `Remove queued run ${i + 1}`);
@@ -592,7 +592,7 @@ function syncBadge(rec) {
   if (!rec || !rec.total) return ['pending', 'New'];
   if (rec.gone) return ['pending', 'Gone · files kept'];
   if (!rec.left) return ['completed', `Up to date · ${rec.done}`];
-  return ['partial', `${rec.left} left of ${rec.total}`];
+  return ['partial', `${rec.left} of ${rec.total} to do`];
 }
 
 function renderLinks() {
@@ -726,8 +726,7 @@ function renderParsePreview() {
   const el = $('parse-preview');
   el.textContent = '';
   if (!lastParsed.total) { el.appendChild(mk('span', '', 'No Spotify, SoundCloud or YouTube links in the text.')); return; }
-  el.appendChild(mk('span', '', 'Recognised '));
-  el.appendChild(mk('strong', '', plural(lastParsed.total, 'link')));
+  el.append(mk('strong', '', plural(lastParsed.total, 'playlist')), ' in the text');
   for (const p of PROVIDER_ORDER) {
     const c = mk('span', 'pp-count');
     c.appendChild(brandMark(p, 13));
@@ -779,6 +778,8 @@ function renderStartButton() {
   setText($('btn-start-from'), picked.length ? `from ${listJoin(from)}` : '');
   $('btn-start').disabled = launching || picked.length === 0;
 }
+// Runs from before the presets were "parallel" or "sequential".
+function speedName(s) { return s ? s[0].toUpperCase() + s.slice(1) : '—'; }
 function selectedSpeed() {
   const r = document.querySelector('input[name="speed"]:checked');
   return r ? r.value : 'balanced';
@@ -1469,7 +1470,7 @@ function syncAccordion() {
     const [state, label] = running ? ['running', `${running} downloading`]
       : pending ? ['pending', `${pending} queued`]
       : failed && !done ? ['failed', `${failed} failed`]
-      : incomplete ? ['partial', `${incomplete} incomplete`]
+      : incomplete ? ['partial', `${incomplete} not finished`]
       : gone ? ['completed', (done ? `${done}/${links.length - gone} done · ` : '') + `${gone} gone`]
       : ['completed', `${done}/${links.length} done`];
     pEntry.state.className = 'lane-state ' + state;
@@ -1485,8 +1486,8 @@ function syncAccordion() {
       const left = hasTracks ? tracks.length - info._counts.downloaded - (info._counts.unavailable || 0) : 0;
       const shown = STATES[info.status] || STATES.pending;
       setIcon(card.stateIcon, shown.icon);
-      setText(card.stateText, info.status === 'partial' ? `${left || 'Some'} left — run again to finish`
-        : info.status === 'cancelled' ? `Stopped — ${left} left` : shown.playlist);
+      setText(card.stateText, info.status === 'partial' ? `${left ? `${left} to do` : 'Not finished'} — run again to finish`
+        : info.status === 'cancelled' ? `Stopped — ${left} to do` : shown.playlist);
       setText(card.now, info.status === 'running' && info.current_title ? info.current_title : '');
 
       const pct = info.tracks_total > 0
@@ -1823,10 +1824,10 @@ async function loadHistory() {
     tr.appendChild(st);
     tr.appendChild(mk('td', 'num', String((j.links || []).length)));
     const tracks = j.total
-      ? `${j.done}/${j.total}` + (j.failed ? ` · ${j.failed} failed` : '') + (j.pending ? ` · ${j.pending} left` : '')
+      ? `${j.done}/${j.total}` + (j.failed ? ` · ${j.failed} failed` : '') + (j.pending ? ` · ${j.pending} to do` : '')
       : '—';
     tr.appendChild(mk('td', 'num', tracks));
-    tr.appendChild(mk('td', '', j.speed));
+    tr.appendChild(mk('td', '', speedName(j.speed)));
     const took = j.finished_at ? j.finished_at - (j.started_at || j.created_at) : null;
     tr.appendChild(mk('td', 'num', fmtDuration(took)));
     tbody.appendChild(tr);

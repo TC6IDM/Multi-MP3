@@ -16,7 +16,7 @@ SET = "https://soundcloud.com/a/sets/b"
 
 @pytest.mark.parametrize("code, title", [
     (CODE_OK, "Multi-MP3: all done"),
-    (CODE_PARTIAL, "Multi-MP3: finished with tracks left"),
+    (CODE_PARTIAL, "Multi-MP3: finished, with tracks to do"),
     (CODE_CANCELLED, "Multi-MP3: stopped"),
 ])
 def test_a_run_from_the_command_line_pings_too(tmp_path, monkeypatch, code, title):

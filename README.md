@@ -63,7 +63,7 @@ The app finds `.venv-spotdl` by itself; set `SPOTDL_BIN` if spotdl lives elsewhe
 
 | Tab | What it's for |
 |-----|---------------|
-| **Links** | Your playlists. Add by pasting a link, rename with a label, switch one off without deleting it, and see at a glance which are up to date (`Up to date · 182`, `14 left of 182`, `New`). Pick providers and a **Speed**, then **Download**. *Edit links.txt as text* is there for bulk changes. |
+| **Links** | Your playlists. Add by pasting a link, rename with a label, switch one off without deleting it, and see at a glance which are up to date (`Up to date · 182`, `14 of 182 to do`, `New`). Pick providers and a **Speed**, then **Download**. *Edit links.txt as text* is there for bulk changes. |
 | **Live** | The run in progress: one section per provider with its download rate or rate-limit countdown, one row per playlist, and every track's state (downloaded, downloading, to do, failed with the reason, unavailable). **Refreshing the page mid-run rebuilds all of it**, and other tabs or devices can watch the same run. |
 | **Library** | Every playlist with its cover, progress, size and failures. **Resume**, **Retry failed**, **Reset**, search, and **Failed tracks**: everything that couldn't be downloaded, why, and YouTube/SoundCloud search links to find it by hand. Click a playlist to play it in the browser. |
 | **History** | Past runs: result, tracks done/failed/left, speed, and how long they took. |

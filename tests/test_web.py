@@ -577,7 +577,7 @@ def test_a_run_starts_and_ends_with_its_job_events(client, monkeypatch):
     assert last["summary"] == "1/2 tracks downloaded · 1 still to do"
     assert (done["type"], done["status"]) == ("done", "partial")
     # After the page has its result and the next run has started
-    assert pings == [("Multi-MP3: finished with tracks left", "1/2 tracks downloaded · 1 still to do\n"
+    assert pings == [("Multi-MP3: finished, with tracks to do", "1/2 tracks downloaded · 1 still to do\n"
                       "Update yt-dlp.\nThe button is on the web page's System tab.")]
 
 

@@ -16,7 +16,7 @@ LOG = logging.getLogger("test-notify")
     (COMPLETED, {"done": 3, "total": 3}, "Multi-MP3: all done", "3/3 tracks downloaded"),
     (COMPLETED, {"done": 130, "total": 137, "unavailable": 7}, "Multi-MP3: all done",
      "130/137 tracks downloaded · 7 unavailable"),
-    (PARTIAL, {"done": 1, "total": 6, "failed": 2, "pending": 3}, "Multi-MP3: finished with tracks left",
+    (PARTIAL, {"done": 1, "total": 6, "failed": 2, "pending": 3}, "Multi-MP3: finished, with tracks to do",
      "1/6 tracks downloaded · 2 failed · 3 still to do"),
     (CANCELLED, {"done": 1, "total": 2, "pending": 1}, "Multi-MP3: stopped", "1/2 tracks downloaded · 1 still to do"),
     (FAILED, {}, "Multi-MP3: run failed", "Run failed."),

@@ -91,7 +91,7 @@ def run_summary(status: str, counts: dict[str, int]) -> tuple[str, str]:
     failed, pending = counts.get("failed", 0), counts.get("pending", 0)
     title = {
         COMPLETED: "Multi-MP3: all done",
-        PARTIAL: "Multi-MP3: finished with tracks left",
+        PARTIAL: "Multi-MP3: finished, with tracks to do",
         CANCELLED: "Multi-MP3: stopped",
     }.get(status, "Multi-MP3: run failed")
     if not total:
