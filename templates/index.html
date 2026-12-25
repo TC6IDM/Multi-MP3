@@ -103,6 +103,7 @@
     <div class="actions">
       <button id="btn-cancel" class="btn btn-ghost-danger" type="button" disabled hidden><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>Stop run</button>
     </div>
+    <p id="last-run" class="lede" hidden></p>
   </div>
   <div id="queue" class="queue" hidden></div>
   <div id="run-end" class="run-end" hidden>
@@ -473,6 +474,9 @@ const STATES = {
 function runWord(state) { return (STATES[state] || {}).run; }
 function trackState(t) { return STATES[t.status] || STATES.pending; }
 let runState = 'idle';
+// The top bar says what is true now. "Run failed" stood there for days, with nothing
+// to say which run (#208): a minute, and then it is up to the Live tab.
+let resultUntil = 0;
 // Stopping counts: the run still owns its files until the server says it ended.
 function isBusy() { return runState === 'running' || runState === 'stopping'; }
 function setRunStatus(state) {
@@ -541,7 +545,10 @@ async function pollStatus() {
   } else if (isBusy() || runState === 'offline') {
     // Finished while the stream was down; the History tab has the outcome.
     setRunStatus('idle');
+  } else if (Date.now() > resultUntil) {
+    setRunStatus('idle');
   }
+  renderLastRun(s);
   // A page that was refreshed or asleep: show the last run again, while the server has its
   // log (#155). Not on an answer from before Start was pressed, which knows only the old one.
   if (!s.running && s.last_job_id && s.last_job_id !== attachedJobId && attachedJobId === asked && !launching) {
@@ -1473,6 +1480,7 @@ function finishLive(d) {
   showRunEnd({ ...d, status });
   if (liveState.past) return;
   setRunStatus(runWord(status) ? status : 'idle');
+  resultUntil = Date.now() + 60000;
   if (!$('run-end').hidden) announce($('run-end-title').textContent + '. ' + $('run-end-text').textContent);
   if (d.title) {
     if ('Notification' in window && Notification.permission === 'granted' && document.visibilityState !== 'visible') {
@@ -1527,6 +1535,16 @@ function runEndWords({ status, counts }) {
   if (c.unavailable) parts.push(`${are(c.unavailable)} gone at the source`);
   const more = lists && said !== 'lists' ? ` ${n(lists, 'playlist')} failed.` : '';
   return [title, `${c.new ? n(c.new, 'new song') : 'No new songs'}. ${parts.join(', ')}.${more}`];
+}
+// When there is nothing of it left to show: one line, from the history
+function renderLastRun(s) {
+  const job = !s.running && !attachedJobId && !s.last_job_id ? s.last_run : null;
+  $('last-run').hidden = !job;
+  if (!job) return;
+  const [title] = runEndWords({ status: job.status, counts: job });
+  const when = new Date((job.finished_at || job.started_at) * 1000)
+    .toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  setText($('last-run'), `Last run, ${when}: ${title[0].toLowerCase() + title.slice(1)}.`);
 }
 function inWords(sec) {
   if (sec < 60) return plural(Math.max(1, Math.round(sec)), 'second');

@@ -123,6 +123,10 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
     page.evaluate("""() => handleLiveEvent({ type: 'job.partial', status: 'partial', title: 'T', summary: 's',
         counts: { done: 300, failed: 12, pending: 31, unavailable: 9, total: 352, new: 24 },
         started_at: Date.now() / 1000 - 1440, finished_at: Date.now() / 1000 - 180 })""")
+    if (chip := page.locator("#run-status").inner_text().strip()) == "Idle":
+        problems.add("the top bar doesn't say how it ended")
+    page.evaluate("() => { resultUntil = 0; }")          # a minute later
+    page.locator("#run-status", has_text="Idle").wait_for()
     said = page.locator("#run-end").inner_text()
     for words in ("Finished, with 12 songs failed", "24 new songs. 300 of 352", "3 minutes ago, took 21 minutes"):
         if words not in said:
@@ -155,6 +159,11 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
         problems.add(f"the top bar says {chip!r}")
     page.unroute("**/api/status")
     page.unroute("**/api/jobs/demo-over/events")
+
+    page.goto("about:blank")                             # and once the server has let go of it
+    page.goto(f"{base}/#live")
+    page.locator("#last-run", has_text="Last run, ").wait_for()
+    fits(page, problems)
 
 
 def first_run(page: Page, base: str, problems: Problems) -> None:

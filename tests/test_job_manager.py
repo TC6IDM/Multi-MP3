@@ -101,6 +101,18 @@ def test_jobs_a_dead_server_left_are_in_the_history(tmp_path):
         reloaded._save_history()
 
 
+def test_the_last_run_that_ended():
+    mgr = JobManager()
+    assert mgr.last_ended() is None
+    first = mgr.create_job(["a"], ["soundcloud"])
+    dropped = mgr.create_job(["b"], ["soundcloud"])
+    assert mgr.last_ended() is None                 # one runs, one waits
+    assert mgr.cancel_job(dropped.job_id)
+    assert mgr.last_ended() is None                 # it never ran
+    mgr.complete_job(first.job_id, 2, {"done": 1, "failed": 1, "total": 2})
+    assert mgr.last_ended() is first
+
+
 def test_unavailable_tracks_are_kept_and_said():
     counts = {"done": 130, "unavailable": 7, "total": 137, "new": 4}
     mgr = JobManager()

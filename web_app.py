@@ -433,12 +433,14 @@ def _last_run() -> str | None:
 def api_status():
     mgr = JobManager()
     job = mgr.get_job(mgr.current_job_id) if mgr.current_job_id else None
+    last = mgr.last_ended()
     spotdl, deno = _spotdl_found(int(time.monotonic() // 60)), bool(deno_path())
     return {
         "running": mgr.is_running(),
         "current_job_id": mgr.current_job_id,
         "current_status": job.status if job else None,
         "last_job_id": _last_run(),
+        "last_run": last.to_dict() if last else None,
         "queue": [{"job_id": j.job_id, "links": len(j.links), "providers": j.providers,
                    "speed": j.speed, "created_at": j.created_at} for j in mgr.queued()],
         "queue_paused": mgr.queue_paused,

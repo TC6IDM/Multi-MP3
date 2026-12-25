@@ -289,6 +289,12 @@ class JobManager:
             self._save_history()
         return started
 
+    def last_ended(self) -> Job | None:
+        """The run that ended last, from the history too. Never one that was dropped from the queue."""
+        with self._lock:
+            ended = [job for job in self._jobs.values() if job.status in OVER and job.started_at]
+        return max(ended, key=lambda job: job.finished_at or job.started_at or 0, default=None)
+
     def resume_queue(self, first: str | None = None, on_start: Callable[[Job], None] | None = None) -> Job | None:
         """Let the queue go on, `first` at its head. Returns the job that started, if one could."""
         with self._lock:

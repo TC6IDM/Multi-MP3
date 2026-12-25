@@ -619,7 +619,8 @@ def test_the_last_run_can_be_shown_again_while_its_log_is_kept(client, monkeypat
     web_app._end_job(JobManager().get_job(going), CODE_PARTIAL, {}, [], web_app._buses[going], logging.getLogger("t"))
     assert client.get("/api/status").json()["last_job_id"] == going
     web_app._buses.clear()                              # 15 minutes later
-    assert client.get("/api/status").json()["last_job_id"] is None
+    s = client.get("/api/status").json()
+    assert s["last_job_id"] is None and s["last_run"]["job_id"] == going
 
 
 def test_a_finished_runs_event_log_is_let_go(client, monkeypatch):
