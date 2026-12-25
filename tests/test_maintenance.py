@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import time
+from datetime import date, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -252,6 +253,21 @@ def test_versions_see_an_update_this_server_hasnt_loaded(machine, monkeypatch):
     maintenance.update_ytdlp()
     v = maintenance.versions()
     assert (v["yt_dlp"], v["yt_dlp_loaded"], v["restart_required"]) == ("2026.12.20", "2026.8.19", True)
+
+
+def test_an_old_ytdlp_is_said_until_there_is_nothing_newer(machine, monkeypatch):
+    today = date.today()
+    version = {"is": ""}
+    monkeypatch.setattr(maintenance.importlib.metadata, "version", lambda package: version["is"])
+    for days, said in ((30, None), (43, 43)):
+        d = today - timedelta(days=days)
+        version["is"] = f"{d.year}.{d.month}.{d.day}"
+        assert maintenance.ytdlp_days_old() == said
+    monkeypatch.setattr(maintenance, "_newest", "")
+    monkeypatch.setattr(maintenance, "_update", lambda python, spec: {
+        "ok": True, "error": "", "before": version["is"], "after": version["is"]})
+    maintenance.update_ytdlp()
+    assert maintenance.ytdlp_days_old() is None         # pressed, and it is the latest: no use saying it again
 
 
 def test_versions_are_asked_for_once_a_minute(machine, monkeypatch):

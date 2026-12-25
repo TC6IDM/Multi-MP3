@@ -62,6 +62,10 @@
 
   <p id="songs-in" class="songs-in" hidden>Songs are saved in <strong id="songs-folder"></strong></p>
   <div id="run-bar" class="run-bar">
+    <div id="run-old" class="run-old" hidden>
+      <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span id="run-old-text" role="status"></span>
+      <button id="btn-update-old" type="button">Update it</button>
+    </div>
     <div id="run-options" class="run-options" hidden>
       <div class="run-option">
         <strong id="opt-from">Only from</strong>
@@ -469,6 +473,7 @@ async function pollStatus() {
   setText($('songs-folder'), s.songs_folder);
   document.querySelectorAll('.steps strong').forEach(el => setText(el, s.songs_folder));
   renderNoLinks();
+  renderOldYtdlp();
   renderQueue(s.queue || [], s.queue_paused);
   // Opened on System, that tab draws before the first poll has answered.
   if (!$('panel-system').hidden) renderNotifyButton();
@@ -2058,6 +2063,7 @@ async function loadSystem(check) {
   fact('Songs are saved in', v.songs_folder);
   let yt = v.yt_dlp || '—';
   if (v.restart_required) yt += ` (running ${v.yt_dlp_loaded} until the app restarts)`;
+  if (v.ytdlp_days) yt += `, ${v.ytdlp_days} days old`;
   if (v.yt_dlp_latest) yt += v.yt_dlp_latest === v.yt_dlp ? ' — up to date' : ` — ${v.yt_dlp_latest} available`;
   fact('yt-dlp', yt);
   fact('spotdl', v.spotdl ? `${v.spotdl} (its yt-dlp: ${v.spotdl_yt_dlp || '—'})` : (v.spotdl_found ? 'found' : 'not installed'));
@@ -2147,26 +2153,39 @@ $('btn-unlevel').addEventListener('click', async () => {
   try { await api('/api/system/remove-levelling', { method: 'POST' }); } catch (e) { toast(e.message, 'bad'); }
   loadLevelling();
 });
+async function updateYtdlp() {
+  try {
+    const r = await api('/api/system/update-ytdlp', { method: 'POST' });
+    if (!r.ok) return [false, 'yt-dlp wasn’t updated: ' + r.error];
+    const text = r.before === r.after ? `Already on the latest (${r.after}).` : `Updated ${r.before} → ${r.after}. ${r.restart}`;
+    return r.spotdl && !r.spotdl.ok
+      ? [false, text + ' spotdl’s own copy, which downloads the Spotify playlists, wasn’t updated: ' + r.spotdl.error] : [true, text];
+  } catch (e) { return [false, e.message]; }
+}
+// Said before a run, not only after one that failed (#37)
+let oldYtdlp = null;       // what pressing "Update it" came to: [ok, text]
+function renderOldYtdlp() {
+  const days = lastStatus && lastStatus.ytdlp_days;
+  $('run-old').hidden = !oldYtdlp && !days;
+  setText($('run-old-text'), oldYtdlp ? oldYtdlp[1] : days ? `yt-dlp is ${days} days old. Old versions fail more often.` : '');
+  $('btn-update-old').hidden = !!oldYtdlp && oldYtdlp[0];
+}
+$('btn-update-old').addEventListener('click', async () => {
+  oldYtdlp = [true, 'Updating yt-dlp… this can take a minute.'];
+  renderOldYtdlp();
+  $('run-settings').focus();           // the button is gone while it works
+  oldYtdlp = await updateYtdlp();
+  renderOldYtdlp();
+});
 $('btn-check-update').addEventListener('click', () => loadSystem(true));
 $('btn-update-ytdlp').addEventListener('click', async () => {
   const out = $('update-result');
   out.className = 'result';
   setText(out, 'Updating… this can take a minute.');
   $('btn-update-ytdlp').disabled = true;
-  try {
-    const r = await api('/api/system/update-ytdlp', { method: 'POST' });
-    out.className = 'result ' + (r.ok ? 'ok' : 'bad');
-    setText(out, r.ok
-      ? (r.before === r.after ? `Already on the latest (${r.after}).` : `Updated ${r.before} → ${r.after}. ${r.restart}`)
-      : 'yt-dlp wasn’t updated: ' + r.error);
-    if (r.ok && r.spotdl && !r.spotdl.ok) {
-      out.className = 'result bad';
-      setText(out, out.textContent + ' spotdl’s own copy, which downloads the Spotify playlists, wasn’t updated: ' + r.spotdl.error);
-    }
-  } catch (e) {
-    out.className = 'result bad';
-    setText(out, e.message);
-  }
+  const [ok, text] = await updateYtdlp();
+  out.className = 'result ' + (ok ? 'ok' : 'bad');
+  setText(out, text);
   $('btn-update-ytdlp').disabled = false;
   loadSystem();
 });

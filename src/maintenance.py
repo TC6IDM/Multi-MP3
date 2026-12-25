@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import importlib.metadata
 import json
 import logging
 import os
@@ -17,6 +18,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from src.health import version_age_days
 from src.in_use import is_in_use
 from src.layout import ERRORS_DIR, PARTIAL_DIR, SET_ASIDE, WEB_DIR
 from src.songfile import is_song, temp_files
@@ -25,6 +27,7 @@ from src.tools import deno_path, spotdl_command, spotdl_python, subprocess_env
 # yt-dlp's extractors break whenever a site changes, and a fix usually ships
 # within days — so this one package is allowed to move ahead of the lockfile.
 YTDLP_SPEC = "yt-dlp[default,curl-cffi]"
+OLD_YTDLP_DAYS = 30
 
 
 def in_docker() -> bool:
@@ -110,6 +113,23 @@ def versions() -> dict[str, Any]:
     }
 
 
+_newest = ""          # what the last update said is the latest there is
+
+
+def ytdlp_days_old() -> int | None:
+    """Days since the installed yt-dlp came out, once that is long enough to say so before a run (#37).
+
+    Asked with every status, so it reads the package's own files and starts nothing.
+    None when an update just found nothing newer: the advice would never go away.
+    """
+    try:
+        version = _norm_version(importlib.metadata.version("yt-dlp"))
+    except importlib.metadata.PackageNotFoundError:
+        return None
+    age = version_age_days(version)
+    return age if age is not None and age > OLD_YTDLP_DAYS and version != _newest else None
+
+
 def latest_ytdlp() -> str | None:
     try:
         with urllib.request.urlopen("https://pypi.org/pypi/yt-dlp/json", timeout=10) as r:
@@ -187,7 +207,10 @@ def cant_write(folder: Path) -> str | None:
 
 def update_ytdlp(logger: logging.Logger | None = None) -> dict[str, Any]:
     """Upgrade yt-dlp for the app and for spotdl's own environment."""
+    global _newest
     result = _update(sys.executable, YTDLP_SPEC)
+    if result["ok"]:
+        _newest = result["after"]
     spotdl_py = spotdl_python()
     if spotdl_py:
         result["spotdl"] = _update(spotdl_py, "yt-dlp")

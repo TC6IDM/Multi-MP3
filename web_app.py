@@ -433,6 +433,7 @@ def api_status():
                    "speed": j.speed, "created_at": j.created_at} for j in mgr.queued()],
         "queue_paused": mgr.queue_paused,
         "songs_folder": _songs_folder(),
+        "ytdlp_days": maintenance.ytdlp_days_old(),
         "spotdl": spotdl,
         "deno": deno,
         "notices": maintenance.missing_tools(spotdl, deno),
@@ -851,6 +852,7 @@ def api_system(check: bool = False):
         info["yt_dlp_latest"] = maintenance.latest_ytdlp()
     # Providers whose last run failed far more than usual — the sign of a
     # yt-dlp that needs updating.
+    info["ytdlp_days"] = maintenance.ytdlp_days_old()
     info["health"] = health.assess(DEFAULT_OUTPUT, info.get("yt_dlp"), info.get("spotdl_yt_dlp"))
     info["level"] = {"enabled": loudness.enabled() and bool(info.get("ffmpeg")),
                      "target_lufs": loudness.target_lufs()}

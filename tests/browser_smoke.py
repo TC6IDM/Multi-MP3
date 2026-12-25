@@ -198,6 +198,21 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
         problems.add(f"Run asked for something else than that playlist: {asked}")
     page.unroute("**/api/jobs")
 
+    problems.where = f"{view}, an old yt-dlp"
+    page.route("**/api/status", lambda r: r.fulfill(json={**r.fetch().json(), "ytdlp_days": 43}))
+    page.route("**/api/system/update-ytdlp", lambda r: r.fulfill(
+        json={"ok": True, "before": "2026.11.1", "after": "2026.12.20", "restart": "Restart the app to use it."}))
+    visit(page, f"{base}/#links", TABS["links"], problems)
+    page.get_by_text("yt-dlp is 43 days old").wait_for()
+    fits(page, problems)
+    page.get_by_role("button", name="Update it").click()
+    page.locator("#run-old", has_text="Restart the app to use it.").wait_for()
+    if page.locator("#btn-update-old").is_visible():
+        problems.add("yt-dlp is updated, and it still asks to")
+    page.unroute("**/api/system/update-ytdlp")
+    page.unroute("**/api/status")
+    visit(page, f"{base}/#links", TABS["links"], problems)
+
     problems.where = f"{view}, the run's settings"
     page.locator("#run-settings").click()
     big_enough(page, ".chip, .segmented span", 40, problems)
