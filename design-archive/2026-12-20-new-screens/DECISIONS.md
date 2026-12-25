@@ -60,3 +60,4 @@ rules, after the A · Tidy build (#257), which they sit on. The mock's code is a
 | # | Section | Commit | Notes |
 |---|---|---|---|
 | 1 | Q5, the first run | #32 | As drawn, with Apple Music and the real songs folder. The text editor stays under the steps: it is how you paste many links. The Library card only comes to who began with an empty list |
+| 2 | Q7, Run on link rows | #35 | As drawn. It also works on a playlist that is switched off |

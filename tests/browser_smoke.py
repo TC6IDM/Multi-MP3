@@ -180,6 +180,16 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     if page.locator("#add-url").input_value() != "https://example.com/music":
         problems.add("a link it didn't take is gone from the box")
 
+    problems.where = f"{view}, running one playlist"
+    asked: list[dict] = []
+    page.route("**/api/jobs", lambda r: (asked.append(r.request.post_data_json),
+                                         r.fulfill(json={"status": "queued", "position": 2})) and None)
+    page.get_by_role("button", name="Run only “GYM ROTATION”").click()
+    page.get_by_text("Queued", exact=False).first.wait_for()
+    if len(asked) != 1 or asked[0]["providers"] != ["soundcloud"] or asked[0]["links"].split("/")[-1] != "gym-rotation":
+        problems.add(f"Run asked for something else than that playlist: {asked}")
+    page.unroute("**/api/jobs")
+
     problems.where = f"{view}, the text editor"
     visit(page, f"{base}/#links", TABS["links"], problems)
     page.locator("#raw-editor summary").click()

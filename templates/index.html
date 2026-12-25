@@ -736,6 +736,15 @@ function renderLinks() {
     }
     row.appendChild(badge);
 
+    // One playlist, also when it is switched off: the switch is about every run
+    const run = mk('button', 'btn btn-sm link-run');
+    run.type = 'button';
+    run.setAttribute('aria-label', `Run only “${name}”`);
+    run.title = 'Download what is missing from this playlist, and only this one';
+    run.append(icon('down'), 'Run');
+    run.addEventListener('click', () => launchOnce(run, () => launchJob(entry().url, [entry().provider])));
+    row.appendChild(run);
+
     const rm = mk('button', 'icon-btn');
     rm.type = 'button';
     rm.setAttribute('aria-label', `Remove “${name}”`);
