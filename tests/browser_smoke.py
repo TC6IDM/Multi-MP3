@@ -470,7 +470,7 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.get_by_text("Nothing changed in the other 2 playlists.").wait_for()
     fits(page, problems)
     big_enough(page, "#history-list button", 44, problems)
-    if page.get_by_role("button", name=re.compile("^Retry the failed songs of")).count() != 1:
+    if page.get_by_role("button", name=re.compile("^Retry failed: ")).count() != 1:
         problems.add("Retry failed isn't offered for just the playlist with failed songs")
     page.get_by_role("button", name="and 2 more").click()
     page.get_by_text("Velvet Highway, Quiet Arcade").first.wait_for()

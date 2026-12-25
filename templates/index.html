@@ -2568,11 +2568,11 @@ async function toggleRun(id, button, tr) {
 function runPlaylist(p) {
   const box = mk('div', 'run-playlist'), top = mk('div', 'run-top');
   const counts = [`${p.done}/${p.total}`, p.failed ? `${p.failed} failed` : '', p.pending ? `${p.pending} to do` : ''];
-  top.append(brandMark(p.provider, 18), mk('h3', '', p.name || p.url), mk('span', 'muted', counts.filter(Boolean).join(' · ')));
+  top.append(brandMark(p.provider, 18), mk('h2', '', p.name || p.url), mk('span', 'muted', counts.filter(Boolean).join(' · ')));
   if (p.retry) {
     const retry = mk('button', 'btn btn-sm', 'Retry failed');
     retry.type = 'button';
-    retry.setAttribute('aria-label', `Retry the failed songs of ${p.name || p.url}`);
+    retry.setAttribute('aria-label', `Retry failed: ${p.name || p.url}`);
     retry.addEventListener('click', () => launchOnce(retry, () => retryAndRun([p])));
     top.appendChild(retry);
   }

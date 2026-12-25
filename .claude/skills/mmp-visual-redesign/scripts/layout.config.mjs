@@ -10,7 +10,7 @@
 //   .venv\Scripts\uvicorn web_app:app --host 127.0.0.1 --port 8082
 //   node .claude/skills/mmp-visual-redesign/scripts/layout-sweep.mjs
 //
-// The states are capture.steps.js's fourteen, reached the same way. The web UI lays out in CSS
+// The states are capture.steps.js's fourteen, reached the same way, and three the redesign added. The web UI lays out in CSS
 // only, so each state is opened once per device class and measured through its sizes.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -115,11 +115,30 @@ export async function run(h, browser) {
 
       await go('/#history', 'history-list');
       await h.resizeThrough(page, t('11-history'), cls);
+      if (h.wants(t('15-history-run-open'))) {
+        const names = (count, ...some) => ({ count, names: some });
+        await page.route('**/api/jobs/*/changes', r => r.fulfill({ json: { kept: true, playlists: [
+          { provider: 'soundcloud', key: 'a', name: 'GYM ROTATION', url: 'x', done: 82, failed: 9, pending: 0, unavailable: 4, total: 95, retry: true,
+            new: names(5, 'Electric Highway', 'Golden Signals (Extended Mix)', 'Neon Arcade', 'Slow Parade', 'Glass Echoes'),
+            youtube: names(1, 'Velvet Highway'), missing: names(4, 'Lucky Signals', 'Paper Parade', 'Broken Parade', 'Wild Window'), removed: names(0) },
+          { provider: 'soundcloud', key: 'b', name: LONG, url: 'y', done: 36, failed: 0, pending: 0, unavailable: 0, total: 48, retry: false,
+            new: names(0), youtube: names(0), missing: names(0), removed: names(2, 'Neon Tides', 'Slow Arcade') },
+        ] } }));
+        await page.evaluate(() => document.querySelector('.run-open').click());
+        await page.waitForSelector('.run-playlist');
+        await h.resizeThrough(page, t('15-history-run-open'), cls);
+        await page.unroute('**/api/jobs/*/changes');
+      }
+      await go('/#links', 'link-list');
+      await page.evaluate(() => document.getElementById('run-settings').click());
+      await h.resizeThrough(page, t('16-links-run-settings'), cls);
       await go('/#system', 'sys-facts');
       await h.resizeThrough(page, t('12-system'), cls);
       await go('/playlist/GYM%20ROTATION');
       await page.waitForSelector('main');
       await h.resizeThrough(page, t('13-playlist-page'), cls);
+      await page.evaluate(() => document.querySelectorAll('[data-missing] .song-open')[0].click());
+      await h.resizeThrough(page, t('17-playlist-page-song-open'), cls);
       await go('/playlist/' + encodeURIComponent(LONG));
       await page.waitForSelector('main');
       await h.resizeThrough(page, t('14-playlist-page-long-name'), cls);
