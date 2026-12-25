@@ -9,7 +9,7 @@ Starts the web page without Docker, and opens it in your browser. Ctrl-C stops i
 ./web.ps1 -Lan          # your phone and other computers on your network can open it too
 
 .EXAMPLE
-./web.ps1 -NoBrowser    # for starting it at login: see README.md
+./web.ps1 -NoBrowser    # only the server
 #>
 param(
     [int]$Port = 8080,

@@ -38,6 +38,7 @@ uv sync --extra web --extra dev                 # app env → .venv (pinned by u
 uv venv .venv-spotdl
 uv pip install --python .venv-spotdl -r requirements-spotdl.txt
 .\web.ps1                                       # the web UI: checks the set-up, opens the browser; -Lan, -Port, -NoBrowser
+.\Multi-MP3.cmd                                  # the same as an app: tray.ps1, an icon by the clock
 .venv\Scripts\python main.py links.txt downloads --speed balanced
 
 # Docker (Python 3.13 + uv)
@@ -129,6 +130,7 @@ main.py / web_app.py
 | `src/web_progress.py` / `src/tui.py` | What a run reports as it goes (`DownloadProgress`): to the EventBus for the page, or the CLI's `--tui` bars. |
 | `src/web_handler.py` | A run's log lines, to its EventBus. |
 | `src/job_manager.py` | Singleton: current job, FIFO queue, cancel event, history. |
+| `src/desktop.py` | The server behind `tray.ps1`'s icon by the clock (#28). Stops when its standard input closes: Windows can't send Ctrl-C to a program without a window. That input is kept from the programs it starts, which would hang on it. |
 | `src/site_guard.py` | Refuses requests from other websites (Origin) and under names that aren't ours (Host), and puts the security headers on every answer. A page's own `<script>` needs `nonce="{{ nonce }}"`, and inline `on…=` handlers don't run. |
 | `src/web_input.py` | The size of a request (1 MB) and the shape of each JSON body; a wrong one gets a 422 in a sentence. |
 | `src/notify.py` | ntfy / Discord ping on run end (`NOTIFY_URL`). |

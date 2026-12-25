@@ -31,7 +31,9 @@ uv pip install --python .venv-spotdl -r requirements-spotdl.txt
 ./web.ps1
 ```
 
-The last line is the one to use every time (on Mac and Linux: `./web.sh`). It opens the page in your browser. The app runs until you press Ctrl+C or close the window. If Windows won't run scripts, use `powershell -ExecutionPolicy Bypass -File web.ps1`.
+The last line is the one to use every time (on Mac and Linux: `./web.sh`). On Windows you can double-click `Multi-MP3.cmd` instead: it opens the page in a window of its own and puts an icon by the clock, which also closes the app and can start it when you log in.
+
+`web.ps1` does it in a terminal. It opens the page in your browser. The app runs until you press Ctrl+C or close the window. If Windows won't run scripts, use `powershell -ExecutionPolicy Bypass -File web.ps1`.
 
 ## 3. Download a playlist
 

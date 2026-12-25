@@ -57,15 +57,9 @@ uv pip install --python .venv-spotdl -r requirements-spotdl.txt
 
 `web.ps1` says what is missing, starts the page and opens it. Only this computer can open it, unless you add `-Lan` (`--lan`). `-Port 8081` uses another port. If Windows won't run scripts: `powershell -ExecutionPolicy Bypass -File web.ps1`.
 
-**Start it when you log in** (Windows): this puts a shortcut in your Startup folder. Delete the shortcut to stop it.
+**As an app** (Windows): double-click `Multi-MP3.cmd` instead. The page opens in a window of its own and there is no terminal to keep open, only an icon by the clock. Right-click it to open the songs' folder, to have it start when you log in, to put it in the Start menu, and to quit. What went wrong is in `downloads/.web/server.log`.
 
-```powershell
-$link = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Startup'))\Multi-MP3.lnk")
-$link.TargetPath = "powershell.exe"
-$link.Arguments = "-ExecutionPolicy Bypass -File `"$PWD\web.ps1`" -NoBrowser"
-$link.WindowStyle = 7        # minimized
-$link.Save()
-```
+Edge and Chrome can also install the page itself, from Docker too: the install icon in the address bar. On an iPhone it is *Share → Add to Home Screen*. That gives it an icon and its own window; the app still has to be running on your computer.
 
 (No uv? Plain pip works too: `pip install -e ".[web]"` into one venv, and `pip install -r requirements-spotdl.txt` into `.venv-spotdl`.)
 
@@ -341,6 +335,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 ├── .env-example                  # every setting, to copy to .env
 ├── docker-compose.yml            # the web UI in Docker; run.ps1 and run.sh are the command line in it
 ├── web.ps1 / web.sh              # the web UI without Docker
+├── Multi-MP3.cmd / tray.ps1      # the same with an icon by the clock (Windows)
 ├── schedule.ps1                  # a daily run, by Windows' Task Scheduler
 ├── Dockerfile                    # Python 3.13 + uv images: web and cli
 ├── pyproject.toml / uv.lock      # app dependencies, pinned
@@ -362,6 +357,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── settings.py               # speed presets + environment overrides
 │   ├── event_bus.py              # replayable event log behind the live stream
 │   ├── events.py                 # the types of event it carries
+│   ├── desktop.py                # the server behind the icon by the clock
 │   ├── site_guard.py             # refuses requests from other websites
 │   ├── layout.py                 # the names under downloads/; covers.py fetches the pictures
 │   ├── job_manager.py            # job lifecycle, queue, history

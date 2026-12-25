@@ -1,0 +1,144 @@
+<#
+.SYNOPSIS
+Multi-MP3 as an app: an icon by the clock that runs the web page and opens it in a window of its own.
+
+.DESCRIPTION
+Double-click Multi-MP3.cmd to start it. Right-click the icon to open the page or the songs,
+to have it start when you log in, and to quit.
+
+.EXAMPLE
+./tray.ps1 -Hidden          # only the icon; the window opens when you ask for it
+#>
+param(
+    [int]$Port = 8080,
+    [switch]$Hidden,
+    [int]$QuitAfter = 0         # seconds; for the tests
+)
+
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+[Windows.Forms.Application]::EnableVisualStyles()
+$name = "Multi-MP3"
+$page = "http://localhost:$Port"
+$root = $PSScriptRoot
+$python = Join-Path $root ".venv\Scripts\python.exe"
+$iconFile = Join-Path $root "static\icons\app.ico"
+
+function Show-Message([string]$text, [string]$buttons = "OK", [string]$kind = "Information") {
+    [Windows.Forms.MessageBox]::Show($text, $name, $buttons, $kind)
+}
+
+function Open-Page {
+    # A window without tabs and address bar, from Edge or Chrome. Otherwise the usual browser
+    foreach ($exe in "msedge.exe", "chrome.exe") {
+        foreach ($hive in "HKCU:", "HKLM:") {
+            $known = Get-ItemProperty "$hive\Software\Microsoft\Windows\CurrentVersion\App Paths\$exe" -ErrorAction SilentlyContinue
+            if ($known -and $known.'(default)' -and (Test-Path $known.'(default)')) {
+                Start-Process $known.'(default)' "--app=$page"
+                return
+            }
+        }
+    }
+    Start-Process $page
+}
+
+function Test-Port {
+    $try = New-Object Net.Sockets.TcpClient
+    try { $try.Connect("127.0.0.1", $Port); $true } catch { $false } finally { $try.Close() }
+}
+
+function Get-Shortcut([string]$folder) { Join-Path ([Environment]::GetFolderPath($folder)) "$name.lnk" }
+
+function Switch-Shortcut([string]$folder, [string]$options) {
+    $file = Get-Shortcut $folder
+    if (Test-Path $file) { Remove-Item $file; return }
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($file)
+    $link.TargetPath = "powershell.exe"
+    $link.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$root\tray.ps1`" $options".Trim()
+    $link.WorkingDirectory = $root
+    $link.IconLocation = $iconFile
+    $link.WindowStyle = 7
+    $link.Save()
+}
+
+# A second double-click only opens the window
+$mutex = New-Object Threading.Mutex($false, "Local\Multi-MP3-tray-$Port")
+try { $first = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $first = $true }
+if (-not $first -or (Test-Port)) {
+    if (-not $Hidden) { Open-Page }
+    exit 0
+}
+if (-not (Test-Path $python)) {
+    Show-Message "The app isn't set up yet. In its folder, run: uv sync --extra web`n`ndocs\getting-started.md has all the steps." "OK" "Error" | Out-Null
+    exit 1
+}
+
+$start = New-Object Diagnostics.ProcessStartInfo $python, "-m src.desktop --port $Port"
+$start.WorkingDirectory = $root
+$start.UseShellExecute = $false
+$start.CreateNoWindow = $true
+$start.RedirectStandardInput = $true        # closing it is what stops the server: see src/desktop.py
+$server = [Diagnostics.Process]::Start($start)
+
+$menu = New-Object Windows.Forms.ContextMenuStrip
+$open = $menu.Items.Add("Open $name")
+$open.Font = New-Object Drawing.Font $open.Font, ([Drawing.FontStyle]::Bold)
+$open.add_Click({ Open-Page })
+$menu.Items.Add("Open the songs' folder").add_Click({
+    Start-Process $python "-m src.desktop --open-songs" -WorkingDirectory $root -WindowStyle Hidden
+})
+$menu.Items.Add("-") | Out-Null
+$login = $menu.Items.Add("Start when I log in")
+$login.add_Click({ Switch-Shortcut "Startup" "-Hidden -Port $Port" })
+$programs = $menu.Items.Add("Show in the Start menu")
+$programs.add_Click({ Switch-Shortcut "Programs" "-Port $Port" })
+$menu.add_Opening({
+    $login.Checked = Test-Path (Get-Shortcut "Startup")
+    $programs.Checked = Test-Path (Get-Shortcut "Programs")
+})
+$menu.Items.Add("-") | Out-Null
+$menu.Items.Add("Quit").add_Click({
+    # With a login set it doesn't answer us, so then it asks every time
+    $busy = try { (Invoke-RestMethod "$page/api/status" -TimeoutSec 5).running } catch { $true }
+    if ($busy -and (Show-Message "Quit? A download that is running stops, and the next one goes on where it stopped." "YesNo" "Question") -ne "Yes") { return }
+    [Windows.Forms.Application]::Exit()
+})
+
+$icon = New-Object Windows.Forms.NotifyIcon
+$icon.Icon = New-Object Drawing.Icon $iconFile, ([Windows.Forms.SystemInformation]::SmallIconSize)
+$icon.Text = $name
+$icon.ContextMenuStrip = $menu
+$icon.add_MouseClick({ if ($_.Button -eq "Left") { Open-Page } })
+$icon.Visible = $true
+
+$script:opened = [bool]$Hidden
+$script:died = $false
+$began = Get-Date
+$timer = New-Object Windows.Forms.Timer
+$timer.Interval = 500
+$timer.add_Tick({
+    if ($server.HasExited) { $script:died = $true; [Windows.Forms.Application]::Exit(); return }
+    if (-not $script:opened -and (Test-Port)) { $script:opened = $true; Open-Page }
+    if ($QuitAfter -and ((Get-Date) - $began).TotalSeconds -gt $QuitAfter) { [Windows.Forms.Application]::Exit() }
+})
+$timer.Start()
+
+try { [Windows.Forms.Application]::Run() }
+finally {
+    $timer.Stop()
+    $icon.Text = "$name is stopping"
+    if (-not $server.HasExited) {
+        $server.StandardInput.Close()
+        if (-not $server.WaitForExit(90000)) { $server.Kill() }
+    }
+    $icon.Visible = $false
+    $icon.Dispose()
+    $mutex.ReleaseMutex()
+}
+if ($script:died) {
+    if (-not $QuitAfter) {
+        Show-Message "$name stopped by itself. The end of downloads\.web\server.log says why." "OK" "Error" | Out-Null
+    }
+    exit 1
+}
+exit 0
