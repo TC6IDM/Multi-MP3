@@ -421,6 +421,7 @@ class PlaylistState:
                     t.pop("lyrics", None)
                     t.pop("spotify_id", None)
                     t.pop("match", None)
+                    t.pop("close", None)
             elif status == FAILED:
                 t["attempts"] = int(t.get("attempts") or 0) + 1
                 t["error"] = (error or NO_REASON)[:300]

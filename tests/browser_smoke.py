@@ -28,6 +28,24 @@ from pathlib import Path
 from playwright.sync_api import Page, Route, sync_playwright
 
 MADE_UP = "/api/state/song/link"      # one of its answers in here is a failure, on purpose
+
+
+def _to_check(playlist: str, title: str, artist: str, length: int,
+              *close: tuple[str, str, int, str]) -> dict[str, object]:
+    """A song in the answer of /api/matches. The demo library has none."""
+    return {"folder": playlist, "playlist": playlist, "provider": "soundcloud", "key": title, "title": title,
+            "artist": artist, "length": length,
+            "candidates": [{"url": f"https://www.youtube.com/watch?v=demo000000{i}", "title": c[0], "channel": c[1],
+                            "length": c[2], "differs": c[3]} for i, c in enumerate(close)]}
+
+
+MATCHES = [
+    _to_check("GYM ROTATION", "Glass Satellites (Live)", "Kito Vance", 222,
+              ("Kito Vance - Glass Satellites (Live at the Harbour)", "Kito Vance", 238, "16 s longer"),
+              ("Glass Satellites", "Kito Vance - Topic", 201, "21 s shorter, not live"),
+              ("Glass Satellites live cover", "Basement Takes", 224, "Another artist")),
+    _to_check("Sunday Morning Coffee", "Hollow Echoes (Live)", "Faded Postcards", 310,
+              ("Faded Postcards - Hollow Echoes (Session)", "Faded Postcards", 302, "8 s shorter, not live"))]
 ROOT = Path(__file__).resolve().parent.parent
 DEMO = ROOT / ".claude" / "skills" / "mmp-visual-redesign" / "demo"
 # What each tab fills in once its data is there.
@@ -404,6 +422,27 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
         problems.add(f"search links that don't say for what: {names[:4]}")
     big_enough(page, "#failed-report .report-track a, #failed-report button", 44, problems)
     fits(page, problems)
+
+    problems.where = f"{view}, the matches to check"
+    page.route("**/api/matches", lambda r: r.fulfill(json=MATCHES))
+    page.route("**/api/state/song", lambda r: r.fulfill(json={"playlists": 1}))
+    page.route("**/api/state/song/link", lambda r: r.fulfill(status=502, json={"detail": "YouTube refused."}))
+    page.evaluate("loadMatches()")
+    page.get_by_role("button", name="Check matches (2)").click()
+    fits(page, problems)
+    big_enough(page, "#match-list button, #match-list a", 44, problems)
+    page.get_by_role("button", name=re.compile("^Use this for Glass Satellites")).nth(1).click()
+    page.locator('#match-list [role="alert"]', has_text="YouTube refused").wait_for()
+    if page.locator("#match-list button:disabled").count():
+        problems.add("a match that didn't download can't be tried again")
+    page.get_by_role("button", name="None of these is Glass Satellites (Live)").click()
+    page.get_by_text("1 song to check").wait_for()
+    if not page.evaluate("document.activeElement.matches('#match-list button')"):
+        problems.add("the keyboard lost its place after a song was checked")
+    page.get_by_role("button", name=re.compile("^None of these is Hollow")).click()
+    page.locator("#btn-matches").wait_for(state="hidden")
+    for route in ("**/api/matches", "**/api/state/song", "**/api/state/song/link"):
+        page.unroute(route)
 
     problems.where = f"{view}, a question"
     page.locator("#btn-reset-all").click()

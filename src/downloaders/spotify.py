@@ -478,7 +478,9 @@ class SpotifyDownloader(BaseDownloader):
                             playlist_dir: str, position: int | None = None,
                             padding: int = 2,
                             duration: float | None = None, explicit: bool = False,
-                            on_log: Callable[[str], None] | None = None) -> tuple[Scored | None, str]:
+                            on_log: Callable[[str], None] | None = None,
+                            exclude: set[str] | None = None,
+                            on_close: Callable[[Scored | None], None] | None = None) -> tuple[Scored | None, str]:
         """Last-resort recovery for a single track.
 
         spotdl picks a YouTube match itself and gives up if that one URL fails,
@@ -488,7 +490,8 @@ class SpotifyDownloader(BaseDownloader):
         are scored against the song (src/match.py) and only a close one is used.
 
         Returns (the match that was downloaded, "") or (None, why not). Raises
-        SearchError if YouTube couldn't be asked.
+        SearchError if YouTube couldn't be asked. `exclude`: videos somebody said aren't
+        it; `on_close` gets the closest one when none is sure (src/to_check.py).
         """
         artist_str = ", ".join(a for a in artists if a)
         want = Want(title.strip(), [a for a in artists if a], duration, explicit=explicit)
@@ -517,14 +520,16 @@ class SpotifyDownloader(BaseDownloader):
 
         say(f"🔁 Retrying via YouTube search: {query}")
         try:
-            found, closest = self.matcher.find(want)
+            found, closest = self.matcher.find(want, exclude=exclude)
         except DownloadCancelled:
             return None, "the run was stopped"
         except Exception as e:
             say(f"❌ YouTube search failed for {query}: {str(e)[:150]}", warn=True)
             raise SearchError(f"the YouTube search failed ({str(e)[:150]})") from e
         if found is None:
-            why = (f"no close match on YouTube (closest: {closest.describe()})" if closest
+            if on_close:
+                on_close(closest)
+            why = (f"no sure match on YouTube (closest: {closest.describe()})" if closest
                    else "nothing for it on YouTube")
             say(f"❌ {query}: {why}", warn=True)
             return None, why

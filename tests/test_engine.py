@@ -818,7 +818,8 @@ class FakeMatcher:
         self.searched.append(want.title)
         c = Candidate(url="https://www.youtube.com/watch?v=yt1", title=f"Someone - {want.title} (Official Audio)",
                       channel="Someone", duration=120, id="yt1")
-        s = Scored(c, 0.93 if self.found else 0.41, "test")
+        self.excluded = exclude
+        s = Scored(c, 0.93 if self.found else 0.61, "test")
         return (s if self.found else None), s
 
     def download(self, url, folder, stem):
@@ -883,7 +884,16 @@ def test_unavailable_without_a_match_stays_unavailable_with_the_reason(tmp_path)
     engine.matcher = FakeMatcher(found=False)
     engine.run([LINK])
     t = store.open("soundcloud", LINK).track("5")
-    assert t["status"] == UNAVAILABLE and "no close match on YouTube" in t["error"]
+    assert t["status"] == UNAVAILABLE and "no sure match on YouTube" in t["error"]
+    # What it saw is kept for a person to look at (#42), and what they said no to isn't offered again
+    assert [c["id"] for c in t["close"]] == ["yt1"]
+    st = store.open("soundcloud", LINK)
+    st.note("5", close=[], not_these=["yt1"])
+    st.mark("5", "pending")
+    engine, store = make_engine(tmp_path, FakeYdl(tmp_path, {"5": [http_error(404)]}))
+    engine.matcher = matcher = FakeMatcher(found=False)
+    engine.run([LINK])
+    assert matcher.excluded == {"5", "yt1"}
 
 
 class UnsureMatcher(FakeMatcher):

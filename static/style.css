@@ -521,6 +521,8 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
 
 #panel-library .panel-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 4px 24px; }
 #panel-library .lib-tools { grid-column: 2; grid-row: 1 / span 2; }
+/* With Check matches there is no room beside the totals */
+#panel-library .panel-head:has(#btn-matches:not([hidden])) .lib-tools { grid-column: 1 / -1; grid-row: auto; max-width: none; margin-top: 8px; }
 .lib-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-left: auto; }
 .lib-tools input[type="search"] { width: 200px; }
 .lib-tools fieldset { display: flex; margin: 0; min-width: 0; }
@@ -557,6 +559,15 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
 .report > p { font-size: 0.88rem; margin-bottom: 10px; }
 .report-group { padding: 10px 0; border-top: 1px solid var(--line); }
 .report-group h3 { font-size: 0.95rem; display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.match { padding: 12px 0; border-top: 1px solid var(--line); font-size: 0.9rem; }
+.match-want { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
+.match-want h3 { font-size: 1rem; }
+.match .as-link { margin-left: auto; }
+.match-row { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 0.8fr) 190px auto; gap: 2px 14px; align-items: center; padding: 6px 0; overflow-wrap: anywhere; }
+.match-row .btn { min-width: 108px; }           /* no jump when it says Downloading… */
+.match .bad { margin: 6px 0 0; color: var(--bad); }
+.as-link { padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.as-link:disabled { color: var(--text-3); cursor: default; }
 .report-track { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 3px 0; font-size: 0.88rem; }
 .report-track .why { color: var(--text-3); font-size: 0.8rem; flex-basis: 100%; padding-left: 40px; }
 .report-track .num { color: var(--text-3); width: 28px; text-align: right; }
@@ -736,6 +747,9 @@ main.has-player { padding-bottom: var(--player-room); }
   .report-track { gap: 0 12px; }
   .report-track .report-song { flex: 1 0 calc(100% - 40px); }
   .report-song + a { margin-left: 40px; }
+  .match-row { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 0; }
+  .match-row > * { grid-column: 1; }
+  .match-row .btn { grid-area: 1 / 2 / span 3; }
   .lib-tools { width: 100%; max-width: none; justify-content: flex-start; margin-left: 0; }
   .lib-tools input[type="search"] { flex: 1 1 100%; width: auto; }
   .table thead { display: none; }
@@ -769,6 +783,7 @@ main.has-player { padding-bottom: var(--player-room); }
   .link-row .link-label { min-height: 44px; }
   .lane-toggle { min-height: 44px; }
   .raw-editor summary, .run-log summary { padding: 12px 0; line-height: 20px; }
+  .match-row a, .as-link { min-height: 44px; display: inline-flex; align-items: center; }
   .report-track a { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
   .switch { width: 44px; height: 26px; }
   .switch span::after { width: 20px; height: 20px; }

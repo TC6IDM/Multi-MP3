@@ -32,7 +32,7 @@ import math
 import re
 import unicodedata
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from typing import Any
 
@@ -215,6 +215,7 @@ class Scored:
     score: float
     why: str = ""
     differs: str = ""       # what makes it another song: title, artist or version
+    others: list[Scored] = field(default_factory=list)      # the next best, when even this one isn't sure
 
     def describe(self) -> str:
         return f"“{self.candidate.title}” ({round(self.score * 100)}%)"
@@ -378,4 +379,29 @@ def best(want: Want, candidates: list[Candidate]) -> tuple[Scored | None, Scored
     """(the match to use or None, the closest candidate whatever its score)."""
     ranked = sorted((score(want, c) for c in candidates), key=lambda s: s.score, reverse=True)
     top = ranked[0] if ranked else None
-    return (top if top and top.score >= ACCEPT else None), top
+    if top is not None and top.score >= ACCEPT:
+        return top, top
+    if top is not None:
+        top.others = ranked[1:]
+    return None, top
+
+
+def difference(want: Want, cand: Candidate) -> str:
+    """How this upload isn't quite the song, for a person who has to choose (src/to_check.py)."""
+    said = []
+    off = round(cand.duration - want.duration) if want.duration and cand.duration else 0
+    if abs(off) > 3:            # the same song is a second or two off everywhere
+        size = f"{abs(off)} s" if abs(off) < 100 else f"{round(abs(off) / 60)} min"
+        said.append(f"{size} {'longer' if off > 0 else 'shorter'}")
+    # Without the length: that ends the scoring before the rest is looked at
+    scored = score(replace(want, duration=None), cand)
+    song, featured = _credits(_one_way(_name_of(want)))
+    version = _other_version(want, song, cand, {w for a in [*want.artists, *featured] for w in tokens(a)} - _STOP)
+    if version:
+        said.append(version)
+    if scored.differs == "artist":
+        said.append("another artist")
+    elif not said and "artist not named" in scored.why:
+        said.append("doesn’t name the artist")
+    text = ", ".join(said)
+    return text[:1].upper() + text[1:]

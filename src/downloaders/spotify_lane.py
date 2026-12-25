@@ -33,10 +33,11 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
-from src import health
+from src import health, to_check
 from src.chosen import ChosenLinks
 from src.covers import save_cover
 from src.dedupe import DoneIndex, copy_duplicate
@@ -49,6 +50,7 @@ from src.finisher import Finisher
 from src.folders import claim_folder, foreign_files
 from src.lanes import Planned, known_playlist, log_end, log_start, show_gone, ui_tracks, with_known
 from src.links import once_each
+from src.match import Scored
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_GONE, CODE_OK, NO_REASON, PROVIDER_LABELS, LinkResult
 from src.playlist_file import write_playlist
 from src.settings import Lane
@@ -268,14 +270,14 @@ class SpotifyLane:
             if self.cancel.is_set():
                 break
             about = {"track_id": t.get("id") or "", "title": t.get("title") or ""}
-            emit("log", {"line": f"🔗 {about['title']}: from the link you gave for it ({t['chosen']})"})
+            emit("log", {"line": f"🔗 {about['title']}: from the link chosen for it ({t['chosen']})"})
             try:
                 self.chosen.put(self.store, ln.st, t["key"], str(t["chosen"]))
             except Exception as e:
                 f = classify(e)
                 if f.kind == "cancelled":
                     break
-                ln.reasons[t["key"]] = f"The link you gave for it didn't work: {f.message}"
+                ln.reasons[t["key"]] = f"The link chosen for it didn't work: {f.message}"
                 emit("track_failed", {**about, "error": ln.reasons[t["key"]][:200]})
                 continue
             emit("track_complete", {**about, "recovered": True, "match": (ln.st.track(t["key"]) or {}).get("match")})
@@ -426,6 +428,11 @@ class SpotifyLane:
         if targets:
             self._search(ln, targets)
 
+    @staticmethod
+    def _keep_close(ln: _Link, key: str, closest: Scored | None) -> None:
+        if ln.st is not None:
+            ln.st.note(key, close=to_check.worth_asking(closest))
+
     def _search(self, ln: _Link, targets: list[tuple[str, dict[str, Any]]]) -> None:
         """Search YouTube for these songs, one after the other: (Spotify's id, track)."""
         if not targets:
@@ -441,6 +448,7 @@ class SpotifyLane:
 
         say(f"🔁 {len(targets)} track(s) to search for on YouTube" if ln.searched else
             f"🔁 {len(targets)} track(s) failed — retrying via YouTube search...")
+        on_record = {t["key"]: t for t in ln.st.ordered()} if ln.st is not None else {}
         recovered = unanswered = 0
         for i, (tid, t) in enumerate(targets, start=1):
             if self.cancel.is_set():
@@ -455,6 +463,8 @@ class SpotifyLane:
                     title=title, artists=t.get("artists") or [], playlist_dir=ln.folder,
                     position=t.get("file_index"), padding=padding,
                     duration=ms / 1000 if ms else None, explicit=bool(t.get("explicit")), on_log=say,
+                    exclude=to_check.refused(on_record.get(t["key"], {})),
+                    on_close=partial(self._keep_close, ln, t["key"]),
                 )
                 unanswered = 0
             except SearchError as e:

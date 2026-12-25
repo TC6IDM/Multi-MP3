@@ -79,7 +79,7 @@ class SongChoice(BaseModel):
     folder: str = Field(max_length=MAX_LINE)
     provider: str
     key: str
-    do: Literal["ignore", "again"]
+    do: Literal["ignore", "again", "none"]      # none: of the videos in the Library's list (src/to_check.py)
 
 
 class SongLink(BaseModel):

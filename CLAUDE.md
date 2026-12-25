@@ -129,6 +129,7 @@ main.py / web_app.py
 | `src/links.py` | links.txt ⇄ entries (label, on/off, markdown) preserving raw lines. |
 | `src/link_check.py` | The Links tab's Check (#33): name, songs and cover of a pasted link, one request each through `YtDlpEngine.peek`. Never asks Spotify, nor SoundCloud during a run. |
 | `src/chosen.py` | "Use another source" (#41): one song from a link a person gave, downloaded at once by `Coordinator.use_link`, no run. Kept as `chosen` on the track, so after a reset both lanes take it from there (`YtDlpEngine.fetch_one`), and from nowhere else when that fails. |
+| `src/to_check.py` | The Library's "Check matches" (#42): a search that isn't sure keeps its best three on the track (`close`, from a score of 0.5 up). "Use this" is `chosen`; "None of these" adds them to `not_these`, which `find` leaves out from then on. |
 | `src/playlist_page.py` | The rows of a playlist's page (#206): the files in its folder, with the names and places its record has for them. |
 | `src/preview.py` | What a run would do (#34): Preview and `--dry-run`. The lanes' own `plan()`, in a temporary copy of `downloads/` with empty files for songs, so the real folder is only read. |
 | `src/event_bus.py` | Replayable log: every event has a seq; readers keep cursors. |

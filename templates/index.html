@@ -168,11 +168,13 @@
       <label for="lib-search" class="sr-only">Search playlists</label>
       <input id="lib-search" type="search" placeholder="Search playlists">
       <button id="btn-report" class="btn btn-ghost" type="button" aria-expanded="false" aria-controls="failed-report"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span id="btn-report-label">Failed tracks</span></button>
+      <button id="btn-matches" class="btn btn-ghost" type="button" aria-expanded="false" aria-controls="match-list" hidden><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span></span></button>
       <button id="btn-reset-all" class="btn btn-ghost-danger" type="button"><svg class="icon" aria-hidden="true"><use href="#i-rotate"/></svg>Reset all</button>
     </div>
   </div>
   <div id="first-steps" class="first-steps" hidden></div>
   <div id="failed-report" class="report" hidden></div>
+  <div id="match-list" class="report" hidden></div>
   <div id="file-list"><p class="empty">Loading…</p></div>
 </section>
 
@@ -1845,7 +1847,7 @@ function reason(t) {
 }
 function trackNote(t) {
   if (t.status === 'failed' || t.status === 'unavailable') return reason(t);
-  if (t.match && t.match.by_hand) return `From the link you gave: “${t.match.title}”`;
+  if (t.match && t.match.by_hand) return `You chose “${t.match.title}”`;
   if (t.recovered && t.match) {
     const heard = t.match.heard && t.match.heard.as;       // src/acoustid.py
     return `From YouTube: “${t.match.title}” · ` + (heard ? `may be the wrong song, it sounds like “${heard}”`
@@ -2170,6 +2172,7 @@ async function loadLibrary(force) {
   renderFirstSteps();
   renderLibrary();
   loadReportCount();
+  loadMatches();
 }
 
 function renderLibrary() {
@@ -2396,6 +2399,83 @@ function drawReport(root, report) {
     }
     root.appendChild(group);
   }
+}
+
+// Check matches: songs YouTube had something close for, but nothing sure enough to take
+// without asking. "Use this" is the playlist page's "Use another source" with that link.
+let matchesOpen = false;
+async function loadMatches() {
+  let songs;
+  try { songs = await api('/api/matches'); } catch (_) { return; }       // non-essential
+  const button = $('btn-matches');
+  button.hidden = !songs.length;
+  setText(button.lastChild, `Check matches (${songs.length})`);
+  if (!songs.length) showMatches(false);
+  // Not under somebody's hands: a song being downloaded, or a button the keyboard is on
+  else if (!$('match-list').querySelector(':disabled') && !$('match-list').contains(document.activeElement)) drawMatches(songs);
+}
+function showMatches(open) {
+  matchesOpen = open;
+  setAttr($('btn-matches'), 'aria-expanded', String(open));
+  $('match-list').hidden = !open;
+}
+$('btn-matches').addEventListener('click', () => showMatches(!matchesOpen));
+function drawMatches(songs) {
+  const root = $('match-list');
+  root.textContent = '';
+  root.appendChild(mk('h2', '', `${plural(songs.length, 'song')} to check`));
+  root.appendChild(mk('p', 'muted', 'YouTube had something close, but not close enough to download without asking you.'));
+  for (const s of songs) {
+    const song = mk('div', 'match'), want = mk('div', 'match-want'), facts = [s.artist, s.length ? fmtClock(s.length * 1000) : '', s.playlist];
+    want.append(mk('h3', '', s.title), mk('span', 'muted', facts.filter(Boolean).join(' · ')));
+    const none = mk('button', 'as-link', 'None of these');
+    none.type = 'button';
+    none.setAttribute('aria-label', `None of these is ${s.title}`);
+    none.addEventListener('click', () => answerMatch(song, none, async () => {
+      await api('/api/state/song', { method: 'POST', body: { folder: s.folder, provider: s.provider, key: s.key, do: 'none' } });
+      toast(`“${s.title}” stays missing. Those videos aren’t offered for it again.`);
+    }));
+    want.appendChild(none);
+    song.appendChild(want);
+    for (const c of s.candidates) {
+      const row = mk('div', 'match-row'), use = mk('button', 'btn btn-sm', 'Use this');
+      use.type = 'button';
+      use.setAttribute('aria-label', `Use this for ${s.title}: ${c.title}`);
+      use.addEventListener('click', () => answerMatch(song, use, async () => {
+        setText(use, 'Downloading…');
+        await api('/api/state/song/link', { method: 'POST', body: { folder: s.folder, provider: s.provider, key: s.key, url: c.url, ...selectedSound() } });
+        toast(`“${s.title}” is downloaded, in ${s.playlist}.`);
+        loadLibrary(true);
+      }, () => setText(use, 'Use this')));
+      const about = [c.length ? fmtClock(c.length * 1000) : '', c.differs];
+      row.append(extLink(c.url, c.title), mk('span', 'muted', c.channel), mk('span', 'muted', about.filter(Boolean).join(' · ')), use);
+      song.appendChild(row);
+    }
+    root.appendChild(song);
+  }
+}
+// One answer for a song: it leaves the list, or says why it couldn't.
+async function answerMatch(song, button, work, undo) {
+  const buttons = song.querySelectorAll('button');
+  song.querySelector('.bad')?.remove();
+  for (const b of buttons) b.disabled = true;
+  try { await work(); } catch (e) {
+    const said = mk('p', 'bad', e.message);
+    said.setAttribute('role', 'alert');
+    song.appendChild(said);
+    for (const b of buttons) b.disabled = false;
+    undo?.();
+    button.focus();
+    return;
+  }
+  const next = song.nextElementSibling || (song.previousElementSibling?.matches('.match') ? song.previousElementSibling : null);
+  song.remove();
+  const left = $('match-list').querySelectorAll('.match').length;
+  setText($('btn-matches').lastChild, `Check matches (${left})`);
+  setText($('match-list').firstChild, `${plural(left, 'song')} to check`);
+  if (next) next.querySelector('button').focus();
+  else { showMatches(false); $('btn-matches').hidden = true; $('btn-report').focus(); }
+  loadReportCount();
 }
 
 // ── History ─────────────────────────────────────────────────────────────

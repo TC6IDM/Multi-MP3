@@ -92,7 +92,7 @@ def test_another_source_for_a_missing_song(client, source):  # noqa: F811
     tags = [read_tag(root / t["file"], f) for f in ("TIT2", "TSOT", "TALB", "TRCK")]
     assert tags == ["Two", "(0002) Two", "Mix", "2"]
     page = client.get("/playlist/Mix").text
-    assert "The real one</a>, on YouTube · the link you gave" in page
+    assert "The real one</a>, on YouTube · you chose it" in page
     assert " data-youtube data-provider=" not in page
     assert 'class="song missing' not in page
 
@@ -162,7 +162,7 @@ def test_after_a_reset_a_run_takes_it_from_the_link_again(tmp_path, source, work
     if works:
         assert t["status"] == DONE and t["match"]["by_hand"]
     else:       # and not from SoundCloud after all: that was the wrong song
-        assert t["status"] == FAILED and "The link you gave" in t["error"]
+        assert t["status"] == FAILED and "The link chosen" in t["error"]
         assert (tmp_path / t["file"]).read_bytes() == old
 
 
@@ -184,7 +184,7 @@ def test_spotdl_leaves_it_to_the_link(tmp_path, source, works):
     if works:
         assert t["status"] == DONE and t["match"]["by_hand"] and (tmp_path / t["file"]).read_bytes() != old
     else:
-        assert t["status"] == FAILED and "The link you gave" in t["error"]
+        assert t["status"] == FAILED and "The link chosen" in t["error"]
         assert (tmp_path / "PL" / "(0002) Song 2.mp3").read_bytes() == old
 
 

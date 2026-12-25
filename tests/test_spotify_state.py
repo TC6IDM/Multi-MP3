@@ -614,9 +614,22 @@ def test_the_search_knows_a_song_is_explicit(tmp_path):
     st.sync_tracks(tracks)
     assert [t["explicit"] for t in st.ordered()] == [False, True]
     d, asked = SpotifyDownloader(tmp_path, LOG), []
-    d.matcher.find = lambda want: asked.append(want.explicit) or (None, None)   # type: ignore[method-assign]
-    d.search_and_download("Song", ["A"], "PL", explicit=True)
-    assert asked == [True]
+    d.matcher.find = lambda want, exclude: asked.append((want.explicit, exclude)) or (None, None)   # type: ignore
+    d.search_and_download("Song", ["A"], "PL", explicit=True, exclude={"x"})
+    assert asked == [(True, {"x"})]
+
+
+def test_a_close_match_is_kept_for_the_owner_to_look_at(tmp_path):
+    lane = make_coord(tmp_path)._spotify_lane()
+    st = lane.store.open("spotify", LINK)
+    tracks = SpotifyDownloader.tracks_from_songs(songs(1), "playlist")
+    st.sync_tracks(tracks)
+    [t] = st.ordered()
+    st.note(t["key"], not_these=["no"])
+    close, asked = Scored(Candidate("https://youtu.be/x", "Song 1 (Live)", "A", 180, id="x"), 0.6), []
+    lane.downloader.matcher.find = lambda want, exclude: asked.append(exclude) or (None, close)     # type: ignore
+    lane._search(spotify_lane._Link(LINK, "playlist", "PL", folder="PL", st=st, tracks=tracks), [("id1", tracks[0])])
+    assert asked == [{"no"}] and [c["id"] for c in st.track(t["key"])["close"]] == ["x"]
 
 
 @pytest.mark.parametrize("answers, tried", [
@@ -635,7 +648,8 @@ def test_recovery_stops_when_youtube_stops_answering(tmp_path, caplog, answers, 
 
     lane.downloader.search_and_download = search            # type: ignore[method-assign]
     ln = spotify_lane._Link(LINK, "playlist", "PL", folder="PL", errors_file=tmp_path / "errors.txt",
-                            tracks=[{"id": f"id{i}", "title": str(i), "index": i} for i in range(1, 7)])
+                            tracks=[{"key": str(i), "id": f"id{i}", "title": str(i), "index": i}
+                                    for i in range(1, 7)])
     ln.errors_file.write_text("".join(f"https://open.spotify.com/track/id{i} - AudioProviderError: x\n"
                                       for i in range(1, 7)), encoding="utf-8")
     lane._recover(ln)

@@ -101,7 +101,7 @@
         <dl class="facts">
           {% if song.video %}
           <dt>From</dt>
-          <dd>{% if song.video.url %}<a href="{{ song.video.url }}" target="_blank" rel="noopener noreferrer">{{ song.video.title }}</a>{% else %}{{ song.video.title }}{% endif %}, on {{ song.video.where }} · {{ "the link you gave" if song.video.by_hand else song.video.percent ~ "% match" }}{% if song.video.sounds_like %}<span class="why">It may be the wrong song: it sounds like “{{ song.video.sounds_like }}”</span>{% endif %}</dd>
+          <dd>{% if song.video.url %}<a href="{{ song.video.url }}" target="_blank" rel="noopener noreferrer">{{ song.video.title }}</a>{% else %}{{ song.video.title }}{% endif %}, on {{ song.video.where }} · {{ "you chose it" if song.video.by_hand else song.video.percent ~ "% match" }}{% if song.video.sounds_like %}<span class="why">It may be the wrong song: it sounds like “{{ song.video.sounds_like }}”</span>{% endif %}</dd>
           {% endif %}
         </dl>
         {% if song.key %}

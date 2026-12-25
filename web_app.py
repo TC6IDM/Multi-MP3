@@ -27,7 +27,18 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from src import __version__, acoustid, events, health, link_check, loudness, maintenance, playlist_page, removed
+from src import (
+    __version__,
+    acoustid,
+    events,
+    health,
+    link_check,
+    loudness,
+    maintenance,
+    playlist_page,
+    removed,
+    to_check,
+)
 from src import links as links_file
 from src.chosen import LinkError, song_link, what_went_wrong
 from src.coordinator import Coordinator
@@ -851,6 +862,8 @@ def api_state_song(data: SongChoice):
     for st, t in found:
         if data.do == "ignore":
             st.mark(t["key"], IGNORED, save=False)
+        elif data.do == "none":
+            to_check.none_of_these(st, t)
         else:
             st.mark(t["key"], PENDING, error="", save=False)
         st.save()
@@ -916,6 +929,12 @@ def _failed_report() -> list[dict[str, Any]]:
         })
     report.sort(key=lambda r: r["name"].lower())
     return report
+
+
+@app.get("/api/matches")
+def api_matches():
+    """The missing songs YouTube has something close for, to choose from (#42)."""
+    return to_check.songs(StateStore(DEFAULT_OUTPUT))
 
 
 @app.get("/api/report/failed")

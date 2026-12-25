@@ -39,7 +39,7 @@ import yt_dlp
 from yt_dlp.networking.exceptions import HTTPError
 from yt_dlp.utils import DownloadCancelled
 
-from src import health, loudness
+from src import health, loudness, to_check
 from src.covers import save_cover
 from src.dedupe import DoneIndex, copy_duplicate
 from src.downloaders.sponsorblock import open_ydl
@@ -1049,7 +1049,7 @@ class YtDlpEngine:
         assert self.chosen is not None and pl.state is not None
         self._start_playlist(pl)
         self._emit(pl, "track", {"current": item.index, "total": pl.total})
-        self._log(pl, f"🔗 #{item.index}: from the link you gave for it ({url})")
+        self._log(pl, f"🔗 #{item.index}: from the link chosen for it ({url})")
         try:
             staged, match = self.chosen(url, f"{pl.state.key[-8:]}-{item.key}")
             path = self._land(item, staged, match=match)
@@ -1063,7 +1063,7 @@ class YtDlpEngine:
             if f.kind == "cancelled":
                 queue.put(item, front=True)
                 return
-            self._record_failure(item, f"The link you gave for it didn't work: {f.message}", breakage=False)
+            self._record_failure(item, f"The link chosen for it didn't work: {f.message}", breakage=False)
             return
         self._landed(item, path)
 
@@ -1300,9 +1300,10 @@ class YtDlpEngine:
         self._log(pl, f"🔎 #{item.index}{why} searching YouTube for “{want.query}”")
         try:
             own_id = str(item.entry.get("id") or "")
-            found, closest = self.matcher.find(want, exclude={own_id} if own_id else None)
+            found, closest = self.matcher.find(want, exclude=(to_check.refused(t) | {own_id}) - {""})
             if found is None:
-                item.miss = (f"no close match on YouTube (closest: {closest.describe()})" if closest
+                pl.state.note(item.key, close=to_check.worth_asking(closest))
+                item.miss = (f"no sure match on YouTube (closest: {closest.describe()})" if closest
                              else "nothing for it on YouTube")
                 self._log(pl, f"❌ #{item.index}: {item.miss}")
                 return False

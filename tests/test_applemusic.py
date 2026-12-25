@@ -167,7 +167,7 @@ def test_a_song_youtube_doesnt_have_says_so_and_one_it_didnt_answer_for_stays_to
     shows(page([song(1), song(2)]))
     code, st, _ = run(tmp_path, Matcher(misses=("Song 2",)))
     assert code == CODE_OK and st.track("2")["status"] == UNAVAILABLE       # like every other service's
-    assert st.track("2")["error"].startswith("No close match on YouTube (closest: ")
+    assert st.track("2")["error"].startswith("No sure match on YouTube (closest: ")
     # A week later it is searched for again, not only asked for
     st.data["tracks"]["2"]["updated_at"] = 1.0
     st.save()
