@@ -90,6 +90,7 @@ import https from 'node:https';
 // The permission hook's rules (a synced repo keeps hooks in .claude/hooks, two folders up).
 import { readAnswer, requestKey, ranInTerminal, ranFile } from '../../hooks/permission-rules.mjs';
 import { ensureKeepAwake } from './keep-awake.mjs';
+import { otherSprints, heldByOthers, sharedLine, sameWindow } from './others.mjs';
 
 import { REPO, REPO_NAME, OWNER, PROJECT, MILESTONE_ORDER as MILESTONES, LINKED_REPOS, linkedRepoOf, NAME, PREFIX, NEEDS_LIVE_TEXT } from './repo.mjs';
 import { CACHE_WAIT, cacheReturn, cacheLine, windDownLines, STALE_HOURS, LOOP_STALE_HOURS, DEFAULT_SMALL_AT, DEFAULT_NEW_AT, DEFAULT_STOP_AT, DEFAULT_WEEKLY_NEW_AT, DEFAULT_WEEKLY_STOP_AT, FABLE_LINES, LARGE_WEEKLY_UNDER, DEFAULT_ISSUE_COST, defaultLines, largeSessionAt, until, judge, isLarge, largeAllowed, averageCost, finishRefusal, takenAway, USAGE_FIELD, MEASURED_AFTER, issueUsage, usageNote, sizeAverages, expectedCost, misSized, readingLine, usageLines, decisionsComment, ANSWERERS, answersSince, answeredTexts, openQuestions, outsideQuestions, numberQuestions, nowLine, stopReason, wakeAt, pauseLine, withDone, findStalls, stallSummary, transcriptSince, takeable, nothingLeft, TIERS, HANDED_OFF, WATCHED, WATCHED_LABEL, watchedLines, sprintRecord, readRecord, resumableSprint, resumeState, closedSettles, answerPrs, ciResult, bodyDue, labelChanges, sameBody, owedReviews, checksFor, dryWake, DRY_AFTER, clarifyComment, needsClarify, LOCK_FILE, conflictPlan } from './verdict.mjs';
@@ -158,12 +159,22 @@ function claudeToken() {
 // The status line's copy (see `statusline` below): Claude Code hands the status
 // line the same 5-hour and weekly figures on every refresh, from its own API
 // replies, so reading them costs nothing and never trips the endpoint's 429.
+// Another sprint on this computer may have a newer copy of the same figures (claude-workflow#36).
 function statusLineUsage() {
-  try {
-    const s = JSON.parse(readFileSync(STATUS, 'utf8'));
-    return Date.now() - s.at < 5 * 60000 ? s : null;
-  } catch { return null; }
+  let own = null;
+  try { own = JSON.parse(readFileSync(STATUS, 'utf8')); } catch {}
+  const newer = own ? others().map(o => o.usage).filter(x => x?.at > own.at && ahead(x) && sameWindow(own, x)).sort((a, b) => b.at - a.at)[0] : null;
+  const s = newer || own;
+  return s && Date.now() - s.at < 5 * 60000 ? s : null;
 }
+const ahead = x => Date.parse(x.sessionResets ?? '') > Date.now();
+
+// The other sprints on this computer, read once per command, and the verdict with them counted.
+let seen = null;
+function others() { return (seen ??= otherSprints(DIR)); }
+const atWork = () => others().filter(o => o.working).length;
+const judged = (u, s) => judge(u, s, Date.now(), atWork());
+const shared = u => sharedLine(others(), heldByOthers(others(), u?.error ? null : u?.session));
 
 // The session's model, as the status line last saw it. Trusted for half an
 // hour: the line refreshes on every turn, so anything older is another session.
@@ -863,7 +874,7 @@ if (action === 'budget') {
       try { writeBody(s, s.pr, !s.pausedAt); } catch { s.bodyAt = new Date().toISOString(); writeState(s); } // the next finish writes it
     }
     const u = await usage(120);
-    const j = judge(u, s);
+    const j = judged(u, s);
     if (j.verdict === 'GO') process.exit(0);
     const last = s.lastWarned || {};
     const again = j.verdict === 'STOP' ? 2 : 15; // minutes between reminders
@@ -878,16 +889,17 @@ if (action === 'budget') {
       : j.verdict === 'WRAP'
         ? 'WRAP: start no new issue. Finish the current one only if it is a step or two away, otherwise checkpoint now.'
         : 'UNKNOWN: usage cannot be read. Finish the current issue, then checkpoint.';
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `[${PREFIX}-sprint] ${what} (${j.line})` } }));
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `[${PREFIX}-sprint] ${what} (${j.line}${shared(u) ? `; ${shared(u)}` : ''})` } }));
     process.exit(0);
   }
   const u = await usage(30);
-  const j = judge(u, s);
+  const j = judged(u, s);
   if (s) { record(s, u, 'budget'); writeState(s); }
   dropIfLost(s);
   ciNews(s);
   await cacheNews(s);
   console.log(j.line);
+  if (s && shared(u)) console.log(shared(u));
   if (j.verdict !== 'GO' && j.verdict !== 'SMALL' && j.resumeInSeconds !== null) {
     console.log(`the ${j.binding} limit resets in ${Math.round(j.resumeInSeconds / 60)} min (resumeInSeconds=${j.resumeInSeconds})`);
     const delay = Math.max(60, Math.min(CACHE_WAIT, j.resumeInSeconds));
@@ -928,7 +940,7 @@ if (action === 'statusline') {
   const parts = [];
   if (session !== null) parts.push(`5h ${session}%`);
   if (weekly !== null) parts.push(`week ${weekly}%`);
-  if (s) parts.push(`sprint${s.current ? ` #${s.current.n}` : ''} · ${s.done.length} done`);
+  if (s) parts.push(`sprint${s.current ? ` #${s.current.n}` : ''} · ${s.done.length} done${atWork() ? ` · ${atWork()} other${atWork() === 1 ? '' : 's'} working` : ''}`);
   // Both PRs when a linked repo has one (#57): "PR #51 + ai-job-search #3".
   if (s?.pr || Object.values(s?.linked || {}).some(l => l.pr)) {
     parts.push([s.pr ? `PR #${s.pr}` : '', ...Object.entries(s.linked || {}).filter(([, l]) => l.pr).map(([name, l]) => `${name} #${l.pr}`)].filter(Boolean).join(' + '));
@@ -1096,8 +1108,9 @@ if (action === 'start') {
   const named = ['small-at', 'new-at', 'stop-at', 'weekly-new-at', 'weekly-stop-at'].filter(k => opt(k) != null);
   console.log(`lines: 5-hour: small issues only from ${smallAt}%, no new issue from ${newAt}%, checkpoint at ${stopAt}% · weekly: size:L under ${LARGE_WEEKLY_UNDER}%, no new issue from ${weeklyNewAt}%, checkpoint at ${weeklyStopAt}% (${named.length === 5 ? 'all named' : `${chosen.why}${named.length ? `; --${named.join(', --')} named` : ''}`})`);
   const u = await usage(30);
-  const j = judge(u, { smallAt, newAt, stopAt, weeklyNewAt, weeklyStopAt });
+  const j = judged(u, { smallAt, newAt, stopAt, weeklyNewAt, weeklyStopAt });
   console.log(j.line);
+  if (shared(u)) console.log(shared(u));
   if (j.verdict !== 'GO' && j.verdict !== 'SMALL') { console.log('Not enough room to start a sprint now.'); process.exit(3); }
   let branch, resumed = null;
   // --external <path>: the issues' work lands in ANOTHER repo's checkout (the
@@ -1224,7 +1237,7 @@ async function listNext(s) {
   ciNews(s);
   settleOwed(s);
   const u = await usage(30);
-  const j = judge(u, s);
+  const j = judged(u, s);
   const mine = Boolean(s?.mine || flag('mine'));
   const queue = s ? s.queue || [] : expandNamed(parseIssues(opt('issues')));
   const only = s ? s.only : flag('only');
@@ -1239,10 +1252,12 @@ async function listNext(s) {
   const rest = found.list.filter(i => !firstSet.has(i.number));
   if (avoid.size) console.log(`avoiding ${[...avoid].map(n => `#${n}`).join(' ')} and everything under them`);
   const small = i => i.labels.some(l => l.name === 'size:S' || l.name === 'size:XS');
-  const large = largeAllowed(u, s);
+  const large = largeAllowed(u, s, false, Date.now(), atWork());
+  const held = heldByOthers(others(), u.error ? null : u.session), left = j.room === null ? null : Math.max(0, j.room - held);
   const list = [...first, ...rest].filter(i => j.verdict !== 'SMALL' || small(i)).filter(i => large.ok || !isLarge(i.labels)).slice(0, Number(opt('limit') || 8));
   const cost = averageCost(s);
   console.log(j.line);
+  if (shared(u)) console.log(shared(u));
   // Every pass of the loop starts with the Inbox (the owner, 2026-11-17): a
   // comment waiting there becomes issues before anything is chosen.
   const inbox = inboxLine('Log them first (inbox.mjs pending), then run next again.');
@@ -1272,21 +1287,21 @@ async function listNext(s) {
   console.log([queue.length ? `named first: ${queue.map(n => `#${n}`).join(' ')}${only ? ' (only these)' : ''}` : '',
     only ? '' : greedyOn(s) ? 'then yours, unassigned ones, other developers\' who:claude ones, then Claude\'s part of the shared and the owner\'s issues (keep going; never one In Progress under someone else)'
       : mine ? (mineThenOpen(s) ? 'then issues assigned to you, then unassigned ones (never anyone else\'s)' : 'then only issues assigned to you') : 'then issues assigned to you and unassigned ones (never anyone else\'s)'].filter(Boolean).join('; '));
-  if (j.used !== null) console.log(`room before checkpoint: ${j.room}% · an issue has cost ${cost ? `${cost}% on average this sprint` : `~${DEFAULT_ISSUE_COST}% (a guess until one is measured)`}`);
+  if (j.used !== null) console.log(`room before checkpoint: ${j.room}%${held ? ` (${left}% once the other sprints' issues in hand are counted)` : ''} · an issue has cost ${cost ? `${cost}% on average this sprint` : `~${DEFAULT_ISSUE_COST}% (a guess until one is measured)`}`);
   // What each size costs, measured on the board across sprints (#49); a guess until MEASURED_AFTER of a size.
   let averages = {};
   try { averages = sizeAverages(boardUsage()); } catch { /* the board is a nicety here; the list still prints */ }
   const measured = Object.entries(averages).map(([k, v]) => `${k} ${v.avg}% (${v.n})`);
   if (measured.length) console.log(`measured per size on the board: ${measured.join(' · ')}; a size's own average counts from ${MEASURED_AFTER} issues`);
   const sizeLabel = i => i.labels.map(l => l.name).find(n => n.startsWith('size:'));
-  const fits = i => { const e = expectedCost(sizeLabel(i), averages, cost); return { ...e, ok: j.used === null || e.cost <= j.room }; };
+  const fits = i => { const e = expectedCost(sizeLabel(i), averages, cost); return { ...e, ok: j.used === null || e.cost <= left }; };
   if (j.verdict === 'GO') console.log(large.ok ? `${large.why}; work it in steps, wip/issue-N at each pause.` : `${large.why}: large issues are left out of this list.`);
   if (j.verdict === 'SMALL') console.log(`Past ${j.smallAt}% of the 5-hour window: size:S issues only.`);
   else if (j.verdict !== 'GO') console.log('Not GO: start no new issue.');
   for (const i of list) {
     const labels = i.labels.map(l => l.name).filter(n => /^(P\d|size:|platform:|type:)/.test(n)).join(' ');
     const f = fits(i);
-    console.log(`#${i.number}  ${i.title}${i.named ? '  [named]' : ''}${i.tier >= 2 ? `  [${TIERS[i.tier]}]` : ''}\n        ${labels} · ${i.milestone?.title || 'no milestone'} · ~${f.cost}%${f.measured ? ' (measured)' : ''}${f.ok ? '' : ` · does not fit the ${j.room}% left`}`);
+    console.log(`#${i.number}  ${i.title}${i.named ? '  [named]' : ''}${i.tier >= 2 ? `  [${TIERS[i.tier]}]` : ''}\n        ${labels} · ${i.milestone?.title || 'no milestone'} · ~${f.cost}%${f.measured ? ' (measured)' : ''}${f.ok ? '' : ` · does not fit the ${left}% left`}`);
   }
   // Done only when nothing on the board can be worked on (the owner, 2026-11-22).
   if (!list.length) console.log(rest.length || first.length ? 'Nothing that fits the room left now.' : nothingLeft(found.left));
@@ -1423,10 +1438,10 @@ if (action === 'begin' || action === 'finish' || action === 'skip') {
   }
   if (action === 'begin') { delete s.nothingLeftAt; delete s.dry; }
   if (action === 'begin' || action === 'finish') delete s.pausedAt;
-  let beginTitle = null, beginBody = null, beginClarify = false;
+  let beginTitle = null, beginBody = null, beginClarify = false, beginCost = null;
   const u = await usage(30);
   if (action === 'begin') {
-    const b = judge(u, s);
+    const b = judged(u, s);
     if (b.verdict === 'WRAP' || b.verdict === 'STOP') { console.log(`${b.line}\nNo new issue now: checkpoint instead.`); process.exit(6); }
     const viewed = JSON.parse(sh('gh', ['issue', 'view', String(n), '--repo', REPO, '--json', 'labels,title,body']));
     beginTitle = viewed.title || null;
@@ -1435,15 +1450,24 @@ if (action === 'begin' || action === 'finish' || action === 'skip') {
     beginClarify = needsClarify(sizes);
     // --asked: the person asked for this issue now (maintainer, 2026-11-14), so the
     // fresh-window rule gives way; keep-going and the weekly room still hold.
-    if (isLarge(sizes)) { const large = largeAllowed(u, s, flag('asked')); if (!large.ok) { console.log(`${b.line}\n#${n}: ${large.why}.`); process.exit(6); } }
+    if (isLarge(sizes)) { const large = largeAllowed(u, s, flag('asked'), Date.now(), atWork()); if (!large.ok) { console.log(`${b.line}\n#${n}: ${large.why}.`); process.exit(6); } }
+    const size = sizes.find(x => x.startsWith('size:'));
+    let averages = {};
+    try { averages = sizeAverages(boardUsage()); } catch { /* a guess then */ }
+    beginCost = expectedCost(size, averages, averageCost(s)).cost;
+    // Room the other sprints' issues in hand still need is not free (claude-workflow#36).
+    const held = heldByOthers(others(), u.error ? null : u.session);
+    if (held && b.room !== null && beginCost > b.room - held && !flag('asked')) {
+      console.log(`${b.line}\n${shared(u)}\n#${n} takes about ${beginCost}%, and ${Math.max(0, b.room - held)}% is free. Pick a smaller one. None fits: checkpoint, and look again when a sprint finishes its issue or the window resets.`);
+      process.exit(6);
+    }
     if (b.verdict === 'SMALL') {
-      const size = sizes.find(x => x.startsWith('size:'));
       if (size !== 'size:S' && size !== 'size:XS') { console.log(`${b.line}\n#${n} is ${size || 'unsized'}: past ${b.smallAt}% of the 5-hour window only size:S issues start. Pick a small one or checkpoint.`); process.exit(6); }
     }
   }
   record(s, u, `${action} #${n}`);
   const used = u.error ? null : u.session;
-  if (action === 'begin') s.current = { n, title: beginTitle, tier: beginTier, owners: beginOwners, at: new Date().toISOString(), sessionAtStart: used, weeklyAtStart: u.weekly ?? null, repo: linked ? where : null, clarify: beginClarify };
+  if (action === 'begin') s.current = { n, title: beginTitle, tier: beginTier, owners: beginOwners, at: new Date().toISOString(), sessionAtStart: used, weeklyAtStart: u.weekly ?? null, cost: beginCost, repo: linked ? where : null, clarify: beginClarify };
   if (action === 'begin' && linked) {
     console.log(`#${n} is ${where} work: build it in ${linked.worktree} (branch ${linked.branch}), under that repo's CLAUDE.md, never in ${linked.checkout}.`);
     console.log(`Commit there as "<title> (${REPO}#${n})" with git -C "${linked.worktree}"; finish pushes it and opens or updates ${linked.repo}'s PR.`);
@@ -1531,7 +1555,7 @@ if (action === 'begin' || action === 'finish' || action === 'skip') {
   }
   writeState(s);
   if (action === 'begin') {
-    console.log(judge(u, s).line);
+    console.log(judged(u, s).line);
     console.log(inboxLine('Log them now, before building this issue (an Inbox pass is between issues, never inside one).'));
     // The issue itself, so building starts without a separate `gh issue view`.
     if (s.current?.clarify) console.log(`CLARIFY: #${n} is a size:M or larger. Before building, list what it leaves open, answer from the repo what the repo answers, ask the rest (sprint.mjs ask), and post the list: sprint.mjs clarify ${n} --file <json> (SKILL.md, "Clarify").`);
@@ -1579,6 +1603,7 @@ if (action === 'status') {
   console.log(`branch ${s.branch}, started ${new Date(s.startedAt).toLocaleString()}, keep going: ${s.keepGoing ? 'yes' : 'no'}, loop: ${s.loop ? 'yes' : 'no'}`);
   console.log(`done: ${s.done.map(d => `#${d.n}`).join(' ') || 'none'} · skipped: ${s.skipped.map(d => `#${d.n}`).join(' ') || 'none'} · now: ${s.current ? `#${s.current.n}` : 'nothing'}`);
   const r = s.readings.at(-1);
+  if (sharedLine(others())) console.log(sharedLine(others()));
   if (r) console.log(`last reading: 5-hour ${r.session}%, weekly ${r.weekly}% (${r.step})`);
   if (s.handedOff?.length) console.log(`handed off (Claude's part done): ${s.handedOff.map(h => `#${h.n}`).join(' ')}`);
   if (s.keepGoing) console.log(`greedy: ${greedyOn(s) ? 'yes (other developers\' issues and Claude\'s part of shared ones, once nothing else is left)' : 'no (--no-greedy)'}`);
@@ -1687,7 +1712,7 @@ if (action === 'checkpoint') {
   else if ((opt('wake-in') || opt('next-wake')) && !s.nextWake) console.log('could not read --wake-in / --next-wake; the PR names no wake');
   const u = await usage(30);
   record(s, u, 'checkpoint');
-  const jc = judge(u, s);
+  const jc = judged(u, s);
   // The PR's top line says why it stopped (the owner, 2026-11-23): the limit, a wind-down, nothing left.
   s.status = { reason: stopReason({ given: opt('reason'), verdict: jc.verdict, windDown: s.windDown, nothingLeftAt: s.nothingLeftAt }), at: new Date().toISOString() };
   s.pausedAt = s.status.at;

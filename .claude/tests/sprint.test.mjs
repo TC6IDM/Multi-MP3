@@ -904,3 +904,64 @@ test('no wait passes the prompt cache, and a cold return is said', () => {
   assert.match(nowLine({ ...base, activeAt: at }, false), / · last active .+ · next wake-up /);
   assert.doesNotMatch(nowLine(base, false), /last active/);
 });
+
+// ---------- several sprints on one computer (claude-workflow#36) ----------
+import { mkdtempSync as tempDir, mkdirSync as mkdirs, writeFileSync as put, rmSync as drop, utimesSync } from 'node:fs';
+import { tmpdir as tempRoot } from 'node:os';
+import { join as path } from 'node:path';
+import { otherSprints, heldByOthers, sharedLine, sameWindow } from '../skills/mmp-sprint/others.mjs';
+import { sharedLines, PER_OTHER, BOOST as OFFER_DATES } from '../skills/mmp-sprint/verdict.mjs';
+
+test('each other sprint at work brings the lines down, half as far while usage counts half, and named lines too', () => {
+  const after = OFFER_DATES.until + 1, during = OFFER_DATES.from + 1;
+  const at = (n, now, s = {}) => { const j = judge({ session: 0, weekly: 0 }, s, now, n); return [j.smallAt, j.newAt, j.stopAt, j.weeklyNewAt, j.weeklyStopAt]; };
+  assert.deepEqual(at(0, after), [80, 94, 96, 98, 99], 'alone, nothing changes');
+  assert.deepEqual(at(1, after), [72, 90, 94, 98, 99]);
+  assert.deepEqual(at(3, after), [56, 82, 90, 97, 98]);
+  assert.deepEqual(at(3, during, { smallAt: 92, newAt: 98, stopAt: 99 }), [80, 92, 96, 97, 98]);
+  assert.equal(judge({ session: 98, weekly: 0 }, { smallAt: 92, newAt: 98, stopAt: 99 }, during, 3).verdict, 'STOP', 'four at 98% start nothing');
+  for (let n = 0; n < 12; n++) {
+    const l = sharedLines({ smallAt: 80, newAt: 94, stopAt: 96, weeklyNewAt: 98, weeklyStopAt: 99 }, n, after);
+    assert.ok(l.smallAt > 0 && l.smallAt <= l.newAt && l.newAt < l.stopAt, `${n} others keep the order`);
+  }
+  assert.ok(PER_OTHER.smallAt > PER_OTHER.newAt && PER_OTHER.newAt > PER_OTHER.stopAt);
+  assert.equal(largeAllowed({ session: 10, weekly: 0 }, { keepGoing: true }, false, after, 1).ok, true);
+  assert.equal(largeAllowed({ session: 10, weekly: 0 }, { keepGoing: true }, false, after, 3).ok, false, 'four large ones would not fit');
+});
+
+test('the others are read from their state files: working, paused, quiet, ended, another login', () => {
+  const root = tempDir(path(tempRoot(), 'others-')), now = Date.now(), min = 60e3;
+  const reset = new Date(now + 3600e3).toISOString();
+  const sprint = (name, state, { ago = 0, resets = reset } = {}) => {
+    const dir = path(root, `${name}-sprint`); mkdirs(dir);
+    put(path(dir, 'state.json'), JSON.stringify({ branch: 'sprint/x', done: [], ...state }));
+    put(path(dir, 'statusline-usage.json'), JSON.stringify({ at: now, session: 40, sessionResets: resets }));
+    const when = new Date(now - ago * min); utimesSync(path(dir, 'state.json'), when, when);
+    return dir;
+  };
+  try {
+    const me = sprint('me', {});
+    sprint('busy', { current: { n: 12, cost: 9, sessionAtStart: 30 } });
+    sprint('between', {});
+    sprint('paused', { pausedAt: new Date(now - 40 * min).toISOString() }, { ago: 38 });
+    sprint('resting', { pausedAt: new Date(now - min).toISOString() });
+    sprint('still-on', { pausedAt: new Date(now - 40 * min).toISOString() });
+    sprint('silent', { current: { n: 3 } }, { ago: 45 });
+    sprint('gone', {}, { ago: 200 });
+    sprint('over', { ended: true });
+    sprint('elsewhere', {}, { resets: new Date(now + 3 * 3600e3).toISOString() });
+    mkdirs(path(root, 'empty-sprint'));
+    const all = otherSprints(me, now);
+    assert.deepEqual(all.map(o => [o.name, o.working]), [['between', true], ['busy', true], ['paused', false], ['resting', false], ['silent', false], ['still-on', true]],
+      'one that checkpointed and works on is at work');
+    assert.equal(heldByOthers(all, 40), 7, '9% expected, about a quarter of the 10 points since it began were its own');
+    assert.equal(heldByOthers(all, 99), 1, 'an issue in hand still needs something');
+    assert.equal(heldByOthers(all, 2), 9, 'the window reset meanwhile');
+    const line = sharedLine(all, 7);
+    assert.match(line, /^SHARED: 4 sprints working on this computer now: this one, between \(between issues\), busy \(#12\), still-on \(between issues\) · paused: paused, resting, silent · the lines are lowered for 3 others, .*about 7%/);
+    assert.equal(sharedLine([]), null);
+    assert.match(sharedLine(all.filter(o => !o.working)), /^SHARED: 1 sprint working .* the usual ones$/);
+    assert.deepEqual(otherSprints(path(root, 'nowhere', 'me-sprint'), now), []);
+    assert.ok(sameWindow(null, { sessionResets: reset }));
+  } finally { drop(root, { recursive: true, force: true }); }
+});
