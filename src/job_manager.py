@@ -51,6 +51,7 @@ class Job:
     providers: list[str] = field(default_factory=list)
     speed: str = "balanced"
     quality: str = ""       # "" = not chosen: AUDIO_QUALITY, else standard
+    format: str = ""        # the same, with AUDIO_FORMAT
     created_at: float = 0.0
     started_at: float | None = None
     finished_at: float | None = None
@@ -219,7 +220,7 @@ class JobManager:
         with self._lock:
             return [self._jobs[j] for j in self._queue if j in self._jobs]
 
-    def same_job(self, links: list[str], providers: list[str], speed: str, quality: str) -> Job | None:
+    def same_job(self, links: list[str], providers: list[str], speed: str, quality: str, format: str) -> Job | None:
         """The running or queued job that would do exactly this, if there is one.
 
         A double click, or Start on the phone and the computer, made two: the
@@ -231,12 +232,12 @@ class JobManager:
                 job = self._jobs.get(job_id) if job_id else None
                 if (job is not None and job.status in ("running", "queued")
                         and set(job.links) == set(links) and set(job.providers) == set(providers)
-                        and (job.speed, job.quality) == (speed, quality)):
+                        and (job.speed, job.quality, job.format) == (speed, quality, format)):
                     return job
         return None
 
     def create_job(self, links: list[str], providers: list[str],
-                   speed: str = "balanced", quality: str = "",
+                   speed: str = "balanced", quality: str = "", format: str = "",
                    on_start: Callable[[Job], None] | None = None) -> Job:
         """A new job: running straight away if nothing is, otherwise queued.
 
@@ -252,6 +253,7 @@ class JobManager:
                 providers=providers,
                 speed=speed,
                 quality=quality,
+                format=format,
                 created_at=time.time(),
             )
             self._jobs[job.job_id] = job

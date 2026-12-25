@@ -43,7 +43,7 @@ class Coordinator:
     def __init__(self, output_dir: Path, logger: logging.Logger,
                  spotify_client_id: str = "", spotify_client_secret: str = "",
                  speed: str = DEFAULT_SPEED, max_workers: int | None = None,
-                 quality: str | None = None,
+                 quality: str | None = None, format: str | None = None,
                  use_tui: bool = False,
                  progress: DownloadProgress | None = None,
                  cancel_event: threading.Event | None = None):
@@ -53,7 +53,7 @@ class Coordinator:
         self.spotify_client_secret = spotify_client_secret
         self.speed = speed
         self.max_workers = max_workers
-        self.audio = audio(quality)
+        self.audio = audio(quality, format)
         self.progress = progress or DownloadProgress(enabled=use_tui)
         self.cancel = cancel_event or threading.Event()
         self.store = StateStore(self.output_dir, logger)

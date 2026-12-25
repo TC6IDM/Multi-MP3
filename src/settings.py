@@ -81,6 +81,11 @@ class Audio:
         return f".{self.format}"
 
     @property
+    def mb_a_minute(self) -> float:
+        """About how big a song gets. An .m4a is as big as its source: 128 kbps on YouTube, 160 on SoundCloud."""
+        return 1.0 if self.format == "m4a" else {"small": 1.0, "standard": 1.7, "best": 1.8}[self.quality]
+
+    @property
     def ytdlp_args(self) -> list[str]:
         quality = ["--audio-quality", _QUALITY[self.quality][0]]
         if self.format == "m4a":
@@ -234,11 +239,11 @@ def effective(speed: str = DEFAULT_SPEED, max_workers: int | None = None) -> dic
     return said
 
 
-def audio(quality: str | None = None) -> Audio:
-    """The run's audio settings: the quality asked for (CLI flag, web job),
-    else AUDIO_QUALITY, else standard. The format is AUDIO_FORMAT's."""
+def audio(quality: str | None = None, format: str | None = None) -> Audio:
+    """The run's audio settings: what was asked for (CLI flag, web job), else
+    AUDIO_QUALITY and AUDIO_FORMAT, else standard and m4a."""
     return Audio(quality=quality if quality in QUALITIES else read_env("AUDIO_QUALITY"),
-                 format=read_env("AUDIO_FORMAT"))
+                 format=format if format in FORMATS else read_env("AUDIO_FORMAT"))
 
 
 def env_rate_override(provider: str) -> float | None:

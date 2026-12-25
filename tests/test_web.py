@@ -208,6 +208,12 @@ def test_a_job_carries_its_quality(client, monkeypatch):
     monkeypatch.setenv("AUDIO_QUALITY", "small")
     default = client.post("/api/jobs", json={**body, "quality": "nonsense"}).json()
     assert (asked["quality"], default["quality"]) == ("best", "small")
+    monkeypatch.setenv("AUDIO_FORMAT", "m4a")
+    mp3 = client.post("/api/jobs", json={**body, "format": "mp3"}).json()
+    assert (default["format"], mp3["format"], mp3["existing"]) == ("m4a", "mp3", False)
+    assert JobManager().get_job(mp3["job_id"]).format == "mp3"
+    s = client.get("/api/status").json()
+    assert s["default_format"] == "m4a" and set(s["mb_a_minute"]) == {"m4a", "small", "standard", "best"}
     assert JobManager().get_job(default["job_id"]).quality == "small"
 
 

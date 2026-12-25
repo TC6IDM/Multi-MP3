@@ -106,7 +106,7 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 | `GET` / `PUT` | `/api/links` | links.txt as text and as entries (with each playlist's sync state). `PUT` takes `{text}` or `{entries}`, plus the `version` that `GET` gave: 409 if the file has changed since |
 | `POST` | `/api/links/parse` | Count the links in unsaved text |
 | `POST` | `/api/links/check` | What pasted links lead to: name, songs and cover (Spotify's come with the first run) |
-| `POST` | `/api/jobs` | Start (or queue) a run: `{links, providers, speed, quality}` |
+| `POST` | `/api/jobs` | Start (or queue) a run: `{links, providers, speed, quality, format}` |
 | `GET` | `/api/jobs`, `/api/jobs/{id}` | History / one run |
 | `DELETE` | `/api/jobs/{id}` | Stop the running job and pause the queue, or remove a queued one |
 | `POST` | `/api/queue/resume` | Go on with the queue after a stop |

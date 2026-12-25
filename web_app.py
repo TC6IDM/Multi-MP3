@@ -328,7 +328,8 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
         input_file.write_text("\n".join(job.links), encoding="utf-8")
         client_id, client_secret = get_spotify_creds(logger)
         coord = Coordinator(output_dir, logger, client_id, client_secret, speed=job.speed,
-                            quality=job.quality, progress=WebProgress(bus), cancel_event=mgr.cancel_event)
+                            quality=job.quality, format=job.format, progress=WebProgress(bus),
+                            cancel_event=mgr.cancel_event)
         try:
             exit_code = coord.process_all(input_file, job.providers)
         finally:
@@ -453,6 +454,9 @@ def api_status():
         "speeds": list(SPEEDS),
         "qualities": list(QUALITIES),
         "default_quality": audio().quality,
+        "default_format": audio().format,
+        "mb_a_minute": {"m4a": audio(format="m4a").mb_a_minute,
+                        **{q: audio(q, "mp3").mb_a_minute for q in QUALITIES}},
         "notify_configured": configured(),
     }
 
@@ -550,7 +554,7 @@ def api_create_job(data: JobRequest):
 
     # Recorded as what the run will use, so AUDIO_QUALITY changing while it
     # waits in the queue doesn't change it.
-    quality = audio(data.quality).quality
+    sound = audio(data.quality, data.format)
 
     # Unticking a provider drops its links here rather than only downstream:
     # the coordinator already skipped them, but they still reached the job and
@@ -569,12 +573,12 @@ def api_create_job(data: JobRequest):
         _refuse_while_changing()
         if not mgr.is_running():
             _refuse_beside_another()
-        existing = mgr.same_job(links, providers, speed, quality)
+        existing = mgr.same_job(links, providers, speed, sound.quality, sound.format)
         if existing is None and len(mgr.queued()) >= QUEUE_LIMIT:
             raise HTTPException(status_code=409, detail=f"{QUEUE_LIMIT} runs are already waiting. "
                                                         "Start this one when some of them are done.")
         if existing is None:
-            job = mgr.create_job(links, providers, speed, quality, on_start=_open_bus)
+            job = mgr.create_job(links, providers, speed, sound.quality, sound.format, on_start=_open_bus)
             started = job if job.status == "running" else None
         else:
             job = existing
@@ -588,7 +592,8 @@ def api_create_job(data: JobRequest):
         "status": job.status,
         "position": mgr.queue_position(job.job_id),
         "speed": speed,
-        "quality": quality,
+        "quality": sound.quality,
+        "format": sound.format,
         "links": grouped,
         "total_links": len(links),
     }

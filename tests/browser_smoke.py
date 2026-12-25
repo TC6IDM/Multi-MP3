@@ -270,7 +270,8 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
                                          r.fulfill(json={"status": "queued", "position": 2})) and None)
     page.get_by_role("button", name="Run only “GYM ROTATION”").click()
     page.get_by_text("Queued", exact=False).first.wait_for()
-    if len(asked) != 1 or asked[0]["providers"] != ["soundcloud"] or asked[0]["links"].split("/")[-1] != "gym-rotation":
+    if len(asked) != 1 or asked[0]["providers"] != ["soundcloud"] or asked[0]["format"] != "m4a" \
+            or asked[0]["links"].split("/")[-1] != "gym-rotation":
         problems.add(f"Run asked for something else than that playlist: {asked}")
     page.unroute("**/api/jobs")
 
@@ -306,13 +307,19 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     fits(page, problems)
     page.locator("#chip-soundcloud").click()
     page.locator(".run-option .segmented label", has_text="Fast").click()
+    page.locator(".run-option .segmented label", has_text="MP3").click()
+    page.locator("#run-quality .segmented label", has_text="Best").click()
+    fits(page, problems)
     page.reload()
-    page.locator("#run-settings", has_text="Fast").filter(has_text="Without SoundCloud").wait_for()
+    page.locator("#run-settings", has_text="Fast, MP3").filter(has_text="Without SoundCloud · about 1.8 MB").wait_for()
     if "SoundCloud" in (page.locator("#btn-start-from").text_content() or ""):
         problems.add("a service that was switched off is back after a refresh")
     page.locator("#run-settings").click()
     page.locator("#chip-soundcloud").click()
     page.locator(".run-option .segmented label", has_text="Balanced").click()
+    page.locator(".run-option .segmented label", has_text="AAC").click()
+    if page.locator("#run-quality").is_visible():
+        problems.add("a quality to choose for AAC, which has none")
 
     problems.where = f"{view}, the text editor"
     visit(page, f"{base}/#links", TABS["links"], problems)

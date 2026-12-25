@@ -88,8 +88,25 @@
         </div>
         <span id="speed-caption" class="muted"></span>
       </div>
+      <div class="run-option">
+        <strong id="opt-format">Format</strong>
+        <div class="segmented" role="radiogroup" aria-labelledby="opt-format" aria-describedby="format-caption">
+          <label><input type="radio" name="format" value="m4a"><span>AAC</span></label>
+          <label><input type="radio" name="format" value="mp3"><span>MP3</span></label>
+        </div>
+        <span id="format-caption" class="muted"></span>
+      </div>
+      <div id="run-quality" class="run-option" hidden>
+        <strong id="opt-quality">Quality</strong>
+        <div class="segmented" role="radiogroup" aria-labelledby="opt-quality" aria-describedby="quality-caption">
+          <label><input type="radio" name="quality" value="small"><span>Small</span></label>
+          <label><input type="radio" name="quality" value="standard"><span>Standard</span></label>
+          <label><input type="radio" name="quality" value="best"><span>Best</span></label>
+        </div>
+        <span id="quality-caption" class="muted"></span>
+      </div>
     </div>
-    <button id="run-settings" class="run-settings" type="button" aria-expanded="false" aria-controls="run-options" title="Change which services and how fast">
+    <button id="run-settings" class="run-settings" type="button" aria-expanded="false" aria-controls="run-options" title="Change which services, how fast and in what format">
       <span><strong id="run-settings-main"></strong> <span id="run-settings-from" class="muted"></span></span>
       <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
     </button>
@@ -533,6 +550,7 @@ async function pollStatus() {
   document.querySelectorAll('.steps strong').forEach(el => setText(el, s.songs_folder));
   renderNoLinks();
   renderOldYtdlp();
+  initSound(s);
   renderQueue(s.queue || [], s.queue_paused);
   renderRunEndTime();
   // Opened on System, that tab draws before the first poll has answered.
@@ -1071,10 +1089,16 @@ const SPEED_CAPTIONS = {
 function renderRunSettings() {
   const on = selectedProviders(), off = PROVIDER_ORDER.filter(p => !on.includes(p));
   const names = list => listJoin(list.map(p => PROVIDER_BRANDS[p].label));
-  setText($('run-settings-main'), speedName(selectedSpeed()));
-  setText($('run-settings-from'), !off.length ? 'All services' : !on.length ? 'No services'
-    : off.length < on.length ? `Without ${names(off)}` : `Only ${names(on)}`);
+  const { format, quality } = selectedSound();
+  const size = sizes[format === 'm4a' ? 'm4a' : quality];
+  setText($('run-settings-main'), speedName(selectedSpeed()) + (format ? `, ${format === 'm4a' ? 'AAC' : 'MP3'}` : ''));
+  setText($('run-settings-from'), (!off.length ? 'All services' : !on.length ? 'No services'
+    : off.length < on.length ? `Without ${names(off)}` : `Only ${names(on)}`) + (size ? ` · about ${size} MB a minute` : ''));
   setText($('speed-caption'), SPEED_CAPTIONS[selectedSpeed()]);
+  $('run-quality').hidden = format !== 'mp3';
+  setText($('format-caption'), (format === 'mp3' ? 'For players that can’t play AAC. Each song is converted once more.'
+    : `About ${size} MB a minute, in the source’s own quality.`) + ' Songs you already have stay as they are.');
+  setText($('quality-caption'), `About ${size} MB a minute.` + (quality === 'best' ? ' It can’t sound better than its source.' : ''));
 }
 $('run-settings').addEventListener('click', () => {
   const open = $('run-options').hidden;
@@ -1133,6 +1157,29 @@ function selectedSpeed() {
   const r = document.querySelector('input[name="speed"]:checked');
   return r ? r.value : 'balanced';
 }
+// What new songs are saved as: the choice made here before, else the server's
+// AUDIO_FORMAT and AUDIO_QUALITY, which come with the first status.
+let sizes = {};
+function selectedSound() {
+  const of = name => (document.querySelector(`input[name="${name}"]:checked`) || {}).value;
+  return { format: of('format'), quality: of('quality') };
+}
+function initSound(s) {
+  if (Object.keys(sizes).length) return;
+  sizes = s.mb_a_minute || {};
+  for (const name of ['format', 'quality']) {
+    let saved = null;
+    try { saved = localStorage.getItem('mm3-' + name); } catch (_) { /* private mode */ }
+    const all = [...document.querySelectorAll(`input[name="${name}"]`)];
+    const pick = all.find(r => r.value === saved) || all.find(r => r.value === s['default_' + name]);
+    if (pick) pick.checked = true;
+    for (const r of all) r.addEventListener('change', () => {
+      try { localStorage.setItem('mm3-' + name, r.value); } catch (_) { /* private mode */ }
+      renderRunSettings();
+    });
+  }
+  renderRunSettings();
+}
 // One setting, shown in Links and in the Library, whose buttons use it too (#212)
 function setSpeed(value) {
   for (const r of document.querySelectorAll('input[name="speed"], input[name="lib-speed"]')) r.checked = r.value === value;
@@ -1176,7 +1223,7 @@ async function launchJob(links, providers) {
   let r;
   const speed = selectedSpeed();
   try {
-    r = await api('/api/jobs', { method: 'POST', body: { links, providers, speed } });
+    r = await api('/api/jobs', { method: 'POST', body: { links, providers, speed, ...selectedSound() } });
   } catch (e) { toast(e.message, 'bad'); return; }
   if (r.status === 'queued') {
     toast(r.existing ? `Already queued — starts after the current run (#${r.position} in line).`

@@ -55,6 +55,7 @@ class JobRequest(BaseModel):
     providers: list[str] = Field(list(PROVIDERS), max_length=20)
     speed: str | None = None
     quality: str | None = None
+    format: str | None = None
     parallel: bool | None = None    # what older pages sent instead of a speed
 
 

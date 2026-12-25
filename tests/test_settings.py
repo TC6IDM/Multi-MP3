@@ -173,6 +173,7 @@ def test_a_chosen_quality_beats_the_environment(monkeypatch):
     assert audio().quality == "small"
     assert audio("best").quality == "best"
     assert audio("nonsense").quality == "small"
+    assert audio(format="mp3").format == "mp3" and audio(format="flac").format == audio().format
 
 
 @pytest.mark.parametrize("quality,ytdlp,spotdl", [("small", "5", "96k"), ("standard", "1", "128k"), ("best", "0", "0")])
