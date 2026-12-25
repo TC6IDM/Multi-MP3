@@ -390,6 +390,10 @@ function fmtClock(ms) {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
+function fmtWhen(seconds) {
+  const d = new Date(seconds * 1000), year = d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
+  return d.toLocaleString([], { month: 'short', day: 'numeric', year, hour: 'numeric', minute: '2-digit' });
+}
 function plural(n, word) { return `${n} ${word}${n === 1 ? '' : 's'}`; }
 function shortUrl(url) {
   try {
@@ -490,6 +494,7 @@ const STATES = {
   downloading: { icon: 'loader', track: 'Downloading' },
   retrying: { icon: 'refresh', track: 'Retrying' },
   stopping: { run: 'Stopping…' },
+  cancelling: { run: 'Stopping…' },       // the server's word for it, in History
   completed: { icon: 'check', run: 'All done', playlist: 'Done' },
   downloaded: { icon: 'check', track: 'Downloaded' },
   partial: { icon: 'alert', run: 'Finished — tracks to do', playlist: '' },
@@ -1769,9 +1774,7 @@ function renderLastRun(s) {
   $('last-run').hidden = !job;
   if (!job) return;
   const [title] = runEndWords({ status: job.status, counts: job });
-  const when = new Date((job.finished_at || job.started_at) * 1000)
-    .toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  setText($('last-run'), `Last run, ${when}: ${title[0].toLowerCase() + title.slice(1)}.`);
+  setText($('last-run'), `Last run, ${fmtWhen(job.finished_at || job.started_at)}: ${title[0].toLowerCase() + title.slice(1)}.`);
 }
 function inWords(sec) {
   if (sec < 60) return plural(Math.max(1, Math.round(sec)), 'second');
@@ -2495,7 +2498,7 @@ async function loadHistory() {
   table.appendChild(thead);
   const tbody = mk('tbody');
   for (const j of jobs) {
-    const tr = mk('tr'), when = new Date(j.created_at * 1000).toLocaleString(), over = j.finished_at && j.started_at;
+    const tr = mk('tr'), when = fmtWhen(j.created_at), over = j.finished_at && j.started_at;
     tr.appendChild(mk('td', 'num', over ? undefined : when));
     if (over) tr.firstChild.appendChild(runOpener(j.job_id, when, tr));
     const st = mk('td');
@@ -2548,9 +2551,13 @@ async function toggleRun(id, button, tr) {
   tr.after(row);
   tr.classList.add('open');
   setAttr(button, 'aria-expanded', 'true');
-  let playlists;
-  try { ({ playlists } = await api(`/api/jobs/${id}/changes`)); } catch (e) { setText(panel.firstChild, e.message); return; }
-  if (!playlists) { setText(panel.firstChild, 'Which songs this run changed wasn’t kept: it is from an older version of the app.'); return; }
+  let playlists, kept;
+  try { ({ playlists, kept } = await api(`/api/jobs/${id}/changes`)); } catch (e) { setText(panel.firstChild, e.message); return; }
+  if (!kept) {
+    setText(panel.firstChild, 'This run is from an older version, which didn’t keep the songs it changed.' + (playlists.length ? ' Its playlists as they are now:' : ''));
+    for (const p of playlists) panel.appendChild(runPlaylist(p));
+    return;
+  }
   panel.textContent = '';
   const changed = playlists.filter(p => ['new', 'youtube', 'missing', 'removed'].some(k => p[k].count));
   for (const p of changed) panel.appendChild(runPlaylist(p));
@@ -2563,9 +2570,16 @@ function runPlaylist(p) {
   const box = mk('div', 'run-playlist'), top = mk('div', 'run-top');
   const counts = [`${p.done}/${p.total}`, p.failed ? `${p.failed} failed` : '', p.pending ? `${p.pending} to do` : ''];
   top.append(brandMark(p.provider, 18), mk('h3', '', p.name || p.url), mk('span', 'muted', counts.filter(Boolean).join(' · ')));
+  if (p.retry) {
+    const retry = mk('button', 'btn btn-sm', 'Retry failed');
+    retry.type = 'button';
+    retry.setAttribute('aria-label', `Retry the failed songs of ${p.name || p.url}`);
+    retry.addEventListener('click', () => launchOnce(retry, () => retryAndRun([p])));
+    top.appendChild(retry);
+  }
   const songs = mk('dl');
   for (const [k, word] of [['new', 'new'], ['youtube', 'from YouTube'], ['missing', 'failed'], ['removed', 'removed']]) {
-    const { count, names } = p[k];
+    const { count, names } = p[k] || {};
     if (!count) continue;
     const dd = mk('dd', '', names.slice(0, 3).join(', '));
     const rest = names.length - 3;
@@ -2582,7 +2596,8 @@ function runPlaylist(p) {
     if (k === 'removed') dd.append('. Kept in _removed');
     songs.append(mk('dt', '', `${count} ${word}`), dd);
   }
-  box.append(top, songs);
+  box.appendChild(top);
+  if (songs.children.length) box.appendChild(songs);
   return box;
 }
 

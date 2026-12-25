@@ -44,7 +44,8 @@ def _did(name: str, done: int, total: int, **songs: list[str]) -> dict[str, obje
     kinds = {k: {"count": len(songs.get(k, [])), "names": songs.get(k, [])}
              for k in ("new", "youtube", "missing", "removed")}
     return {"provider": "soundcloud", "key": "k", "name": name, "url": "https://soundcloud.com/a/sets/b", "done": done,
-            "total": total, "failed": kinds["missing"]["count"], "pending": 0, "unavailable": 0, **kinds}
+            "total": total, "failed": kinds["missing"]["count"], "pending": 0, "unavailable": 0,
+            "retry": bool(songs.get("missing")), **kinds}
 
 
 CHANGES = [
@@ -460,13 +461,15 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
         page.unroute(route)
 
     problems.where = f"{view}, a run in History"
-    page.route("**/api/jobs/*/changes", lambda r: r.fulfill(json={"playlists": CHANGES}))
+    page.route("**/api/jobs/*/changes", lambda r: r.fulfill(json={"kept": True, "playlists": CHANGES}))
     page.locator("#tab-history").click()
     opener = page.locator(".run-open").first
     opener.click()
     page.get_by_text("Nothing changed in the other 2 playlists.").wait_for()
     fits(page, problems)
     big_enough(page, "#history-list button", 44, problems)
+    if page.get_by_role("button", name=re.compile("^Retry the failed songs of")).count() != 1:
+        problems.add("Retry failed isn't offered for just the playlist with failed songs")
     page.get_by_role("button", name="and 2 more").click()
     page.get_by_text("Velvet Highway, Quiet Arcade").first.wait_for()
     page.evaluate("loadHistory()")                              # drawn again, it stays open
@@ -475,6 +478,10 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     if page.locator(".run-detail").count() or page.locator('.run-open[aria-expanded="true"]').count():
         problems.add("a run in History doesn't close")
     page.unroute("**/api/jobs/*/changes")
+    opener.click()                                              # the demo's runs are from before that was kept
+    page.get_by_text("This run is from an older version").wait_for()
+    fits(page, problems)
+    opener.click()
     page.locator("#tab-library").click()
 
     problems.where = f"{view}, a question"

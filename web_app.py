@@ -53,7 +53,7 @@ from src.preview import Preview
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio, effective, problems
 from src.site_guard import SafeHeaders, SiteGuard
 from src.songfile import MEDIA_TYPES, is_song
-from src.state import DONE, FAILED, IGNORED, PENDING, UNAVAILABLE, StateStore
+from src.state import DONE, FAILED, IGNORED, PENDING, UNAVAILABLE, StateStore, playlist_key
 from src.tools import deno_path, spotdl_command, use_own_tools
 from src.unlevel import Unleveller, levelled
 from src.utils import get_spotify_creds, provider_for
@@ -681,11 +681,20 @@ def api_list_jobs():
 
 @app.get("/api/jobs/{job_id}/changes")
 def api_job_changes(job_id: str):
-    """What a run did in each playlist (#36). `playlists` is null when that wasn't kept."""
+    """What a run did in each playlist (#36). `kept` is false for a run from before that was
+    written down: then these are its playlists as they are now. `retry`: is there anything
+    left to retry today, whatever failed back then (#211)."""
     job = JobManager().get_job(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="That run isn’t in the history any more.")
-    return {"playlists": job.changes}
+    now = {(s["provider"], s["key"]): s for s in StateStore(DEFAULT_OUTPUT).summaries()}
+    playlists = job.changes
+    if playlists is None:
+        its = [(p, playlist_key(p, url)) for p, urls in _group_links(job.links, job.providers).items() for url in urls]
+        playlists = [now[k] for k in dict.fromkeys(its) if k in now]
+    return {"kept": job.changes is not None,
+            "playlists": [{**p, "retry": bool(s and (s["failed"] or s["unavailable"]))}
+                          for p in playlists for s in [now.get((p["provider"], p["key"]))]]}
 
 
 @app.post("/api/queue/resume")

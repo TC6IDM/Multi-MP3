@@ -589,6 +589,7 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
 .run-playlist:first-child { padding-top: 0; }
 .run-playlist:last-child { padding-bottom: 0; border-bottom: 0; }
 .run-playlist + p { padding-top: 12px; }
+p + .run-playlist:not(:first-child) { padding-top: 12px; }
 .run-top { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; gap: 2px 12px; align-items: center; }
 .run-top h3 { font-size: 0.98rem; overflow-wrap: anywhere; }
 .run-playlist dl { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 6px 12px; margin: 8px 0 0 30px; }
@@ -773,7 +774,8 @@ main.has-player { padding-bottom: var(--player-room); }
   .table td { border: 0; padding: 2px 0; }
   .table tr.open { border-bottom: 0; }
   .table tr.run-detail { display: block; }
-  .run-top > .muted { grid-column: 2; }
+  .run-top > .muted { grid-column: 2; grid-row: 2; }
+  .run-top > .btn { grid-column: 4; grid-row: 1 / span 2; }
   .run-playlist dl { grid-template-columns: minmax(0, 1fr); gap: 0; margin-left: 0; }
   .run-playlist dd { margin-bottom: 8px; }
   .table .num { font-family: var(--font-text); font-size: 1em; }

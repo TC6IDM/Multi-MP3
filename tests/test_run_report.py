@@ -7,7 +7,7 @@ import web_app
 from src.coordinator import Coordinator
 from src.job_manager import JobManager
 from src.run_report import KEPT, playlists
-from src.state import DONE, FAILED, StateStore
+from src.state import DONE, FAILED, UNAVAILABLE, StateStore, playlist_key
 from tests.test_engine import LINK, FakeYdl, http_error, make_engine, playlist_info
 from tests.test_web import client  # noqa: F401
 
@@ -55,17 +55,35 @@ def test_a_long_list_keeps_its_count(tmp_path):
 def test_history_keeps_it_and_gives_it_one_run_at_a_time(client, tmp_path):  # noqa: F811
     mgr = JobManager()
     mgr.set_history_path(tmp_path / "jobs.json")
-    changes = [{"name": "Mix", "new": {"count": 1, "names": ["One"]}}]
+    changes = [{"provider": "soundcloud", "key": "gone", "name": "Mix", "new": {"count": 1, "names": ["One"]}}]
     job = mgr.create_job([LINK], ["soundcloud"])
     mgr.complete_job(job.job_id, 0, {}, changes)
     old = mgr.create_job([LINK], ["soundcloud"])
     mgr.complete_job(old.job_id, 0)
     assert all("changes" not in j for j in client.get("/api/jobs").json())
-    assert client.get(f"/api/jobs/{job.job_id}/changes").json() == {"playlists": changes}
-    assert client.get(f"/api/jobs/{old.job_id}/changes").json() == {"playlists": None}
+    assert client.get(f"/api/jobs/{job.job_id}/changes").json() == {
+        "kept": True, "playlists": [{**changes[0], "retry": False}]}
+    assert client.get(f"/api/jobs/{old.job_id}/changes").json() == {"kept": False, "playlists": []}
     assert client.get("/api/jobs/nope/changes").status_code == 404
     saved = {j["job_id"]: j["changes"] for j in json.loads((tmp_path / "jobs.json").read_text(encoding="utf-8"))}
     assert saved == {job.job_id: changes, old.job_id: None}
+
+
+def test_retry_is_offered_for_what_is_still_missing_today(client):  # noqa: F811
+    mgr = JobManager()
+    runs = []
+    for changes in (None, [{"provider": "soundcloud", "key": playlist_key("soundcloud", LINK), "name": "Mix"}]):
+        job = mgr.create_job([LINK, LINK + "?si=x", LINK + "-never-read"], ["soundcloud"])
+        mgr.complete_job(job.job_id, 2, {}, changes)
+        runs.append(job.job_id)
+    st = StateStore(web_app.DEFAULT_OUTPUT).open("soundcloud", LINK)
+    st.sync_tracks([{"key": "1", "title": "One", "index": 1}])
+    for status, retry in ((FAILED, True), (UNAVAILABLE, True), (DONE, False)):
+        st.mark("1", status)
+        st.save()
+        for job_id in runs:         # a run from before the changes were kept has the playlist as it is now
+            [p] = client.get(f"/api/jobs/{job_id}/changes").json()["playlists"]
+            assert p["retry"] is retry and p["key"] == st.key
 
 
 def test_the_run_hands_it_over(client, monkeypatch):  # noqa: F811
