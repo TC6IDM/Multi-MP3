@@ -46,13 +46,13 @@ docker compose up -d --build web
 ```
 
 Requires `ffmpeg` on PATH. Deno (yt-dlp's JS runtime for YouTube) is the
-`deno` pip wheel — `utils.deno_path()` finds it, `utils.subprocess_env()` puts
+`deno` pip wheel — `tools.deno_path()` finds it, `tools.subprocess_env()` puts
 it on PATH for child tools.
 
 **spotdl lives in its own virtualenv** (`.venv-spotdl/`, `/opt/spotdl` in
 Docker): every spotdl release pins `uvicorn<0.24` and `rich<14` (and an old `fastapi`, until 4.6.0).
 The app never imports spotdl; it runs `src/downloaders/spotdl_runner.py` with
-spotdl's Python (`utils.spotdl_python()`), falling back to the plain `spotdl`
+spotdl's Python (`tools.spotdl_python()`), falling back to the plain `spotdl`
 executable (`SPOTDL_BIN`) without the handshake.
 
 ## Verification
@@ -89,7 +89,7 @@ main.py / web_app.py
        then copied (and retagged) into the others
        tidy_playlist (src/tidy.py): each playlist's files renamed to "(0001) Song",
        leavers moved to _removed/ — on resolve, and for Spotify after reconcile
-       Finisher (src/tidy.py): background pool writing tags + levelling volume
+       Finisher (src/finisher.py): background pool writing tags + levelling volume
        (src/loudness.py); the run waits for it at the end
        health (src/health.py): per-provider failure rate → "update yt-dlp" advice
   progress → WebProgress → EventBus (replayable, seq-numbered) → SSE → index.html
@@ -104,10 +104,13 @@ main.py / web_app.py
 | `src/state.py` | Per-playlist records — the source of truth for "done / still to do". Reset lives here. |
 | `src/models.py` | The providers and their names, the outcome codes, `LinkResult`. |
 | `src/settings.py` | Speed and quality presets; `read_env` and the tables with every variable's default and range. |
-| `src/utils.py` | Finding tools (`deno_path`, `spotdl_python`, `subprocess_env`), logging, `write_safely`, `clean_url` / `provider_for`. |
+| `src/tools.py` | Finding the programs we run (`deno_path`, `spotdl_python`), and `subprocess_env`: what they see of our settings. |
+| `src/utils.py` | Logging, `write_safely`, `clean_url` / `provider_for`. |
 | `src/ratelimit.py` | Adaptive token bucket shared by all workers of a provider; AIMD + global cooldown. |
 | `src/dedupe.py` | Done-track index across all records; copy + retag into another playlist. Spotify's songs also go into SoundCloud and YouTube playlists (`find_song`, #50; `spotify_id` on the track), never the other way. |
-| `src/tidy.py` | Clean titles, `(0001) Song.mp3` names, tags (`plan_for`), folder tidying + `_removed/`, background `Finisher`. |
+| `src/naming.py` | Clean titles, `(0001) Song.mp3` names, tags: `plan_for` a track. |
+| `src/tidy.py` | A folder made to match its record: renames, `_removed/`, matching files to tracks. |
+| `src/finisher.py` | `finish_file` (tags, lyrics, volume in one rewrite) and the background `Finisher`. |
 | `src/playlist_file.py` | The `.m3u8` beside each playlist's folder, after tidy (#45). |
 | `src/layout.py` / `src/covers.py` | The names under `downloads/` (every other module asks it), and fetching a playlist's cover. |
 | `src/in_use.py` | Tells every other process that a run is writing here; cleanup asks it. |
@@ -235,7 +238,7 @@ File names are free to change. The engine still downloads with the old outtmpl
 `NNN Title - Artist.mp3`, and `tidy` renames to the final name. Files from
 earlier versions are renamed the first time their playlist runs.
 
-### Apple Music output (`src/tidy.py`, `src/loudness.py`)
+### Apple Music output (`src/naming.py`, `src/finisher.py`, `src/loudness.py`)
 
 - **Plan per track** (`plan_for`): TIT2 = clean title (`clean_title` strips
   "(Official Video)", "[FREE DL]", ".wav", splits "Artist - Song"), TSOT =

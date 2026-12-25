@@ -22,9 +22,9 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from src.match import ACCEPT, Candidate, Want, bare_title, score
+from src.naming import known, song_for
 from src.settings import read_env
 from src.songfile import seconds
-from src.tidy import known, song_for
 
 _SEARCH = "https://lrclib.net/api/search"
 _TIMEOUT = 10

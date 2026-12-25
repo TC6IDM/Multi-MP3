@@ -12,11 +12,13 @@ from src import loudness
 from src.dedupe import copy_track
 from src.downloaders.soundcloud import SoundCloudDownloader
 from src.downloaders.spotify import SpotifyDownloader
+from src.finisher import Finisher, finish_file
 from src.maintenance import folder_stats
+from src.naming import plan_for
 from src.settings import Audio
 from src.songfile import read_tag, tags_differ, write_tags
 from src.state import DONE, StateStore
-from src.tidy import Finisher, finish_file, match_files, numbered_files, plan_for, replace_superseded, tidy_playlist
+from src.tidy import match_files, numbered_files, replace_superseded, tidy_playlist
 
 FFMPEG = shutil.which("ffmpeg")
 needs_ffmpeg = pytest.mark.ffmpeg

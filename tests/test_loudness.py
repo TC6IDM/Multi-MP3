@@ -27,7 +27,7 @@ def test_crc16_is_mpegs():
 
 
 def test_every_gain_text_starts_with_the_number_read_gain_needs(tmp_path):
-    from src.tidy import write_tags
+    from src.songfile import write_tags
 
     f = tmp_path / "x.mp3"
     f.write_bytes(b"")
@@ -83,7 +83,7 @@ def test_shift_gain_changes_loudness_by_exactly_the_steps(tmp_path, args):
 def test_a_failed_measurement_leaves_the_file_to_try_again(tmp_path, monkeypatch):
     from mutagen.id3 import ID3
 
-    from src.tidy import finish_file
+    from src.finisher import finish_file
 
     # Not audio at all: tagged, but not marked as levelled (it used to be "+0").
     junk = tmp_path / "junk.mp3"
@@ -110,7 +110,7 @@ def test_a_failed_measurement_leaves_the_file_to_try_again(tmp_path, monkeypatch
 
 @needs_ffmpeg
 def test_real_silence_is_marked_and_not_measured_again(tmp_path):
-    from src.tidy import finish_file
+    from src.finisher import finish_file
 
     f = tmp_path / "quiet.mp3"
     _make_mp3(f, ["-c:a", "libmp3lame", "-b:a", "128k", "-af", "volume=0"])
@@ -143,8 +143,8 @@ def _never_ends(monkeypatch):
 
 
 def test_stop_doesnt_wait_for_a_long_mix(tmp_path, monkeypatch, caplog):
+    from src.finisher import Finisher
     from src.state import DONE, StateStore
-    from src.tidy import Finisher
 
     st = StateStore(tmp_path).open("soundcloud", "https://soundcloud.com/u/sets/s")
     st.sync_tracks([{"key": "1", "id": "1", "title": "Mix", "num": 1}])
@@ -167,7 +167,7 @@ def test_stop_doesnt_wait_for_a_long_mix(tmp_path, monkeypatch, caplog):
 
 
 def test_a_song_is_in_memory_once_and_only_to_change_its_volume(tmp_path, monkeypatch):
-    from src.tidy import finish_file
+    from src.finisher import finish_file
 
     size = 20_000_000
     mix = tmp_path / "mix.mp3"
@@ -191,7 +191,7 @@ def test_a_song_is_in_memory_once_and_only_to_change_its_volume(tmp_path, monkey
 
 @needs_ffmpeg
 def test_finish_file_levels_once_and_records_it(tmp_path):
-    from src.tidy import finish_file
+    from src.finisher import finish_file
 
     f = tmp_path / "x.mp3"
     _make_mp3(f, ["-c:a", "libmp3lame", "-b:a", "128k", "-af", "volume=15dB"])

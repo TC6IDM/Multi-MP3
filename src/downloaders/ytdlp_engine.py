@@ -17,7 +17,7 @@ Per playlist:
   2. reconcile — the state record says which tracks are done; those cost nothing
   3. queue     — everything else goes to the provider's workers
   4. record    — each finished track is written to the record immediately
-  5. finish    — named "(0001) Title.mp3" (or .m4a), tagged and levelled (src/tidy.py)
+  5. finish    — named "(0001) Title.mp3" (or .m4a), tagged and levelled (src/finisher.py)
 """
 
 from __future__ import annotations
@@ -43,6 +43,7 @@ from src import health, loudness
 from src.covers import save_cover
 from src.dedupe import DoneIndex, copy_duplicate
 from src.downloaders.sponsorblock import open_ydl
+from src.finisher import Finisher, finish_file
 from src.folders import claim_folder, is_foreign
 from src.lanes import known_playlist, log_end, log_start, show_gone, ui_tracks
 from src.layout import metadata_for, staging, ytdlp_cache
@@ -57,6 +58,7 @@ from src.models import (
     PROVIDER_LABELS,
     LinkResult,
 )
+from src.naming import plan_for, song_for
 from src.playlist_file import write_playlist
 from src.ratelimit import AdaptiveRateLimiter
 from src.songfile import replace_file
@@ -71,16 +73,7 @@ from src.state import (
     key_for,
     read_legacy_archive,
 )
-from src.tidy import (
-    Finisher,
-    finish_file,
-    free_name,
-    match_files,
-    plan_for,
-    replace_superseded,
-    song_for,
-    tidy_playlist,
-)
+from src.tidy import free_name, match_files, replace_superseded, tidy_playlist
 from src.tui import DownloadProgress
 
 if TYPE_CHECKING:

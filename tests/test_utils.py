@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from src import utils
+from src import tools, utils
 
 LOG = logging.getLogger("test-utils")
 EXE = ".exe" if os.name == "nt" else ""
@@ -17,7 +17,7 @@ EXE = ".exe" if os.name == "nt" else ""
 
 @pytest.fixture
 def nothing_installed(tmp_path, monkeypatch):
-    monkeypatch.setattr(utils, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(tools, "PROJECT_ROOT", tmp_path)
     monkeypatch.setattr(shutil, "which", lambda name: None)
     return tmp_path
 
@@ -29,33 +29,33 @@ def _program(path):
 
 
 def test_spotdl_is_looked_for_in_order(nothing_installed, monkeypatch):
-    assert utils.spotdl_command() is None and utils.spotdl_python() is None
+    assert tools.spotdl_command() is None and tools.spotdl_python() is None
     monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
-    assert utils.spotdl_command() == "/usr/bin/spotdl"
+    assert tools.spotdl_command() == "/usr/bin/spotdl"
     own = _program(nothing_installed / ".venv-spotdl" / ("Scripts" if EXE else "bin") / f"spotdl{EXE}")
-    assert utils.spotdl_command() == own
+    assert tools.spotdl_command() == own
     monkeypatch.setenv("SPOTDL_BIN", " /opt/spotdl/bin/spotdl ")
-    assert utils.spotdl_command() == "/opt/spotdl/bin/spotdl"
+    assert tools.spotdl_command() == "/opt/spotdl/bin/spotdl"
 
 
 def test_spotdls_python_is_the_one_beside_it(nothing_installed, monkeypatch):
     # Without it a run has no handshake: no skip list, and no exact record.
     folder = nothing_installed / "tool" / "bin"
     monkeypatch.setenv("SPOTDL_BIN", _program(folder / "spotdl"))
-    assert utils.spotdl_python() is None                    # pipx, a system package
+    assert tools.spotdl_python() is None                    # pipx, a system package
     python = _program(folder / "python3")
-    assert utils.spotdl_python() == python
+    assert tools.spotdl_python() == python
     monkeypatch.setenv("SPOTDL_PYTHON", "/elsewhere/python")
-    assert utils.spotdl_python() == "/elsewhere/python"
+    assert tools.spotdl_python() == "/elsewhere/python"
 
 
 def test_child_tools_find_our_deno_first(tmp_path, monkeypatch):
-    monkeypatch.setattr(utils, "deno_path", lambda: str(tmp_path / "wheel" / "deno"))
+    monkeypatch.setattr(tools, "deno_path", lambda: str(tmp_path / "wheel" / "deno"))
     monkeypatch.setenv("PATH", "before")
-    assert utils.subprocess_env()["PATH"] == f"{tmp_path / 'wheel'}{os.pathsep}before"
+    assert tools.subprocess_env()["PATH"] == f"{tmp_path / 'wheel'}{os.pathsep}before"
     assert os.environ["PATH"] == "before"                   # the app's own stays as it was
-    monkeypatch.setattr(utils, "deno_path", lambda: None)
-    assert utils.subprocess_env()["PATH"] == "before"
+    monkeypatch.setattr(tools, "deno_path", lambda: None)
+    assert tools.subprocess_env()["PATH"] == "before"
 
 
 @pytest.fixture
@@ -87,20 +87,20 @@ def test_the_log_stops_growing(tmp_path, monkeypatch, root_logger):
 
 def test_child_tools_get_none_of_the_secrets(monkeypatch):
     # Every one .env-example lists that is a password, a token or an address only we may post to
-    example = (utils.PROJECT_ROOT / ".env-example").read_text(encoding="utf-8")
+    example = (tools.PROJECT_ROOT / ".env-example").read_text(encoding="utf-8")
     names = r"^#?\s*(\w*(?:PASSWORD|USERNAME|TOKEN|SECRET|CLIENTID|NOTIFY_URL|YTDLP_OPTS)\w*)="
     ours = re.findall(names, example, re.M)
     assert {"WEB_PASSWORD", "NOTIFY_URL", "CLIENTSECRET"} <= set(ours)
     for name in ours:
         monkeypatch.setenv(name, "hunter2")
     monkeypatch.setenv("HTTPS_PROXY", "http://proxy")
-    env = utils.subprocess_env()
+    env = tools.subprocess_env()
     assert "hunter2" not in env.values() and env["HTTPS_PROXY"] == "http://proxy"
     assert os.environ["WEB_PASSWORD"] == "hunter2"
 
 
 def test_deno_comes_from_the_wheel_or_from_path(monkeypatch):
-    found = utils.deno_path.__wrapped__
+    found = tools.deno_path.__wrapped__
     monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
     assert Path(found()).is_file()                          # the wheel that uv.lock pins
     monkeypatch.setitem(sys.modules, "deno", None)          # not installed

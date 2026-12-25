@@ -17,7 +17,7 @@ from src.layout import ytdlp_cache
 from src.match import Candidate, Scored, Want, best
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import Audio, Lane, read_env
-from src.utils import deno_path
+from src.tools import deno_path
 
 # One cookie in a cookies.txt: domain, subdomains, path, https, expiry, name, value.
 _COOKIE = re.compile(r"(?:#HttpOnly_)?\.?(?:[\w-]+\.)*youtube\.com(?:\t[^\t]*){3}\t\d*(?:\.\d+)?(?:\t[^\t]*){2}", re.I)

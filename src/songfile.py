@@ -39,7 +39,7 @@ def is_song(path: Path) -> bool:
 # Every rewrite goes to a hidden file beside the real one and is swapped in when
 # complete. A crash can leave one behind: half a copy of something that is still
 # there, so maintenance.cleanup deletes whatever temp_files() finds.
-FINISHING = ".finishing"        # tags and volume (tidy.finish_file)
+FINISHING = ".finishing"        # tags and volume (finisher.finish_file)
 COPYING = ".copying"            # a copy into another playlist or folder
 RECOVERING = ".recovering"      # a YouTube search's download, with yt-dlp's own endings after it
 # Not one of them: a song parked while two swap names (tidy_playlist). It is the

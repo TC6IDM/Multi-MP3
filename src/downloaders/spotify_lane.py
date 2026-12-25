@@ -38,6 +38,7 @@ from src.dedupe import DoneIndex, copy_duplicate
 from src.downloaders.base import GONE
 from src.downloaders.spotdl_output import read_errors
 from src.downloaders.spotify import SearchError, SpotifyDownloader, link_kind
+from src.finisher import Finisher
 from src.folders import claim_folder, foreign_files
 from src.lanes import known_playlist, log_end, log_start, show_gone, ui_tracks
 from src.links import once_each
@@ -45,7 +46,7 @@ from src.models import CODE_CANCELLED, CODE_FAILED, CODE_GONE, CODE_OK, NO_REASO
 from src.playlist_file import write_playlist
 from src.settings import Lane
 from src.state import DONE, FAILED, SETTLED, PlaylistState, StateStore
-from src.tidy import Finisher, TidyReport, tidy_playlist
+from src.tidy import TidyReport, tidy_playlist
 from src.tui import DownloadProgress
 
 PROVIDER = "spotify"

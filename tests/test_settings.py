@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 import main
-from src import loudness, settings, tidy
+from src import finisher, loudness, settings
 from src.coordinator import ENGINE_DOWNLOADERS, Coordinator
 from src.downloaders.soundcloud import SoundCloudDownloader
 from src.downloaders.spotify import SpotifyDownloader
@@ -88,7 +88,7 @@ def test_a_setting_that_makes_no_sense_is_the_default_and_is_said(monkeypatch):
             assert {p: lane(p) for p in PROVIDERS} == usual and audio() == Audio()
             assert settings.env_rate_override("youtube") is None and settings.env_rate_override("soundcloud") is None
             assert loudness.target_lufs() == loudness.DEFAULT_TARGET_LUFS and loudness.enabled()
-            assert 1 <= tidy.default_workers() <= 4
+            assert 1 <= finisher.default_workers() <= 4
 
 
 def test_rates_the_wrong_way_round_are_the_usual_ones(monkeypatch):

@@ -18,11 +18,11 @@ from src.downloaders.spotdl_output import read_errors
 from src.downloaders.youtube import YouTubeMatcher
 from src.layout import set_aside
 from src.match import Scored, Want
+from src.naming import plain_name
 from src.settings import Audio, lane
 from src.songfile import RECOVERING, fit_name, is_song
 from src.state import DONE, FAILED, PENDING, SETTLED, PlaylistState, StateStore, key_for
-from src.tidy import plain_name
-from src.utils import spotdl_command, spotdl_python
+from src.tools import spotdl_command, spotdl_python
 
 SPOTDL_RUNNER = Path(__file__).with_name("spotdl_runner.py")
 

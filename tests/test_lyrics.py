@@ -13,11 +13,11 @@ import pytest
 
 from src import lyrics
 from src.coordinator import Coordinator
+from src.finisher import Finisher
 from src.lyrics import LyricsFinder, pick
 from src.match import Want, bare_title
 from src.songfile import read_tag, seconds, write_tags
 from src.state import DONE, StateStore
-from src.tidy import Finisher
 
 LOG = logging.getLogger("t")
 LINK = "https://soundcloud.com/a/sets/b"

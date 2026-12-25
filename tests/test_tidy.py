@@ -10,22 +10,12 @@ from pathlib import Path
 import pytest
 from mutagen.id3 import ID3, TIT2, TPE1
 
-from src import loudness, songfile, tidy
-from src.songfile import temp_path
+from src import finisher, loudness, naming, songfile, tidy
+from src.finisher import Finisher, finish_file
+from src.naming import clean_title, file_name, plan_for, safe_filename
+from src.songfile import temp_path, write_tags
 from src.state import DONE, PENDING, StateStore
-from src.tidy import (
-    Finisher,
-    _parked_stem,
-    clean_title,
-    file_name,
-    finish_file,
-    match_files,
-    name_matches,
-    plan_for,
-    safe_filename,
-    tidy_playlist,
-    write_tags,
-)
+from src.tidy import _parked_stem, match_files, name_matches, tidy_playlist
 
 LINK = "https://soundcloud.com/someone/sets/test-set"
 
@@ -334,7 +324,7 @@ def test_finish_file_is_a_no_op_when_nothing_changed(tmp_path):
 
 
 def test_a_missing_ffmpeg_is_said_once_and_only_when_levelling_is_wanted(monkeypatch, caplog):
-    monkeypatch.setattr("src.tidy.shutil.which", lambda name: None)
+    monkeypatch.setattr("src.finisher.shutil.which", lambda name: None)
     log = logging.getLogger("test-ffmpeg")
     assert Finisher(log, level=False).level is False and not caplog.records
     assert Finisher(log, level=True).level is False
@@ -430,7 +420,7 @@ def _to_finish(tmp_path, n=3):
 
 
 def test_stop_leaves_the_rest_for_the_next_run(tmp_path, monkeypatch, caplog):
-    st, stop, real = _to_finish(tmp_path), threading.Event(), tidy.finish_file
+    st, stop, real = _to_finish(tmp_path), threading.Event(), finisher.finish_file
     queued = threading.Event()
 
     def stopped_during_the_first(*args, **kwargs):
@@ -438,7 +428,7 @@ def test_stop_leaves_the_rest_for_the_next_run(tmp_path, monkeypatch, caplog):
         stop.set()
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(tidy, "finish_file", stopped_during_the_first)
+    monkeypatch.setattr(finisher, "finish_file", stopped_during_the_first)
     caplog.set_level(logging.INFO)
     fin = Finisher(logging.getLogger("t"), stop, level=False, workers=1)
     fin.submit_playlist(st)
@@ -448,7 +438,7 @@ def test_stop_leaves_the_rest_for_the_next_run(tmp_path, monkeypatch, caplog):
     fin.submit(st, "2")                                         # too late: nothing is queued any more
     assert len([t for t in st.ordered() if t.get("tagged")]) == 1
 
-    monkeypatch.setattr(tidy, "finish_file", real)
+    monkeypatch.setattr(finisher, "finish_file", real)
     fin = Finisher(logging.getLogger("t"), level=False, workers=1)
     assert fin.submit_playlist(st) == 2
     fin.close()
@@ -456,14 +446,14 @@ def test_stop_leaves_the_rest_for_the_next_run(tmp_path, monkeypatch, caplog):
 
 
 def test_one_song_that_cant_be_finished_doesnt_stop_the_others(tmp_path, monkeypatch, caplog):
-    st, real = _to_finish(tmp_path), tidy.finish_file
+    st, real = _to_finish(tmp_path), finisher.finish_file
 
     def locked(path, *args, **kwargs):
         if "Song 2" in path.name:
             raise PermissionError("open in a player")
         return real(path, *args, **kwargs)
 
-    monkeypatch.setattr(tidy, "finish_file", locked)
+    monkeypatch.setattr(finisher, "finish_file", locked)
     caplog.set_level(logging.INFO)
     fin = Finisher(logging.getLogger("t"), level=False, workers=2)
     fin.submit_playlist(st)
@@ -474,13 +464,13 @@ def test_one_song_that_cant_be_finished_doesnt_stop_the_others(tmp_path, monkeyp
 
 
 def test_a_file_that_changes_meanwhile_is_left_alone(tmp_path, monkeypatch):
-    f, real = _mp3(tmp_path / "x.mp3", b"old"), tidy.write_tags
+    f, real = _mp3(tmp_path / "x.mp3", b"old"), finisher.write_tags
 
     def replaced_by_a_download(tmp, tags):
         real(tmp, tags)
         f.write_bytes(b"a new copy")
 
-    monkeypatch.setattr(tidy, "write_tags", replaced_by_a_download)
+    monkeypatch.setattr(finisher, "write_tags", replaced_by_a_download)
     with pytest.raises(OSError, match="changed while"):
         finish_file(f, {"TIT2": "A"}, level=False)
     assert f.read_bytes() == b"a new copy" and _names(tmp_path) == ["x.mp3"]
@@ -710,7 +700,7 @@ def test_a_file_with_accents_apart_is_renamed_once_and_its_folder_never(tmp_path
 def test_artist_and_channel_names_are_composed():
     apart = unicodedata.normalize("NFD", "Beyoncé")
     assert clean_title(f"{apart} - Halo") == ("Halo", "Beyoncé")
-    assert tidy.uploader_name(f"{apart} - Topic") == "Beyoncé"
+    assert naming.uploader_name(f"{apart} - Topic") == "Beyoncé"
 
 
 def test_a_long_artist_page_counts_its_titles_once(tmp_path, monkeypatch):
@@ -724,11 +714,11 @@ def test_a_long_artist_page_counts_its_titles_once(tmp_path, monkeypatch):
     monkeypatch.setattr(st, "ordered", lambda: looks.append(1) or ordered())
     tidy_playlist(st, since=time.time())
     fin = Finisher(logging.getLogger("t"), level=False, workers=2)
-    monkeypatch.setattr(tidy, "finish_file", lambda path, tags, **kw: tidy.Finished(None, False))
+    monkeypatch.setattr(finisher, "finish_file", lambda path, tags, **kw: finisher.Finished(None, False))
     assert fin.submit_playlist(st) == 60
     fin.close()
     assert len(looks) < 12                      # it was more than three for every song
-    assert tidy.title_counts(st)["intro"] == 2
+    assert naming.title_counts(st)["intro"] == 2
     assert plan_for(st, ordered()[0]).name == "Intro - Who, Guest 1.mp3"       # two of one name keep the artist
     assert plan_for(st, ordered()[5]).name == "Song 6.mp3"
     assert not any(fin.needs(st, t) for t in ordered())     # counted or not: the same plan
@@ -742,14 +732,14 @@ def _finish_all(st, **kwargs):
 
 
 def test_a_broken_song_is_told_about_and_given_up_after_three_runs(tmp_path, monkeypatch, caplog):
-    st, real = _to_finish(tmp_path), tidy.finish_file
+    st, real = _to_finish(tmp_path), finisher.finish_file
 
     def broken(path, *args, **kwargs):
         if "Song 2" in path.name:
             raise ValueError("can't sync to MPEG frame")
         return real(path, *args, **kwargs)
 
-    monkeypatch.setattr(tidy, "finish_file", broken)
+    monkeypatch.setattr(finisher, "finish_file", broken)
     assert _finish_all(st, level=False)[0] == 3
     assert "Song 2.mp3 up to date: can't sync to MPEG frame. The next run tries again" in caplog.text
     assert _finish_all(st, level=False)[0] == 1
@@ -759,7 +749,7 @@ def test_a_broken_song_is_told_about_and_given_up_after_three_runs(tmp_path, mon
     assert _finish_all(st, level=False)[0] == 1
     st.note("2", title="Artist - Song 2")
     os.utime(st.file_path(st.track("2")), (1, 1))               # or it is another file
-    monkeypatch.setattr(tidy, "finish_file", real)
+    monkeypatch.setattr(finisher, "finish_file", real)
     asked, fin = _finish_all(st, level=False)
     assert (asked, fin.done, fin.failed) == (1, 1, 0) and not st.track("2")["stuck"]
 
@@ -772,16 +762,16 @@ def test_a_song_that_is_only_open_somewhere_is_never_given_up(tmp_path, monkeypa
     def locked(path, *args, **kwargs):
         raise why
 
-    monkeypatch.setattr(tidy, "finish_file", locked)
+    monkeypatch.setattr(finisher, "finish_file", locked)
     assert [_finish_all(st, level=False)[0] for _ in range(5)] == [3] * 5
     assert "The next run tries again" in caplog.text and "left as it is" not in caplog.text
 
 
 def test_a_song_that_cant_be_measured_is_given_up_too(tmp_path, monkeypatch, caplog):
     st = _to_finish(tmp_path)
-    monkeypatch.setattr(tidy.shutil, "which", lambda name: "ffmpeg")
-    monkeypatch.setattr(tidy, "finish_file",
-                        lambda path, tags, **kw: tidy.Finished(None, False, problem="ffmpeg found no sound"))
+    monkeypatch.setattr(finisher.shutil, "which", lambda name: "ffmpeg")
+    monkeypatch.setattr(finisher, "finish_file",
+                        lambda path, tags, **kw: finisher.Finished(None, False, problem="ffmpeg found no sound"))
     assert [_finish_all(st, level=True)[0] for _ in range(4)] == [3, 3, 3, 0]
     assert "volume of (0001) Song 1.mp3: ffmpeg found no sound. The next run" in caplog.text
     assert [t["tagged"] for t in st.ordered()] and not any(t.get("gain") for t in st.ordered())
@@ -792,7 +782,7 @@ def test_a_whole_library_of_failures_doesnt_fill_the_log(tmp_path, monkeypatch, 
     for i in range(1, 13):
         st.mark(str(i), DONE, file=_mp3(tmp_path / "Set" / f"({i:04d}) Song {i}.mp3"))
     st.file_path(st.track("12")).unlink()                       # gone since: not a failure, and not left over
-    monkeypatch.setattr(tidy, "plan_for_file", lambda *a: 1 / 0)
+    monkeypatch.setattr(finisher, "plan_for_file", lambda *a: 1 / 0)
     caplog.set_level(logging.INFO)
     fin = Finisher(logging.getLogger("t"), level=False, workers=2)
     for i in range(1, 13):

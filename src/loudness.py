@@ -31,7 +31,7 @@ from pathlib import Path
 from src import aac
 from src.settings import DEFAULT_TARGET_LUFS, read_env
 from src.songfile import read_tag
-from src.utils import subprocess_env
+from src.tools import subprocess_env
 
 GAIN_TAG = "MULTIMP3_GAIN"
 STEP_DB = 20 * math.log10(2 ** 0.25)          # one global_gain step: 1.505 dB

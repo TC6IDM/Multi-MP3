@@ -337,7 +337,9 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── ratelimit.py              # shared adaptive rate limiter
 │   ├── dedupe.py                 # download each track once, copy into other playlists
 │   ├── playlist_file.py          # the .m3u8 beside each playlist's folder
-│   ├── tidy.py                   # "(0001) Song.m4a", clean tags, _removed/, background finishing
+│   ├── naming.py                 # "(0001) Song.m4a", clean titles and tags
+│   ├── tidy.py                   # each folder matches its playlist; _removed/
+│   ├── finisher.py               # writes tags, lyrics and volume, in the background
 │   ├── lyrics.py                 # each song's lyrics, from LRCLIB
 │   ├── loudness.py               # lossless volume levelling (global gain); aac.py does .m4a, unlevel.py undoes it
 │   ├── health.py                 # failure trends → "update yt-dlp" advice

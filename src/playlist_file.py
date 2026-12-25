@@ -11,8 +11,8 @@ import os
 from pathlib import Path
 
 from src import layout
+from src.naming import song_for
 from src.state import PlaylistState, RecordError
-from src.tidy import song_for
 from src.utils import write_safely
 
 # How we know the file is ours to rewrite: a playlist of the same name that the

@@ -11,6 +11,7 @@ from src.downloaders.spotify import SpotifyDownloader
 from src.downloaders.spotify_lane import SpotifyLane
 from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher, youtube_cookies
 from src.downloaders.ytdlp_engine import YtDlpEngine
+from src.finisher import Finisher
 from src.in_use import in_use
 from src.layout import cache_file
 from src.links import read_links
@@ -18,7 +19,6 @@ from src.models import CODE_FAILED, CODE_GONE, CODE_OK, ENGINE_PROVIDERS, PROVID
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import DEFAULT_SPEED, Lane, audio, effective, env_rate_override, lane, problems
 from src.state import FAILED, StateStore
-from src.tidy import Finisher
 from src.tui import DownloadProgress
 
 ENGINE_DOWNLOADERS: dict[str, type[SoundCloudDownloader] | type[YouTubeDownloader]] = {

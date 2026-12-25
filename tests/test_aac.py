@@ -8,7 +8,7 @@ import subprocess
 import pytest
 
 from src import aac, loudness
-from src.tidy import finish_file
+from src.finisher import finish_file
 
 FFMPEG = shutil.which("ffmpeg")
 needs_ffmpeg = pytest.mark.ffmpeg

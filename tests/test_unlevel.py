@@ -10,10 +10,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 import web_app
-from src import loudness, tidy
+from src import finisher, loudness, naming
+from src.finisher import Finisher, finish_file, unlevel_file
 from src.job_manager import JobManager
 from src.state import DONE, StateStore
-from src.tidy import Finisher, finish_file, unlevel_file
 from src.unlevel import Unleveller, levelled
 
 FFMPEG = shutil.which("ffmpeg")
@@ -48,7 +48,7 @@ def test_a_song_gets_exactly_its_own_sound_back(tmp_path, suffix, volume):
     assert gain and _sound(f) != own
     assert unlevel_file(f) and _sound(f) == own
     assert loudness.read_gain(f) is None and f.stat().st_mtime == 1_700_000_000
-    assert not tidy.tags_differ(f, {"TIT2": "Tone"}) and not unlevel_file(f)
+    assert not finisher.tags_differ(f, {"TIT2": "Tone"}) and not unlevel_file(f)
 
 
 @needs_ffmpeg
@@ -68,7 +68,7 @@ def test_another_target_levels_the_song_again_and_can_still_be_undone(tmp_path):
 def test_a_failed_second_measurement_keeps_the_first(tmp_path, monkeypatch):
     f = tmp_path / "x.mp3"
     f.write_bytes(b"audio")
-    tidy.write_tags(f, {f"TXXX:{loudness.GAIN_TAG}": "-3 (-4.5 dB; was -9.5 LUFS, peak 0.0 dBFS)"})
+    finisher.write_tags(f, {f"TXXX:{loudness.GAIN_TAG}": "-3 (-4.5 dB; was -9.5 LUFS, peak 0.0 dBFS)"})
     assert loudness.read_target(f) == -14           # from before the target was written down
 
     def locked(path, **kwargs):
@@ -86,7 +86,7 @@ def test_the_finisher_asks_again_only_for_another_target(tmp_path, monkeypatch):
     st.sync_tracks([{"key": "1", "index": 1, "title": "A"}])
     monkeypatch.setattr(shutil, "which", lambda name: name)
     st.mark("1", DONE, file=tmp_path / "Set" / "(0001) A.mp3", gain=-3)
-    st.note("1", tagged=tidy.plan_for(st, st.track("1")).sig)
+    st.note("1", tagged=naming.plan_for(st, st.track("1")).sig)
     for target, recorded, again in ((-14, None, False), (-14, -14.0, False), (-20, None, True), (-20, -14.0, True),
                                     (-20, -20.0, False)):
         st.note("1", target=recorded)
@@ -110,7 +110,7 @@ def library(tmp_path, monkeypatch):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(b"audio")
         if gain is not None:
-            tidy.write_tags(f, {f"TXXX:{loudness.GAIN_TAG}": loudness.gain_text(gain, None)})
+            finisher.write_tags(f, {f"TXXX:{loudness.GAIN_TAG}": loudness.gain_text(gain, None)})
         return f
 
     files = [song("Set", "(0001) A.mp3", -3), song("Set", "(0002) B.mp3", 2), song("Set", "(0003) C.mp3", 0),
@@ -139,14 +139,14 @@ def _wait(pass_):
 def test_the_whole_library_is_turned_back(library, monkeypatch):
     root, files, backup = library
     assert levelled(StateStore(root)) == 3
-    held, real = files[1], tidy.replace_file
+    held, real = files[1], finisher.replace_file
 
     def replace(tmp, path):
         if path == held:
             raise PermissionError("open in a player")
         real(tmp, path)
 
-    monkeypatch.setattr(tidy, "replace_file", replace)
+    monkeypatch.setattr(finisher, "replace_file", replace)
     pass_ = Unleveller()
     pass_.start(StateStore(root), LOG)
     _wait(pass_)
@@ -158,7 +158,7 @@ def test_the_whole_library_is_turned_back(library, monkeypatch):
     assert one.removed()["5"]["gain"] is None
     assert not list(root.rglob("*.finishing"))
 
-    monkeypatch.setattr(tidy, "replace_file", real)             # closed again: the second try does the rest
+    monkeypatch.setattr(finisher, "replace_file", real)             # closed again: the second try does the rest
     pass_.start(StateStore(root), LOG)
     _wait(pass_)
     assert pass_.restored == 1 and levelled(StateStore(root)) == 0
@@ -166,7 +166,7 @@ def test_the_whole_library_is_turned_back(library, monkeypatch):
 
 def test_stopping_leaves_the_rest_on_record(library, monkeypatch):
     root, files, _ = library
-    pass_, real = Unleveller(), tidy.unlevel_file
+    pass_, real = Unleveller(), finisher.unlevel_file
     monkeypatch.setattr("src.unlevel.default_workers", lambda: 1)
     monkeypatch.setattr("src.unlevel.unlevel_file", lambda path: (pass_._stop.set(), real(path))[1])
     pass_.start(StateStore(root), LOG)
@@ -194,7 +194,7 @@ def test_the_button(library, monkeypatch):
     mgr.complete_job(job.job_id, 0)
 
     gate = web_app.threading.Event()
-    real = tidy.unlevel_file
+    real = finisher.unlevel_file
     monkeypatch.setattr("src.unlevel.unlevel_file", lambda path: gate.wait(20) and real(path))
     assert client.post(url).json()["running"] is True
     assert client.post(url).status_code == 409

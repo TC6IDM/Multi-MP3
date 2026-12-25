@@ -18,9 +18,9 @@ from pathlib import Path
 from typing import Any
 
 from src import aac
+from src.finisher import default_workers, unlevel_file
 from src.in_use import in_use
 from src.state import PlaylistState, RecordError, StateStore
-from src.tidy import default_workers, unlevel_file
 
 # A song can be in several records: one playlist saved under two links.
 _Owner = tuple[PlaylistState, str, bool]        # record, track key, left the playlist?

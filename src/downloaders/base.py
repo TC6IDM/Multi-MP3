@@ -17,7 +17,7 @@ from src.downloaders.spotdl_output import GONE_MARKER, SONGS_MARKER, SpotdlOutpu
 from src.downloaders.youtube import YouTubeMatcher
 from src.layout import ERRORS_DIR
 from src.settings import Audio
-from src.utils import subprocess_env
+from src.tools import subprocess_env
 
 GONE = 404                              # the "exit code" of a run that ended that way
 

@@ -40,8 +40,9 @@ from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio, effective, pro
 from src.site_guard import SafeHeaders, SiteGuard
 from src.songfile import MEDIA_TYPES, is_song
 from src.state import FAILED, PENDING, UNAVAILABLE, StateStore
+from src.tools import deno_path, spotdl_command
 from src.unlevel import Unleveller, levelled
-from src.utils import deno_path, get_spotify_creds, provider_for, spotdl_command
+from src.utils import get_spotify_creds, provider_for
 from src.web_handler import SSELogHandler
 from src.web_input import BodyLimit, EmptyRemoved, JobRequest, LinksSave, LinksText, Targets, say_what_is_wrong
 from src.web_progress import WebProgress

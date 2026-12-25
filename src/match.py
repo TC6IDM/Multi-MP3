@@ -10,7 +10,7 @@ Now the search returns up to ten candidates, each scored against what the
 playlist says the song is, and the best one is used only if it's close enough:
 
   - title    — the song's words appear in the upload's title, with few extra
-               ones. "Artist - Song" uploads are split with tidy.clean_title, and
+               ones. "Artist - Song" uploads are split with naming.clean_title, and
                either side may be the song ("Darko - Freddie Dredd" happens).
   - duration — the strongest signal there is. A SoundCloud uploader is often the
                producer or a label ("Darko" by Ryan C. is "Freddie Dredd - Darko"
@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
 
-from src.tidy import clean_title, uploader_name
+from src.naming import clean_title, uploader_name
 
 # Good enough to download. Tuned on real searches: right songs land at 0.8+,
 # a same-titled song by someone else at 0.5–0.65 (its length gives it away).
@@ -49,7 +49,7 @@ _OTHER_ARTIST = 0.25
 # Words that say nothing about which song it is.
 _STOP = {"the", "a", "an", "and", "of", "x", "feat", "ft", "featuring", "with", "prod",
          "produced", "by", "vs"}
-# Upload chatter tidy.clean_title doesn't strip when it isn't in brackets.
+# Upload chatter naming.clean_title doesn't strip when it isn't in brackets.
 _NOISE = {"official", "video", "audio", "music", "lyric", "lyrics", "visualizer", "visualiser",
           "hd", "hq", "4k", "mv", "clip", "explicit", "topic", "free", "dl", "download", "premiere",
           "exclusive", "out", "now", "new", "full", "song", "track"}
@@ -89,7 +89,7 @@ _SWEARING = re.compile(r"(?<!\w)(?:\w*f[u*]ck\w*|(?:bull|dip|horse)?sh[i*]t(?:s|
 def fold(text: str) -> str:
     """Lowercase, accents off, "&" as "and": the form two titles are compared in.
 
-    tidy.plain_name also folds titles, for file names: it drops everything but the
+    naming.plain_name also folds titles, for file names: it drops everything but the
     letters and digits. Here the words have to survive, and "&" is one.
     """
     kept: list[str] = []

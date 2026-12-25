@@ -26,9 +26,10 @@ from typing import Any
 from mutagen import MutagenError
 
 from src.match import Candidate, Want, score, tokens
+from src.naming import known, plan_for
 from src.songfile import COPYING, is_song, replace_file, temp_path, write_tags
 from src.state import DONE, PlaylistState, StateStore
-from src.tidy import known, plan_for, replace_superseded
+from src.tidy import replace_superseded
 
 # The same recording is as long everywhere, give or take a second of silence. An
 # upload with another intro is another edit, maybe on purpose.

@@ -20,7 +20,7 @@ from typing import Any
 from src.in_use import is_in_use
 from src.layout import ERRORS_DIR, PARTIAL_DIR, SET_ASIDE, WEB_DIR
 from src.songfile import is_song, temp_files
-from src.utils import deno_path, spotdl_command, spotdl_python, subprocess_env
+from src.tools import deno_path, spotdl_command, spotdl_python, subprocess_env
 
 # yt-dlp's extractors break whenever a site changes, and a fix usually ships
 # within days — so this one package is allowed to move ahead of the lockfile.

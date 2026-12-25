@@ -14,10 +14,11 @@ from src.coordinator import Coordinator
 from src.downloaders import base, spotify, spotify_lane, youtube
 from src.downloaders.spotdl_output import SONGS_MARKER, read_errors
 from src.downloaders.spotify import SpotifyDownloader, link_kind, spotdl_folder_name
+from src.finisher import Finisher
 from src.lanes import ui_tracks
 from src.models import CODE_FAILED, CODE_OK, CODE_PARTIAL, LinkResult
 from src.state import DONE, FAILED, PENDING, StateStore
-from src.tidy import Finisher, tidy_playlist
+from src.tidy import tidy_playlist
 from src.tui import DownloadProgress
 
 LINK = "https://open.spotify.com/playlist/0SeWUhJeF037ZDWZeBxEZl?si=x"
