@@ -104,7 +104,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 15px/1.5 var(--font-text);
+  font: 0.9375rem/1.5 var(--font-text);      /* 15px, and it grows with the browser's text size (#320) */
   min-height: 100vh;
 }
 h1, h2, h3 { font-family: var(--font-ui); line-height: 1.15; margin: 0; text-wrap: balance; }
@@ -279,7 +279,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 }
 .link-row .link-label:hover { background: var(--surface); }
 .link-url {
-  color: var(--text-3); font-size: 0.82rem; text-decoration: none; line-height: 24px;
+  color: var(--text-3); font-size: 0.82rem; text-decoration: none; line-height: 1.5rem;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; width: fit-content;
 }
 .link-url:hover { color: var(--text-2); text-decoration: underline; }
@@ -797,11 +797,29 @@ main.has-player { padding-bottom: var(--player-room); --bar-room: var(--player-r
   }
 }
 
-@media (max-width: 360px) {
+/* In em, so a larger text size counts as a smaller screen: 360px at the normal size. */
+@media (max-width: 22.5em) {
   .run-bar .btn { padding-inline: 8px; font-size: 0.92rem; }     /* "Download 13 playlists" beside Preview */
   #btn-start .icon { display: none; }
   .table tr { grid-template-columns: 7.5rem minmax(0, 1fr); }
   .tab { padding-inline: 5px; font-size: 0.88rem; }
+}
+
+/* Text at 150% or 200% on a phone (#320): what stands on one line may take two, or the page is wider
+   than the screen. At the normal text size this is 288px, which no phone is. */
+@media (max-width: 18em) {
+  .btn, .status-chip, .sync, .lane-state { white-space: normal; }
+  .btn { padding-block: 4px; }
+  .status-chip, .sync, .lane-state { border-radius: 12px; }
+  .segmented, .player-inner { flex-wrap: wrap; }
+  .lib-tools input[type="search"] { min-width: 0; }
+  .player audio { flex: 1 1 100%; }
+  .link-row .sync { grid-column: 3 / -1; }
+  .link-row .link-run { grid-row: 3; grid-column: 3 / -1; justify-self: start; }     /* it took the name's room */
+  #btn-preview .icon { display: none; }
+  .table tr { grid-template-columns: minmax(0, 1fr); }
+  .run-top { grid-template-columns: 18px minmax(0, 1fr); }
+  .run-top > .btn { grid-column: 2; grid-row: auto; justify-self: start; }
 }
 
 @media (pointer: coarse) {
@@ -813,7 +831,7 @@ main.has-player { padding-bottom: var(--player-room); --bar-room: var(--player-r
   .chip, .segmented span { min-height: 40px; display: inline-flex; align-items: center; }
   .link-row .link-label { min-height: 44px; }
   .lane-toggle { min-height: 44px; }
-  .raw-editor summary, .run-log summary { padding: 12px 0; line-height: 20px; }
+  .raw-editor summary, .run-log summary { padding: 12px 0; line-height: 1.25rem; }
   .run-open { min-height: 44px; }
   .match-row a, .as-link { min-height: 44px; display: inline-flex; align-items: center; }
   .report-track a { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }

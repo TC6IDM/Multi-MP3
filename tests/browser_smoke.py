@@ -25,7 +25,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from playwright.sync_api import Page, Route, sync_playwright
+from playwright.sync_api import Page, Playwright, Route, sync_playwright
 
 MADE_UP = "/api/state/song/link"      # one of its answers in here is a failure, on purpose
 
@@ -617,6 +617,25 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.unroute("**/api/jobs")
 
 
+def large_text(p: Playwright, channel: str, base: str, problems: Problems) -> None:
+    """The browser's own text size at 200%, on a phone: all of it grows, and nothing goes off the side (#320)."""
+    print("text at 200%")
+    browser = p.chromium.launch(channel=channel, args=["--blink-settings=defaultFontSize=32"])
+    for width in (320, 390):
+        page = browser.new_page(viewport={"width": width, "height": 844}, has_touch=True, is_mobile=True)
+        for tab, filled in TABS.items():
+            problems.where = f"{width}px, text at 200%, {tab}"
+            visit(page, f"{base}/#{tab}", filled, problems)
+        problems.where = f"{width}px, text at 200%, a playlist's page"
+        page.goto(f"{base}/playlist/GYM%20ROTATION")
+        page.locator(".song-open").first.click()
+        fits(page, problems)
+        if (size := page.evaluate("getComputedStyle(document.body).fontSize")) != "30px":
+            problems.add(f"the text is still {size}")
+        page.close()
+    browser.close()
+
+
 def serve(folder: Path) -> tuple[subprocess.Popen[bytes], str]:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -666,6 +685,7 @@ def main() -> int:
                         problems.add(re.sub(r"\s+", " ", str(e))[:400])
                     page.close()
                 browser.close()
+                large_text(p, args.channel, base, problems)
         finally:
             server.terminate()
             server.wait(20)
