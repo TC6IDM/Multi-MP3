@@ -364,6 +364,26 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
 
     problems.where = f"{view}, Links with the keyboard"
     in_sight(page, problems)
+    # Removed one by one, the focus stays at the row. The answer is made up: links.txt is left alone
+
+    def saved(route: Route) -> None:
+        if route.request.method != "PUT":
+            return route.continue_()
+        entries = [{**e, "record": None} for e in route.request.post_data_json["entries"]]
+        route.fulfill(json={"version": "x", "text": "", "entries": entries})
+
+    page.route("**/api/links", saved)
+    rows = page.locator(".link-row").count()
+    page.locator(".link-row").nth(rows - 2).get_by_role("button", name=re.compile("^Remove")).focus()
+    for left in range(rows - 1, -1, -1):
+        page.keyboard.press("Enter")
+        page.wait_for_function("n => document.querySelectorAll('.link-row').length === n", arg=left)
+        page.wait_for_load_state("networkidle")
+        at = page.evaluate("document.activeElement.getAttribute('aria-label') || document.activeElement.id")
+        if not (at.startswith("Remove") if left else at == "add-url"):
+            problems.add(f"with {left} playlists left, the focus is at {at or 'nothing'}")
+    page.unroute("**/api/links")
+    visit(page, f"{base}/#links", TABS["links"], problems)
 
     problems.where = f"{view}, the run's settings"
     page.locator("#run-settings").click()

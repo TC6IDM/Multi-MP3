@@ -818,8 +818,20 @@ function syncBadge(rec) {
   return ['partial', `${rec.left} of ${rec.total} to do` + (rec.failed ? ` · ${rec.failed} failed` : '')];
 }
 
+// The rows are drawn again on every removal and after its save. The control in use went with them, and
+// the next Tab started at the top of the page (#319): the same one gets the focus in the row that is
+// there now, or the last row, or the field when none are left.
 function renderLinks() {
   const root = $('link-list');
+  const at = root.contains(document.activeElement) ? document.activeElement : null;
+  const row = at ? [...root.children].indexOf(at.closest('.link-row')) : -1;
+  drawLinks(root);
+  if (row < 0) return;
+  const now = root.children[Math.min(row, root.children.length - 1)];
+  const same = now && [...now.querySelectorAll('input, a, button')].find(c => c.tagName === at.tagName && c.className === at.className);
+  (same || $('add-url')).focus();
+}
+function drawLinks(root) {
   root.textContent = '';
   renderNoLinks();
   linkEntries.forEach((e, i) => {
