@@ -159,21 +159,27 @@
     },
     {
       "skill": "impeccable",
-      "group": "by-hand",
+      "group": "core",
       "step": "2, 7, 8",
-      "use": "Critique and polish against a direction; its finish review checks a build against the approved mock.",
-      "why": "its launcher downloads a program, and its telemetry is on until it is switched off",
+      "use": "Audit, critique and polish against a direction (reference/audit.md, critique.md, polish.md, craft-floor.md). Text only: its program, which downloads itself, is left out, so skip its launcher steps, as its SKILL.md allows.",
       "source": "pbakaus/impeccable",
       "commit": "d631a8827f99414d2b6daba4ef08b7f8701751d7",
       "path": ".agents/skills/impeccable",
-      "licence": "Apache-2.0"
+      "licence": "Apache-2.0",
+      "leaveOut": [
+        "scripts/",
+        "agents/",
+        "reference/live.md",
+        "reference/live-setup.md",
+        "reference/generate.md",
+        "reference/hooks.md"
+      ]
     },
     {
       "skill": "web-design-guidelines",
-      "group": "by-hand",
+      "group": "core",
       "step": "2, 8",
-      "use": "Reviewing UI code against the Web Interface Guidelines.",
-      "why": "it fetches its rules from the internet at every run, so no version of it can be fixed",
+      "use": "Reviewing UI code against the Web Interface Guidelines. It fetches the current rules at each run: a checklist to read the code with, nothing more.",
       "source": "vercel-labs/agent-skills",
       "commit": "ba46938889d4e58635362fb8f618e1178ac3ec46",
       "path": "skills/web-design-guidelines",
