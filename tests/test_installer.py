@@ -19,6 +19,16 @@ def test_the_installer_has_every_file_the_app_needs():
     assert not missing
 
 
+def test_a_change_to_anything_in_the_installer_is_released():
+    # One that is missing here is merged and never reaches the people who use the installer
+    workflow = (ROOT / ".github" / "workflows" / "installer.yml").read_text(encoding="utf-8")
+    push = re.search(r"^  push:.*?^    paths: \[(.+?)\]$", workflow, re.M | re.S)
+    assert push
+    listed = {p.strip(' "').replace("/**", "\\*") for p in push[1].split(",")}
+    packed = set(re.findall(r'^Source: "\.\.\\(.+?)"', ISS, re.M))
+    assert {p for p in packed if not p.endswith(".ps1")} <= listed and "*.ps1" in listed
+
+
 def test_uninstalling_leaves_what_is_the_persons_own():
     deleted = re.findall(r'^Type: \w+; Name: "(.+?)"', ISS.split("[UninstallDelete]")[1], re.M)
     assert deleted and "{app}\\.venv" in deleted

@@ -29,13 +29,9 @@ That is the linter, the types, the tests and a look for design slips in the page
 
 ## Publishing a version
 
-For the owner. Raise `version` in `pyproject.toml` and `__version__` in `src/__init__.py`, merge that, then have GitHub build and try the Windows installer, and put it on a release:
+Every merge into `main` that changes the app is published by itself: GitHub builds the Windows installer, tries it, and puts it on the [Releases page](https://github.com/TC6IDM/Multi-MP3/releases) about 10 minutes later. If the installer doesn't work, nothing is published.
 
-```bash
-gh workflow run installer.yml                            # about 10 minutes; its run number is in: gh run list
-gh run download <run number> -n Multi-MP3-setup
-gh release create v2.2.0 Multi-MP3-setup.exe --generate-notes
-```
+The number goes up by itself: 2.1.0, 2.1.1, 2.1.2. For a bigger step, change `version` in `pyproject.toml` and `__version__` in `src/__init__.py` to, say, 2.2.0 in what you merge.
 
 `setup.ps1` names the versions of uv and ffmpeg it fetches, each with its checksum. Dependabot doesn't see those: change them by hand, uv together with `UV_VERSION` in `ci.yml`.
 

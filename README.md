@@ -57,7 +57,7 @@ uv pip install --python .venv-spotdl -r requirements-spotdl.txt
 
 `web.ps1` says what is missing, starts the page and opens it. Only this computer can open it, unless you add `-Lan` (`--lan`). `-Port 8081` uses another port. If Windows won't run scripts: `powershell -ExecutionPolicy Bypass -File web.ps1`.
 
-**As an app** (Windows): double-click `Multi-MP3.cmd` instead. The page opens in a window of its own and there is no terminal to keep open, only an icon by the clock. Right-click it to open the songs' folder, to have it start when you log in, to put it in the Start menu, and to quit. What went wrong is in `downloads/.web/server.log`.
+**As an app** (Windows): get the installer from the [Releases page](https://github.com/TC6IDM/Multi-MP3/releases), or double-click `Multi-MP3.cmd` in this folder. The page opens in a window of its own and there is no terminal to keep open, only an icon by the clock. Right-click it to open the songs' folder, to have it start when you log in, to put it in the Start menu, and to quit. What went wrong is in `downloads/.web/server.log`.
 
 Edge and Chrome can also install the page itself, from Docker too: the install icon in the address bar. On an iPhone it is *Share → Add to Home Screen*. That gives it an icon and its own window; the app still has to be running on your computer.
 
