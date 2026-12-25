@@ -25,7 +25,7 @@ from typing import Any
 
 from mutagen import MutagenError
 
-from src.match import Candidate, Want, score
+from src.match import Candidate, Want, score, tokens
 from src.songfile import COPYING, is_song, replace_file, temp_path, write_tags
 from src.state import DONE, PlaylistState, StateStore
 from src.tidy import known, plan_for, replace_superseded
@@ -47,7 +47,7 @@ class DoneIndex:
         # the library's songs, and the first tidy renames them all (#77).
         self._ids: dict[Path, set[tuple[str, str]]] = {}
         # Spotify's songs by their length in seconds, to compare an upload with a few and not with all
-        self._songs: dict[int, dict[str, Want]] = {}
+        self._songs: dict[int, dict[str, tuple[Want, set[str]]]] = {}
         for st in store.everyone():
             self.add_all(st)
 
@@ -66,7 +66,7 @@ class DoneIndex:
         if title and artists and length and t.get("id"):
             want = Want(title, artists, length, explicit=bool(t.get("explicit")))
             with self._lock:
-                self._songs.setdefault(round(length), {})[str(t["id"])] = want
+                self._songs.setdefault(round(length), {})[str(t["id"])] = want, set(tokens(title))
 
     def find_song(self, t: dict[str, Any]) -> tuple[str, Path] | None:
         """(its id, the file) of the Spotify song that this upload surely is."""
@@ -74,9 +74,10 @@ class DoneIndex:
         if not length or not t.get("title"):
             return None
         upload = Candidate("", str(t["title"]), ", ".join(str(a) for a in t.get("artists") or [] if a), length)
-        with self._lock:
-            near = [song for s in range(round(length) - _SAME_LENGTH, round(length) + _SAME_LENGTH + 1)
-                    for song in self._songs.get(s, {}).items()]
+        words = set(tokens(upload.title))
+        with self._lock:                # scoring is slow, so only the ones with a word in common
+            near = [(song_id, want) for s in range(round(length) - _SAME_LENGTH, round(length) + _SAME_LENGTH + 1)
+                    for song_id, (want, its) in self._songs.get(s, {}).items() if its & words]
         sure = [(found, song_id) for song_id, want in near if (found := score(want, upload).score) >= _SURE]
         for _, song_id in sorted(sure, reverse=True):
             path = self.find("spotify", song_id)
