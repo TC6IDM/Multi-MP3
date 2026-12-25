@@ -523,6 +523,7 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
 #panel-library .lib-tools { grid-column: 2; grid-row: 1 / span 2; }
 /* With Check matches there is no room beside the totals */
 #panel-library .panel-head:has(#btn-matches:not([hidden])) .lib-tools { grid-column: 1 / -1; grid-row: auto; max-width: none; margin-top: 8px; }
+#lib-caption { margin: -8px 0 14px; max-width: 78ch; font-size: 0.84rem; }
 .lib-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-left: auto; }
 .lib-tools input[type="search"] { width: 200px; }
 .lib-tools fieldset { display: flex; margin: 0; min-width: 0; }

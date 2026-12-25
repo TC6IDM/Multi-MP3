@@ -40,7 +40,7 @@
 <section id="panel-links" role="tabpanel" tabindex="0" aria-labelledby="tab-links">
   <div class="panel-head">
     <h1>Links</h1>
-    <p class="lede">The playlists you keep downloaded, from Spotify, Apple Music, YouTube and SoundCloud. Switch one off to skip it without losing it; every run only fetches what's missing.</p>
+    <p class="lede">The playlists you keep downloaded, from Spotify, Apple Music, YouTube and SoundCloud. Switch one off to skip it without losing it. Run downloads just that one; every run only fetches what's missing.</p>
   </div>
 
   <form id="add-link" class="add-link" autocomplete="off">
@@ -159,7 +159,7 @@
     <h1 id="library-heading" tabindex="-1">Library</h1>
     <span id="lib-totals" class="muted"></span>
     <div class="lib-tools">
-      <fieldset class="segmented" title="How fast Resume, Check for new and Retry failed download. The same setting as in Links.">
+      <fieldset class="segmented" aria-describedby="lib-speed-caption">
         <legend class="sr-only">Speed</legend>
         <label><input type="radio" name="lib-speed" value="careful"><span>Careful</span></label>
         <label><input type="radio" name="lib-speed" value="balanced" checked><span>Balanced</span></label>
@@ -172,6 +172,7 @@
       <button id="btn-reset-all" class="btn btn-ghost-danger" type="button"><svg class="icon" aria-hidden="true"><use href="#i-rotate"/></svg>Reset all</button>
     </div>
   </div>
+  <p id="lib-caption" class="muted"><span id="lib-speed-caption"></span> Resume downloads what is still to do, Check for new looks for songs added since, and Retry failed tries the failed and unavailable ones again.</p>
   <div id="first-steps" class="first-steps" hidden></div>
   <div id="failed-report" class="report" hidden></div>
   <div id="match-list" class="report" hidden></div>
@@ -389,6 +390,12 @@ function fmtDuration(sec) {
 function fmtClock(ms) {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+// What the service said, out of yt-dlp's "ERROR: [soundcloud] 123: Unable to …: HTTP Error 429: Too Many Requests"
+function saidWhy(reason) {
+  const http = /HTTP Error (\d+)(?:: ([A-Za-z ]+))?/.exec(reason || '');
+  const text = http ? http.slice(1).filter(Boolean).join(' ').trim() : (reason || '').replace(/^ERROR: /, '').replace(/^\[[^\]]+\] [^:\s]+: /, '');
+  return text ? ` (${text.length > 80 ? text.slice(0, 79) + '…' : text})` : '';
 }
 function fmtWhen(seconds) {
   const d = new Date(seconds * 1000), year = d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
@@ -805,8 +812,10 @@ function renderFirstSteps() {
 function syncBadge(rec) {
   if (!rec || !rec.total) return ['pending', 'New'];
   if (rec.gone) return ['pending', 'Gone · files kept'];
-  if (!rec.left) return ['completed', `Up to date · ${rec.done}`];
-  return ['partial', `${rec.left} of ${rec.total} to do`];
+  // How many failed was only in a tooltip, which a phone never shows (#197)
+  if (!rec.left) return ['completed', `Up to date · ${rec.done}` + (rec.unavailable ? ` · ${rec.unavailable} unavailable` : '')];
+  if (rec.failed === rec.left) return ['partial', `${rec.failed} of ${rec.total} failed`];
+  return ['partial', `${rec.left} of ${rec.total} to do` + (rec.failed ? ` · ${rec.failed} failed` : '')];
 }
 
 function renderLinks() {
@@ -853,17 +862,12 @@ function renderLinks() {
     row.appendChild(main);
 
     const [cls, text] = syncBadge(e.record);
-    const badge = mk('span', 'sync ' + cls, text);
-    if (e.record && (e.record.failed || e.record.unavailable)) {
-      badge.title = `${e.record.failed} failed · ${e.record.unavailable} unavailable`;
-    }
-    row.appendChild(badge);
+    row.appendChild(mk('span', 'sync ' + cls, text));
 
     // One playlist, also when it is switched off: the switch is about every run
     const run = mk('button', 'btn btn-sm link-run');
     run.type = 'button';
     run.setAttribute('aria-label', `Run only “${name}”`);
-    run.title = 'Download what is missing from this playlist, and only this one';
     run.append(icon('down'), 'Run');
     run.addEventListener('click', () => launchOnce(run, () => launchJob(entry().url, [entry().provider])));
     row.appendChild(run);
@@ -1112,6 +1116,7 @@ function renderRunSettings() {
   setText($('run-settings-from'), (!off.length ? 'All services' : !on.length ? 'No services'
     : off.length < on.length ? `Without ${names(off)}` : `Only ${names(on)}`) + (size ? ` · about ${size} MB a minute` : ''));
   setText($('speed-caption'), SPEED_CAPTIONS[selectedSpeed()]);
+  setText($('lib-speed-caption'), `Speed, here and in Links: ${speedName(selectedSpeed())}. ${SPEED_CAPTIONS[selectedSpeed()]}`);
   $('run-quality').hidden = format !== 'mp3';
   setText($('format-caption'), (format === 'mp3' ? 'For players that can’t play AAC. Each song is converted once more.'
     : `About ${size} MB a minute, in the source’s own quality.`) + ' Songs you already have stay as they are.');
@@ -1609,7 +1614,7 @@ function handleLiveEvent(d) {
     if (d.workers) p.workers = d.workers;
     if (t === 'provider.cooldown') {
       p.cooldownUntil = Date.now() + (d.seconds || 0) * 1000;
-      p.cooldownReason = d.reason || '';
+      p.cooldownReason = saidWhy(d.reason);
       startCooldownTicker();
       if (!liveState.past) announce(`${(PROVIDER_BRANDS[d.provider] || {}).label || d.provider} is rate-limiting. Downloads resume in ${fmtClock(d.seconds * 1000)}.`);
     }
@@ -2057,8 +2062,7 @@ function syncAccordion() {
     const coolLeft = (data.cooldownUntil || 0) - Date.now();
     if (coolLeft > 0) {
       pEntry.rate.className = 'lane-rate cooling';
-      setText(pEntry.rate, `Rate-limited — resuming in ${fmtClock(coolLeft)}` + (data.rate ? ` at ${Math.round(data.rate)}/min` : ''));
-      if (pEntry.rate.title !== data.cooldownReason) pEntry.rate.title = data.cooldownReason || '';
+      setText(pEntry.rate, `Rate-limited${data.cooldownReason || ''} — resuming in ${fmtClock(coolLeft)}` + (data.rate ? ` at ${Math.round(data.rate)}/min` : ''));
     } else {
       pEntry.rate.className = 'lane-rate';
       setText(pEntry.rate, data.rate ? `${Math.round(data.rate)} tracks/min` + (data.workers ? ` · ${data.workers} at a time` : '') : '');
@@ -2236,8 +2240,7 @@ function libraryRow(it) {
   const meta = mk('div', 'lib-meta');
   if (it.provider) meta.appendChild(mk('span', '', PROVIDER_BRANDS[it.provider]?.label || it.provider));
   if (it.gone_at) {
-    const gone = mk('span', 'left', `Gone at ${PROVIDER_BRANDS[it.provider]?.label || it.provider} — files kept`);
-    gone.title = 'The playlist was deleted or made private, so runs skip it';
+    const gone = mk('span', 'left', `Gone at ${PROVIDER_BRANDS[it.provider]?.label || it.provider}, deleted or made private. Files kept, runs skip it`);
     meta.appendChild(gone);
   }
   if (it.key) {
@@ -2247,14 +2250,10 @@ function libraryRow(it) {
     if (it.unavailable) meta.appendChild(mk('span', '', `${it.unavailable} unavailable`));
     if (it.ignored) meta.appendChild(mk('span', '', `${it.ignored} ignored`));
     if (it.removed) {
-      const rm = mk('span', '', `${it.removed} removed`);
-      rm.title = 'No longer in the source playlist. The files were moved to _removed, not deleted, and come back if the songs are added again.';
-      meta.appendChild(rm);
+      meta.appendChild(mk('span', '', `${it.removed} removed, kept in _removed`));
     }
   } else {
-    const nt = mk('span', '', 'Not tracked yet');
-    nt.title = 'Downloaded before progress records existed — it gets one the next time it runs';
-    meta.appendChild(nt);
+    meta.appendChild(mk('span', '', 'Not tracked yet: that starts with its next run'));
   }
   meta.appendChild(mk('span', 'num', `${plural(it.files, 'file')} · ${fmtBytes(it.size_bytes)}`));
   main.appendChild(meta);

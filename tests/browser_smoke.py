@@ -433,6 +433,8 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
         problems.add("the tabs don't all fit")
     if not page.get_by_role("tab", name=re.compile(r"^Library ?, \d+ failed tracks$")).count():
         problems.add("the Library tab doesn't say what its number is")
+    if (hidden := page.locator(".lib-meta [title], .link-row .sync[title], fieldset[title]").count()):
+        problems.add(f"{hidden} explanations are only in a tooltip")       # which a phone never shows (#197)
     names = page.locator("#failed-report .report-track a").evaluate_all("els => els.map(e => e.ariaLabel)")
     if len(set(names)) < len(names) or not all(re.match(r"Search \w+ for .+ \(opens in a new tab\)", n) for n in names):
         problems.add(f"search links that don't say for what: {names[:4]}")

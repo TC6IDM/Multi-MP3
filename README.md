@@ -208,7 +208,7 @@ Songs already on your iPhone keep their old tags. To get the clean titles and th
 
 ### Playlists that are gone
 
-When a playlist was deleted or made private, the run says so once and later runs skip it. Its files stay where they are, and the Library shows *Gone at YouTube — files kept*. **Check again** there (or a run with only that playlist) looks whether it's back.
+When a playlist was deleted or made private, the run says so once and later runs skip it. Its files stay where they are, and the Library shows *Gone at YouTube, deleted or made private. Files kept, runs skip it*. **Check again** there (or a run with only that playlist) looks whether it's back.
 
 ### Songs removed from a playlist
 
