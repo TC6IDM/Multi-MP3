@@ -578,6 +578,7 @@ function saveEntries({ rerender } = {}) {
         toast('The text box shows links.txt again, with this change. Your unsaved text is kept: “Put my text back” is under the box.');
       }
       if (rerenderOnSave) { rerenderOnSave = false; renderLinks(); }
+      return true;
     } catch (e) {
       if (e.status !== 409) { toast('Couldn’t save links: ' + e.message, 'bad'); return; }
       applyLinksData(e.data);
@@ -664,13 +665,33 @@ $('add-link').addEventListener('submit', async ev => {
   ev.preventDefault();
   const urls = $('add-url').value.split(/\s+/).filter(Boolean);
   const label = $('add-label').value.trim();
-  for (const url of urls) linkEntries.push({ url, label: urls.length === 1 ? label : '', enabled: true, markdown: false });
-  await saveEntries({ rerender: true });
-  const before = urls.length;
-  const known = linkEntries.filter(e => urls.includes(e.url)).length;
-  if (known < before) toast('That doesn’t look like a Spotify, YouTube or SoundCloud link.', 'bad');
+  const before = linkEntries.length;
+  const fresh = urls.map(url => ({ url, label: urls.length === 1 ? label : '', enabled: true, markdown: false }));
+  linkEntries.push(...fresh);
+  saveEntries({ rerender: true });
+  // A switch clicked meanwhile makes that save the one that counts
+  let last, saved;
+  do { last = saving; saved = await last; } while (last !== saving);
+  if (!saved) {                                        // it said why, and what was typed stays
+    linkEntries = linkEntries.filter(e => !fresh.includes(e));
+    renderChips();
+    renderStartButton();
+    return;
+  }
+  const added = linkEntries.length - before;           // at the end of the list, like in the file
+  if (added < urls.length) {
+    toast(added > 0 ? `Only ${added} of the ${urls.length} are Spotify, YouTube or SoundCloud links.`
+      : 'That doesn’t look like a Spotify, YouTube or SoundCloud link.', 'bad');
+  }
+  if (added <= 0) return;
   $('add-url').value = '';
   $('add-label').value = '';
+  // It lands under the run bar, out of sight: go there, ready to name it (#199).
+  const first = linkEntries[before];
+  const name = $('link-list').children[before].querySelector('.link-label');
+  name.scrollIntoView({ block: 'center' });
+  name.focus({ preventScroll: true });
+  announce(added === 1 ? `Added “${first.label || shortUrl(first.url)}”` : `Added ${plural(added, 'playlist')}`);
 });
 
 // Raw text editing — the same file, for bulk changes.

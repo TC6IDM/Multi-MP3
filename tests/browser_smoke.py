@@ -121,6 +121,23 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     problems.where = f"{view}, a run"
     pretend_run(page, base, problems)
 
+    problems.where = f"{view}, adding a playlist"
+    visit(page, f"{base}/#links", TABS["links"], problems)
+    rows = page.locator("#link-list > *").count()
+    page.locator("#add-url").fill(f"https://soundcloud.com/demo-user/sets/added-{page.viewport_size['width']}")
+    page.locator("#add-link button").click()
+    page.wait_for_function("n => document.querySelector('#link-list').children.length > n", arg=rows)
+    if not page.evaluate("""() => { const at = document.activeElement, b = at.getBoundingClientRect();
+            return at.closest('#link-list > :last-child') && at.classList.contains('link-label')
+                && b.top > 0 && b.bottom < document.querySelector('.run-bar').getBoundingClientRect().top; }"""):
+        problems.add("the new playlist isn't in sight, ready to be named")
+    page.locator("#announcer", has_text="Added “soundcloud.com/demo-user/sets/added-").wait_for(state="attached")
+    page.locator("#add-url").fill("https://example.com/music")
+    page.locator("#add-link button").click()
+    page.get_by_role("alert").get_by_text("doesn’t look like").wait_for()
+    if page.locator("#add-url").input_value() != "https://example.com/music":
+        problems.add("a link it didn't take is gone from the box")
+
     problems.where = f"{view}, the text editor"
     visit(page, f"{base}/#links", TABS["links"], problems)
     page.locator("#raw-editor summary").click()
