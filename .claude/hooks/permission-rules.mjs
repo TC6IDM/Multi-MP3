@@ -13,7 +13,7 @@
 
 export const PERMISSION_MARK = '<!-- sprint-permission -->';
 export const WAIT_MINUTES = Number(process.env.SPRINT_PERMISSION_WAIT_MINUTES) || 15;
-export const POLL_SECONDS = 20;
+export const POLL_SECONDS = Number(process.env.SPRINT_PERMISSION_POLL_SECONDS) || 20;
 /** Who may answer: the comment's author association on GitHub. */
 export const ANSWERERS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
@@ -82,6 +82,15 @@ export function readAnswer(comments, { id, askedAt, notLogin = null, answerers =
   }
   return null;
 }
+
+/**
+ * A prompt can also be answered in the terminal, which the waiting hook is not told. The request having
+ * run says so (the PostToolUse hook, claude-workflow#32): the ids of the asks still waiting on exactly that
+ * request. Each gets a file of its own (ranFile), because the sprint's other commands rewrite the state file
+ * and would lose a mark in it. Never an approval: a yes on screen is for that one time.
+ */
+export const ranInTerminal = (asks, key) => (asks || []).filter(a => a.status === 'waiting' && a.key === key).map(a => a.id);
+export const ranFile = id => `permission-${id}.ran`;
 
 /** Claude's message when the hook says no. */
 export function denyMessage({ why, what, issue, id, pr, prefix }) {

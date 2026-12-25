@@ -8,13 +8,13 @@
 // waits up to WAIT_MINUTES for "allow"/"deny" from someone with write access,
 // and answers with that; no answer → deny, with the steps to skip the issue.
 // The hook's timeout in settings.json must be longer than the wait (1200 s for 15 min).
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as repo from './repo.mjs';
-import { requestKey, describe, askBody, readAnswer, denyMessage, WAIT_MINUTES, POLL_SECONDS } from './permission-rules.mjs';
+import { requestKey, describe, askBody, readAnswer, ranFile, denyMessage, WAIT_MINUTES, POLL_SECONDS } from './permission-rules.mjs';
 
 const DIR = join(tmpdir(), `${repo.PREFIX}-sprint`);
 const STATE = join(DIR, 'state.json');
@@ -57,14 +57,19 @@ if (!target) answer({ behavior: 'deny', message: denyMessage({ why: 'no-answer',
 
 const id = `P${(state.permissionAsks || []).length + 1}`;
 const askedAt = new Date(Date.now() - 1000).toISOString();
+// Written down before it is posted: the prompt is on screen already, and a quick answer there must find it.
+const ran = join(DIR, ranFile(id));
+rmSync(ran, { force: true }); // an earlier sprint's question had the same number
+update(s => { s.permissionAsks = [...(s.permissionAsks || []), { id, key, what, issue, target, url: null, at: askedAt, status: 'waiting' }]; });
+const mark = change => update(s => { const a = (s.permissionAsks || []).find(x => x.id === id); if (a) Object.assign(a, change); });
 let url = null;
 try {
   const file = join(DIR, `permission-${id}.md`);
   mkdirSync(DIR, { recursive: true });
   writeFileSync(file, askBody({ id, what, issue }));
   url = gh([target[0], 'comment', target[1], '--repo', REPO, '--body-file', file], { quiet: true });
-} catch { answer({ behavior: 'deny', message: denyMessage({ why: 'no-answer', what, issue, id, pr, prefix: repo.PREFIX }) }); }
-update(s => { s.permissionAsks = [...(s.permissionAsks || []), { id, key, what, issue, target, url, at: askedAt, status: 'waiting' }]; });
+} catch { mark({ status: 'not-posted' }); answer({ behavior: 'deny', message: denyMessage({ why: 'no-answer', what, issue, id, pr, prefix: repo.PREFIX }) }); }
+mark({ url });
 waiting({ id, at: askedAt });
 
 const comments = () => {
@@ -72,9 +77,20 @@ const comments = () => {
   return list.map(c => ({ login: c.author?.login, association: c.authorAssociation, at: c.createdAt, body: c.body }));
 };
 const say = text => { try { gh([target[0], 'comment', target[1], '--repo', REPO, '--body', text], { quiet: true }); } catch { /* the answer still stands */ } };
+// Answered on screen (sprint.mjs's PostToolUse hook saw the request run): the question is closed on the PR,
+// and nothing is decided here, since the prompt has its answer (claude-workflow#32).
+const answeredOnScreen = () => {
+  if (!existsSync(ran)) return;
+  rmSync(ran, { force: true });
+  mark({ status: 'terminal', answeredAt: new Date().toISOString() });
+  waiting(null);
+  say(`✅ ${id} was answered in the terminal; nothing here is waiting on it.`);
+  process.exit(0);
+};
 const deadline = Date.now() + WAIT_MINUTES * 60e3;
 while (Date.now() < deadline) {
   await sleep(POLL_SECONDS);
+  answeredOnScreen();
   let got = null;
   try { got = readAnswer(comments(), { id, askedAt }); } catch { continue; }
   if (!got) continue;
@@ -88,7 +104,8 @@ while (Date.now() < deadline) {
   say(`⛔ ${id} denied by @${got.by}; the sprint skips${issue ? ` #${issue}` : ' it'}.`);
   answer({ behavior: 'deny', message: denyMessage({ why: 'denied', what, issue, id, pr, prefix: repo.PREFIX }) });
 }
-update(s => { const a = (s.permissionAsks || []).find(x => x.id === id); if (a) a.status = 'no-answer'; });
+answeredOnScreen();
+mark({ status: 'no-answer' });
 waiting(null);
-say(`⏱ No answer to ${id} in ${WAIT_MINUTES} minutes: the sprint skips${issue ? ` #${issue}` : ' it'} for now. Reply \`allow ${id}\` any time and its next pass puts it back.`);
+say(`⏱ No answer to ${id} in ${WAIT_MINUTES} minutes: the sprint skips${issue ? ` #${issue}` : ' it'} for now. Reply \`allow ${id}\` any time and its next pass puts it back. (A no typed in the terminal is not seen here; if that was the answer, nothing more is needed.)`);
 answer({ behavior: 'deny', message: denyMessage({ why: 'no-answer', what, issue, id, pr, prefix: repo.PREFIX }) });

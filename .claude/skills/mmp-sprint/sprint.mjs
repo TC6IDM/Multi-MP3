@@ -85,9 +85,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir, tmpdir, platform } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import https from 'node:https';
 // The permission hook's rules (a synced repo keeps hooks in .claude/hooks, two folders up).
-import { readAnswer } from '../../hooks/permission-rules.mjs';
+import { readAnswer, requestKey, ranInTerminal, ranFile } from '../../hooks/permission-rules.mjs';
 import { ensureKeepAwake } from './keep-awake.mjs';
 
 import { REPO, REPO_NAME, OWNER, PROJECT, MILESTONE_ORDER as MILESTONES, LINKED_REPOS, linkedRepoOf, NAME, PREFIX, NEEDS_LIVE_TEXT } from './repo.mjs';
@@ -839,6 +840,15 @@ if (action === 'budget') {
     // PostToolUse hook: quiet and quick unless a sprint is running and it is time to stop.
     // A sprint that died without `end` must not leave the small compaction window behind.
     if (!s) { try { readFileSync(RESTORE); restoreCompactWindow(); } catch {} process.exit(0); }
+    // A permission question still open on the PR, and this is the request it asked about: it was answered in
+    // the terminal. The waiting hook reads this and closes the question (claude-workflow#32).
+    if ((s.permissionAsks || []).some(a => a.status === 'waiting') && !process.stdin.isTTY) {
+      try {
+        const ran = JSON.parse(readFileSync(0, 'utf8'));
+        const root = sh('git', ['-C', fileURLToPath(new URL('.', import.meta.url)), 'rev-parse', '--show-toplevel'], true);
+        for (const id of ranInTerminal(s.permissionAsks, requestKey(ran.tool_name, ran.tool_input || {}, root))) writeFileSync(join(DIR, ranFile(id)), '');
+      } catch { /* the question then waits its time out, as before */ }
+    }
     if (s.windDown && !s.windDown.told) {
       // Said once, the moment Claude next uses a tool; `next` and `begin` hold the line after that.
       s.windDown.told = new Date().toISOString();
