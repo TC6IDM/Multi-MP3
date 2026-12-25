@@ -554,6 +554,7 @@ main.has-player { padding-bottom: var(--player-room); }
   .btn, .tab, input[type="text"], input[type="url"], input[type="search"] { min-height: 44px; }
   .icon-btn { width: 44px; height: 44px; }
   .chip, .segmented span { min-height: 40px; display: inline-flex; align-items: center; }
+  .report-track a { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
   .switch { width: 44px; height: 26px; }
   .switch span::after { width: 20px; height: 20px; }
   .switch input:checked + span::after { transform: translateX(18px); }

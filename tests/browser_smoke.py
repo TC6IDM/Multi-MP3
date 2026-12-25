@@ -75,6 +75,16 @@ def fits(page: Page, problems: Problems) -> None:
         problems.add(f"wider than the screen by {wide}px")
 
 
+def big_enough(page: Page, which: str, least: int, problems: Problems) -> None:
+    """On a touch screen, everything there is to press is at least this high."""
+    small = page.locator(which).evaluate_all(
+        "(els, least) => matchMedia('(pointer: coarse)').matches ? els.filter(e => e.checkVisibility()"
+        " && e.getBoundingClientRect().height < least - 0.5)"
+        ".map(e => `${e.className || e.tagName} ${Math.round(e.getBoundingClientRect().height)}px`) : []", least)
+    if small:
+        problems.add(f"too small to touch: {sorted(set(small))}")
+
+
 def pretend_run(page: Page, base: str, problems: Problems) -> None:
     """The Live tab in the middle of a run: see demo/live.js."""
     script = (DEMO / "live.js").read_text(encoding="utf-8")
@@ -120,6 +130,10 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.locator("#failed-report a").first.wait_for()
     if not page.get_by_role("tab", name=re.compile(r"^Library ?, \d+ failed tracks$")).count():
         problems.add("the Library tab doesn't say what its number is")
+    names = page.locator("#failed-report .report-track a").evaluate_all("els => els.map(e => e.ariaLabel)")
+    if len(set(names)) < len(names) or not all(re.match(r"Search \w+ for .+ \(opens in a new tab\)", n) for n in names):
+        problems.add(f"search links that don't say for what: {names[:4]}")
+    big_enough(page, "#failed-report .report-track a, #failed-report button", 44, problems)
     fits(page, problems)
 
     problems.where = f"{view}, a question"
@@ -173,7 +187,8 @@ def main() -> int:
                     view = f"{width}px {theme}"
                     print(view)
                     page = browser.new_page(viewport={"width": width, "height": height},
-                                            color_scheme="dark" if theme == "dark" else "light")
+                                            color_scheme="dark" if theme == "dark" else "light",
+                                            has_touch=width < 700, is_mobile=width < 700)
                     page.set_default_timeout(10_000)
                     watch(page, base, problems)
                     try:

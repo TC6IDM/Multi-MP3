@@ -1731,9 +1731,13 @@ function renderReport(report) {
     for (const t of g.tracks) {
       const row = mk('div', 'report-track');
       row.appendChild(mk('span', 'num', String(t.index)));
-      row.appendChild(mk('span', '', [(t.artists || [])[0], t.title].filter(Boolean).join(' – ')));
-      row.appendChild(extLink(t.youtube_url, 'YouTube'));
-      row.appendChild(extLink(t.soundcloud_url, 'SoundCloud'));
+      const song = [(t.artists || [])[0], t.title].filter(Boolean).join(' – ');
+      row.appendChild(mk('span', '', song));
+      for (const [url, site] of [[t.youtube_url, 'YouTube'], [t.soundcloud_url, 'SoundCloud']]) {
+        const a = extLink(url, site);
+        a.setAttribute('aria-label', `Search ${site} for ${song} (opens in a new tab)`);
+        row.appendChild(a);
+      }
       row.appendChild(mk('span', 'why', (t.status === 'unavailable' ? 'Unavailable: ' : '') + t.error));
       group.appendChild(row);
     }
