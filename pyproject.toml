@@ -8,7 +8,7 @@ version = "2.1.0"             # and in src/__init__.py
 description = "Download Spotify, YouTube, and SoundCloud playlists as clean, tagged songs — CLI and web UI"
 readme = "README.md"
 license = {text = "MIT"}
-# 3.12 is what the owner's own setup runs, 3.13 the Docker images. CI tests both (#175).
+# CI tests both ends (#175): 3.12, and 3.13, which Docker and the owner's computer run.
 requires-python = ">=3.12"
 # spotdl is deliberately NOT listed: every spotdl release pins uvicorn<0.24 and
 # rich<14, which would freeze the web stack years behind. It
