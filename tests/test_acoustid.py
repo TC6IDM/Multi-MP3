@@ -62,6 +62,20 @@ def test_what_an_answer_means(want, results, said):
     assert heard["verdict"] == said and bool(heard.get("as")) == (said == "other")
 
 
+@pytest.mark.parametrize("channel, heard_as, said", [
+    ("Mara Ellis", ("Grinderman", "Paper Planes"), "unknown"),
+    ("Mara Ellis - Topic", ("Grinderman", "Paper Planes"), "unknown"),
+    ("MaraEllisVEVO", ("Grinderman", "Paper Planes"), "unknown"),
+    # Their own channel has their other songs and versions too
+    ("Mara Ellis", ("Mara Ellis", "Paper Planes"), "other"),
+    ("Mara Ellis", ("Mara Ellis", "Paper Hearts (Live)"), "other"),
+    ("Mara Ellis Fans", ("Grinderman", "Paper Planes"), "other"),
+    ("", ("Grinderman", "Paper Planes"), "other"),
+])
+def test_the_artists_own_channel_knows_better(channel, heard_as, said):
+    assert verdict(SPOTIFY, [_result(heard_as)], channel)["verdict"] == said
+
+
 @pytest.fixture
 def service(monkeypatch):
     class Service:
@@ -95,6 +109,12 @@ def test_the_question_has_both_keys_and_not_in_the_address(service, tmp_path):
     assert asked == {"meta": ["recordings"], "duration": ["201"], "fingerprint": ["AQAB"]}
     assert request.headers["Acoustid-app-key"] == "the-app" and request.headers["Acoustid-user-key"] == "the-person"
     assert "the-" not in request.full_url and request.get_method() == "POST"
+
+
+def test_whose_upload_it_is_comes_from_the_record(service, tmp_path):
+    service.results = [_result(("Grinderman", "Paper Planes"))]
+    track = _track(match={**MATCH, "channel": "Mara Ellis"})
+    assert Recogniser(LOG).for_track("spotify", track, tmp_path / "x.m4a") == {"verdict": "unknown"}
 
 
 def _refusal(code, message):

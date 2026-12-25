@@ -74,8 +74,9 @@ def fingerprint(path: Path) -> tuple[int, str]:
     return round(float(said["duration"])), str(said["fingerprint"])
 
 
-def verdict(want: Want, results: list[Any]) -> dict[str, str]:
-    """What AcoustID's answer means for the song we wanted: {"verdict": …, "as": "Artist - Title"}."""
+def verdict(want: Want, results: list[Any], channel: str = "") -> dict[str, str]:
+    """What AcoustID's answer means for the song we wanted: {"verdict": …, "as": "Artist - Title"}.
+    `channel`: whose upload it is."""
     names = []
     for r in results:
         if isinstance(r, dict) and float(r.get("score") or 0) >= _SURE:
@@ -89,7 +90,16 @@ def verdict(want: Want, results: list[Any]) -> dict[str, str]:
     # "宇多田ヒカル" is Utada Hikaru, and nobody here can tell
     if not names or any(fold(title).isascii() != fold(want.title).isascii() for _, title in names):
         return {"verdict": UNKNOWN}
+    # IN PARALLEL's "GET ON IT", from their own channel, was "Grinderman - Get It On" to
+    # AcoustID (#287). They know their song better. Another song or version of theirs is a doubt.
+    if _own_channel(want, channel) and not any(named_in(a, by) for a in want.artists for by, _ in names):
+        return {"verdict": UNKNOWN}
     return {"verdict": OTHER, "as": " - ".join(filter(None, names[0]))[:200]}
+
+
+def _own_channel(want: Want, channel: str) -> bool:
+    name = fold(channel).removesuffix(" - topic").replace(" ", "").removesuffix("vevo")
+    return bool(name) and name in {fold(a).replace(" ", "") for a in want.artists}
 
 
 def _fits(want: Want, artist: str, title: str) -> bool:
@@ -139,7 +149,7 @@ class Recogniser:
         except (OSError, ValueError) as e:          # URLError is an OSError, bad JSON a ValueError
             self._stop(1, str(e))
             return None
-        return verdict(want, results)
+        return verdict(want, results, str((t.get("match") or {}).get("channel") or ""))
 
     def _stop(self, tries: int, why: str) -> None:
         with self._lock:
