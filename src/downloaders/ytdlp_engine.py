@@ -215,6 +215,20 @@ class EngineProfile:
         return PROVIDER_LABELS.get(self.provider, self.provider)
 
 
+@dataclass(frozen=True)
+class Peek:
+    """What a playlist says about itself."""
+    name: str
+    songs: int | None           # None: it doesn't say
+    by: str
+    cover_url: str | None
+
+
+def is_gone(f: Failure) -> bool:
+    """Does the source say there is no such playlist (any more)?"""
+    return f.kind in ("unavailable", "error") and _GONE.search(f.message) is not None
+
+
 def with_cookies(params: dict[str, Any], cookies: str) -> dict[str, Any]:
     """Options for one YoutubeDL, with its own copy of the cookies. Given a file,
     yt-dlp writes it anew each time an instance closes: with several workers that
@@ -635,7 +649,7 @@ class YtDlpEngine:
                 if f.kind == "rate_limited":
                     self._rate_limited(pl, f, issued)
                     continue
-                if f.kind in ("unavailable", "error") and _GONE.search(f.message):
+                if is_gone(f):
                     pl.gone = True
                     pl.error = f.message
                     return None
@@ -649,6 +663,37 @@ class YtDlpEngine:
                 self._log(pl, f"❌ Couldn't read the playlist: {f.message[:300]}")
                 return None
         return None
+
+    def peek(self, link: str) -> Peek:
+        """A look at a playlist before it is added (src/link_check.py): asked for once,
+        with only its first song, and nothing recorded. Raises what yt-dlp raises."""
+        if self.p.before_run:
+            self.p.before_run(self)
+        try:
+            info = self._peek(link)
+        except Exception as e:
+            # SoundCloud says 403 to an old client id too
+            if classify(e).kind != "forbidden" or not self.p.refresh_auth or not self.p.refresh_auth(self):
+                raise
+            info = self._peek(link)
+        pl = _Playlist(link=link, position=1)
+        self._describe(pl, info, 0)
+        by = info.get("uploader") or info.get("channel") or ""
+        # The smallest that is big enough. The one for the Library can be SoundCloud's original, 2 MB
+        small = [t for t in info.get("thumbnails") or [] if t.get("url") and (t.get("width") or 0) >= 120]
+        cover = min(small, key=lambda t: t["width"])["url"] if small else pl.cover_url
+        return Peek(pl.name, info.get("playlist_count") or None, str(by), cover)
+
+    def _peek(self, link: str) -> dict[str, Any]:
+        if self.p.read_playlist:
+            return self.p.read_playlist(link)
+        with yt_dlp.YoutubeDL(with_cookies({**self._resolve_params(), "playlist_items": "1"}, self.p.cookies)) as ydl:
+            info: dict[str, Any] | None = ydl.extract_info(link, download=False)
+        if not info:
+            raise RuntimeError("yt-dlp returned nothing for this link")
+        if info.get("_type") not in ("playlist", "multi_video"):
+            info = {**self._as_playlist(info, link), "playlist_count": 1}
+        return info
 
     @staticmethod
     def _as_playlist(info: dict[str, Any], link: str) -> dict[str, Any]:

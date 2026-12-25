@@ -96,6 +96,14 @@ def test_covers_come_over_https_only(tmp_path, monkeypatch, st):
     assert asked == [] and not (tmp_path / ".icons").exists()
 
 
+@pytest.mark.parametrize("data, uri", [
+    (b"\xff\xd8\xffx", "data:image/jpeg;base64,/9j/eA=="), (b"<html>", ""), (OSError("reset"), "")])
+def test_a_picture_for_the_page_itself(monkeypatch, data, uri):
+    asked = _serve(monkeypatch, data)
+    assert covers.as_data_uri("https://x/y.jpg", LOG) == uri and len(asked) == 1
+    assert covers.as_data_uri("file:///etc/passwd", LOG) == covers.as_data_uri(None, LOG) == "" and len(asked) == 1
+
+
 def test_no_cover_is_fetched_after_stop(tmp_path, st):
     cancel = threading.Event()
     cancel.set()

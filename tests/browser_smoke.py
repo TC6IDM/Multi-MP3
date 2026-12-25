@@ -166,6 +166,17 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
     fits(page, problems)
 
 
+def look_at_links(route: Route) -> None:
+    """The server's own answer, but nobody asks SoundCloud about a made-up playlist."""
+    lines = route.request.post_data_json["text"].splitlines()
+    ours = [line for line in lines if "soundcloud.com/" in line]
+    rest = route.fetch(post_data=json.dumps({"text": "\n".join(x for x in lines if x not in ours)})).json()
+    seen = [{"url": url, "provider": "soundcloud", "label": "", "enabled": True, "markdown": False, "check": {
+        "state": "found", "name": f"Set {url.split('/')[-1]}", "songs": 64, "by": "Slow Afternoon", "cover": ""}}
+        for url in ours]
+    route.fulfill(json={**rest, "links": [*seen, *rest["links"]]})
+
+
 def first_run(page: Page, base: str, problems: Problems) -> None:
     """Nothing in Links: what to do, and in the Library once more, until it is closed."""
     visit(page, f"{base}/#library", TABS["library"], problems)
@@ -212,15 +223,26 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
 
     problems.where = f"{view}, adding a playlist"
     visit(page, f"{base}/#links", TABS["links"], problems)
+    page.route("**/api/links/check", look_at_links)
     rows = page.locator("#link-list > *").count()
     page.locator("#add-url").fill(f"https://soundcloud.com/demo-user/sets/added-{page.viewport_size['width']}")
     page.locator("#add-link button").click()
+    page.locator("#add-found p", has_text="SoundCloud · 64 songs · by Slow Afternoon").wait_for()
+    fits(page, problems)
+    big_enough(page, "#add-found button", 44, problems)
+    page.get_by_role("button", name="Cancel").click()
+    if page.locator("#add-found").is_visible() or not page.locator("#add-url").input_value():
+        problems.add("Cancel should drop the look and leave the link in the field")
+    if page.locator("#link-list > *").count() != rows:
+        problems.add("a link is added before Add playlist was pressed")
+    page.locator("#add-url").press("Enter")
+    page.get_by_role("button", name="Add playlist").click()
     page.wait_for_function("n => document.querySelector('#link-list').children.length > n", arg=rows)
     if not page.evaluate("""() => { const at = document.activeElement, b = at.getBoundingClientRect();
             return at.closest('#link-list > :last-child') && at.classList.contains('link-label')
                 && b.top > 0 && b.bottom < document.querySelector('.run-bar').getBoundingClientRect().top; }"""):
         problems.add("the new playlist isn't in sight, ready to be named")
-    page.locator("#announcer", has_text="Added “soundcloud.com/demo-user/sets/added-").wait_for(state="attached")
+    page.locator("#announcer", has_text="Added “Set added-").wait_for(state="attached")
     page.locator("#add-url").fill("https://example.com/music")
     page.locator("#add-link button").click()
     page.get_by_role("alert").get_by_text("That isn’t a").wait_for()
@@ -230,10 +252,17 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.locator("#add-url").fill(f"https://soundcloud.com/demo-user/sets/one-{view[:3]}\n"
                                   f"https://youtub.com/playlist?list=PLx\nhttps://soundcloud.com/demo-user/sets/two-{view[:3]}")
     page.locator("#add-url").press("Enter")
+    page.locator("#add-found li").get_by_text("Not a link we know").wait_for()
+    if not page.evaluate("""() => document.activeElement.closest('#add-found') && document.activeElement
+            .getBoundingClientRect().bottom < document.querySelector('.run-bar').getBoundingClientRect().top"""):
+        problems.add("the button that adds the links is out of sight")
+    fits(page, problems)
+    page.get_by_role("button", name="Add 2 playlists").click()
     page.get_by_role("alert").get_by_text("Added 2 playlists. That isn’t a").get_by_text("youtube.com?").wait_for()
     if page.locator("#link-list > *").count() != rows + 2 or "youtub.com" not in page.locator("#add-url").input_value():
         problems.add("a pasted list of links isn't added line by line")
     fits(page, problems)
+    page.unroute("**/api/links/check")
 
     problems.where = f"{view}, running one playlist"
     asked: list[dict] = []

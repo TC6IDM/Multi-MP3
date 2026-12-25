@@ -211,6 +211,15 @@ def test_a_job_carries_its_quality(client, monkeypatch):
     assert JobManager().get_job(default["job_id"]).quality == "small"
 
 
+def test_a_link_is_looked_at_before_it_is_added(client, monkeypatch):
+    monkeypatch.setattr(web_app.link_check, "check", lambda found, root, logger, running: [
+        {"state": "later", "name": e.provider, "why": str(running)} for e in found])
+    r = client.post("/api/links/check", json={"text": f"{LINK} Mine\nhttps://youtub.com/x"}).json()
+    [link], [bad] = r["links"], r["rejected"]
+    assert (link["url"], link["label"], link["check"]["why"]) == (LINK, "Mine", "False")
+    assert "youtube.com" in bad["why"]
+
+
 # ── Job queue + replayable events ─────────────────────────────────────
 
 def test_second_job_is_queued_instead_of_refused(client):

@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from src import __version__, acoustid, events, health, loudness, maintenance, removed
+from src import __version__, acoustid, events, health, link_check, loudness, maintenance, removed
 from src import links as links_file
 from src.coordinator import Coordinator
 from src.event_bus import EventBus
@@ -493,11 +493,18 @@ def api_parse_links(data: LinksText):
     """Count links in text the dashboard hasn't saved yet.
 
     The preview re-counts as the box is typed in, so it works on the posted
-    text rather than the file on disk. `links` and `rejected` are for the field
-    that adds a playlist.
+    text rather than the file on disk.
     """
+    return {"parsed": parse_link_counts(data.text)}
+
+
+@app.post("/api/links/check")
+def api_check_links(data: LinksText):
+    """What was put in the field that adds a playlist: its links, each with what is
+    behind it (src/link_check.py), and the lines that are none, with the reason."""
     found, rejected = links_file.pasted(data.text)
-    return {"parsed": parse_link_counts(data.text), "links": [e.to_dict() for e in found], "rejected": rejected}
+    checks = link_check.check(found, DEFAULT_OUTPUT, logging.getLogger("multi-mp3"), JobManager().is_running())
+    return {"links": [{**e.to_dict(), "check": c} for e, c in zip(found, checks)], "rejected": rejected}
 
 
 @app.put("/api/links")

@@ -46,9 +46,10 @@
   <form id="add-link" class="add-link" autocomplete="off">
     <label for="add-url" class="sr-only">Playlist link</label>
     <textarea id="add-url" rows="1" inputmode="url" spellcheck="false" autocapitalize="off" placeholder="Paste a playlist link" aria-describedby="add-error" required></textarea>
-    <button class="btn" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add</button>
+    <button id="btn-check" class="btn" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>Check</span></button>
     <p id="add-error" class="add-error" role="alert"></p>
   </form>
+  <section id="add-found" class="add-found" aria-label="What the link leads to" hidden></section>
 
   <div id="link-list" class="link-list" role="list" aria-label="Playlists"></div>
   <div id="links-empty" hidden></div>
@@ -863,6 +864,7 @@ function sizeAddField() {
 }
 $('add-url').addEventListener('input', () => {
   sizeAddField();
+  closeFound();
   if ($('add-error').firstChild) setAddField($('add-url').value, '');
 });
 $('add-url').addEventListener('keydown', ev => {
@@ -871,17 +873,100 @@ $('add-url').addEventListener('keydown', ev => {
   $('add-link').requestSubmit();
 });
 
+// First a look at what is behind it: a private playlist or a typo was found out
+// minutes into a run (#33). Typing on, or Cancel, drops the look.
+let checking = 0;
+function closeFound() {
+  checking += 1;
+  $('add-found').hidden = true;
+  $('add-found').textContent = '';
+  $('btn-check').disabled = false;
+  setText($('btn-check').lastChild, 'Check');
+}
 $('add-link').addEventListener('submit', async ev => {
   ev.preventDefault();
-  let read;
-  try { read = await api('/api/links/parse', { method: 'POST', body: { text: $('add-url').value } }); }
-  catch (e) { toast(e.message, 'bad'); return; }
-  const { links: urls, rejected } = read;
-  const sorry = n => !rejected.length ? '' : (n ? `Added ${plural(n, 'playlist')}. ` : '') + (rejected.length === 1 ? rejected[0].why
-    : `${n ? 'The' : 'These'} ${rejected.length} lines${n ? ' left' : ''} aren’t Spotify, Apple Music, YouTube or SoundCloud links.`);
-  if (!urls.length) { setAddField($('add-url').value, sorry(0)); $('add-url').focus(); return; }
+  closeFound();
+  const mine = checking;
+  $('btn-check').disabled = true;
+  setText($('btn-check').lastChild, 'Checking…');
+  let read = null;
+  try { read = await api('/api/links/check', { method: 'POST', body: { text: $('add-url').value } }); }
+  catch (e) { if (mine === checking) toast(e.message, 'bad'); }
+  if (mine !== checking) return;
+  closeFound();
+  if (!read) return;
+  const { links, rejected } = read;
+  if (!links.length) {
+    setAddField($('add-url').value, rejected.length === 1 ? rejected[0].why
+      : `These ${rejected.length} lines aren’t Spotify, Apple Music, YouTube or SoundCloud links.`);
+    $('add-url').focus();
+    return;
+  }
+  renderFound(links, rejected);
+});
+
+function renderFound(links, rejected) {
+  // Of a list, what isn't there stays in the field. On its own, you may know better.
+  const there = links.filter(l => l.check.state !== 'gone');
+  const adding = there.length ? there : links;
+  const left = [...rejected, ...links.filter(l => !adding.includes(l)).map(l => ({ text: `${l.url} ${l.label}`.trim(), why: l.check.why }))];
+  const root = $('add-found');
+  const count = c => c.songs ? plural(c.songs, 'song') : '';
+  const alone = links.length + rejected.length === 1;
+  root.classList.toggle('one', alone);
+  if (alone) {
+    const [{ provider, check: c }] = links;
+    const art = c.cover ? mk('img', 'cover') : mk('div', 'cover');
+    if (c.cover) { art.src = c.cover; art.alt = ''; }
+    else art.appendChild(c.state === 'gone' ? icon('alert') : brandMark(provider, 22));
+    const text = mk('div');
+    text.append(mk('h2', '', c.name), mk('p', 'muted', c.why
+      || [PROVIDER_BRANDS[provider].label, count(c), c.by && `by ${c.by}`].filter(Boolean).join(' · ')));
+    root.append(art, text);
+  } else {
+    root.appendChild(mk('h2', '', plural(links.length + rejected.length, 'link')));
+    const list = mk('ul');
+    const row = (mark, title, note, word, state) => {
+      const li = mk('li');
+      const text = mk('div');
+      if (title) text.append(mk('strong', '', title), ' ');
+      text.append(mk('span', 'muted', note));
+      li.append(mark, text, mk('span', 'sync ' + state, word));
+      list.appendChild(li);
+    };
+    for (const { provider, url, check: c } of links) {
+      if (c.state === 'gone') row(brandMark(provider, 18), '', shortUrl(url), 'Nothing there', 'failed');
+      else row(brandMark(provider, 18), c.name, c.why || count(c), c.state === 'found' ? 'Ready' : 'Not checked yet', c.state === 'found' ? 'completed' : '');
+    }
+    for (const r of rejected) row(icon('alert'), '', r.text, 'Not a link we know', 'failed');
+    root.appendChild(list);
+  }
+  const acts = mk('div', 'actions');
+  const no = mk('button', 'btn btn-ghost', 'Cancel');
+  const yes = mk('button', 'btn btn-primary', !there.length ? 'Add anyway' : adding.length === 1 ? 'Add playlist' : `Add ${adding.length} playlists`);
+  no.type = yes.type = 'button';
+  no.addEventListener('click', () => { closeFound(); $('add-url').focus(); });
+  yes.addEventListener('click', async () => {
+    yes.disabled = true;
+    await addLinks(adding, left);
+    yes.disabled = false;
+  });
+  acts.append(no, yes);
+  root.appendChild(acts);
+  root.hidden = false;
+  yes.focus();
+  announce(alone ? `${links[0].check.name}. ${root.querySelector('p').textContent}` : `${adding.length} of ${plural(links.length + rejected.length, 'link')} can be added`);
+}
+
+async function addLinks(urls, rejected) {
+  const sorry = n => !rejected.length ? '' : `Added ${plural(n, 'playlist')}. ` + (rejected.length === 1 ? rejected[0].why
+    : `The ${rejected.length} lines left weren’t added: there is no playlist behind them that this app can read.`);
   const before = linkEntries.length;
-  const fresh = urls.map(e => ({ url: e.url, label: e.label, enabled: e.enabled, markdown: e.markdown }));
+  const fresh = urls.map(e => ({
+    // Its own name, so the list doesn't show an address until the first run
+    url: e.url, label: e.label || (e.check.state === 'found' && !e.check.name.includes('://') ? e.check.name : ''),
+    enabled: e.enabled, markdown: e.markdown,
+  }));
   linkEntries.push(...fresh);
   saveEntries({ rerender: true });
   // A switch clicked meanwhile makes that save the one that counts
@@ -895,6 +980,7 @@ $('add-link').addEventListener('submit', async ev => {
   }
   const added = linkEntries.length - before;           // at the end of the list, like in the file
   if (added <= 0) return;
+  closeFound();
   setAddField(rejected.map(r => r.text).join('\n'), sorry(added));
   if (rejected.length) { $('add-url').focus(); return; }
   // It lands under the run bar, out of sight: go there, ready to name it (#199).
@@ -903,7 +989,7 @@ $('add-link').addEventListener('submit', async ev => {
   name.scrollIntoView({ block: 'center' });
   name.focus({ preventScroll: true });
   announce(added === 1 ? `Added “${first.label || shortUrl(first.url)}”` : `Added ${plural(added, 'playlist')}`);
-});
+}
 
 // Raw text editing — the same file, for bulk changes.
 let rawDirty = false;

@@ -127,6 +127,7 @@ main.py / web_app.py
 | `src/match.py` | Pure scoring of YouTube search results against a wanted song (title, length, artist, version words); `ACCEPT` threshold. |
 | `src/health.py` | Per-provider failure history in `.cache/health.json` → "update yt-dlp" advice. |
 | `src/links.py` | links.txt ⇄ entries (label, on/off, markdown) preserving raw lines. |
+| `src/link_check.py` | The Links tab's Check (#33): name, songs and cover of a pasted link, one request each through `YtDlpEngine.peek`. Never asks Spotify, nor SoundCloud during a run. |
 | `src/event_bus.py` | Replayable log: every event has a seq; readers keep cursors. |
 | `src/events.py` | Every event type, and which ones may be shed. |
 | `src/web_progress.py` / `src/tui.py` | What a run reports as it goes (`DownloadProgress`): to the EventBus for the page, or the CLI's `--tui` bars. |

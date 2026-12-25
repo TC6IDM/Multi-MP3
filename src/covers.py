@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import logging
 import threading
 from urllib.parse import urlsplit
@@ -12,6 +13,32 @@ from src.state import PlaylistState
 from src.utils import BROWSER_UA
 
 MAX_BYTES = 5_000_000
+
+
+_TYPES = {b"\xff\xd8\xff": "jpeg", b"\x89PNG": "png", b"RIFF": "webp"}
+
+
+def _fetch(url: str) -> bytes:
+    """Raises when there is no picture, or it is too big."""
+    with urlopen(Request(url, headers={"User-Agent": BROWSER_UA}), timeout=15) as resp:
+        data = resp.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise ValueError(f"more than {MAX_BYTES // 1_000_000} MB")
+    return bytes(data)
+
+
+def as_data_uri(url: str | None, logger: logging.Logger) -> str:
+    """A picture the page can show without asking another site for it, or "". For a
+    playlist that has no folder yet. Never raises."""
+    if not url or urlsplit(url).scheme != "https":
+        return ""
+    try:
+        data = _fetch(url)
+    except Exception as e:
+        logger.debug(f"Cover fetch failed: {e}")
+        return ""
+    kind = next((kind for start, kind in _TYPES.items() if data.startswith(start)), "")
+    return f"data:image/{kind};base64,{base64.b64encode(data).decode()}" if kind else ""
 
 
 def save_cover(st: PlaylistState, url: str | None, logger: logging.Logger,
@@ -36,10 +63,7 @@ def save_cover(st: PlaylistState, url: str | None, logger: logging.Logger,
         return
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        with urlopen(Request(url, headers={"User-Agent": BROWSER_UA}), timeout=15) as resp:
-            data = resp.read(MAX_BYTES + 1)
-        if len(data) > MAX_BYTES:
-            raise ValueError(f"more than {MAX_BYTES // 1_000_000} MB")
+        data = _fetch(url)
         # In one step: half a picture from a cut write would be kept for good.
         tmp = target.with_name(target.name + ".tmp")
         tmp.write_bytes(data)

@@ -240,6 +240,19 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .add-error { grid-column: 1 / -1; display: flex; gap: 8px; margin: 0; color: var(--bad); font-size: 0.92rem; overflow-wrap: anywhere; }
 .add-error:empty { display: none; }
 .add-error .icon { margin-top: 3px; }
+/* What a link leads to, before it is added */
+.add-found { margin: -8px 0 20px; padding: 16px; border-radius: var(--r); background: var(--surface); }
+.add-found.one { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 14px; align-items: center; }
+.add-found .cover { width: 56px; height: 56px; }
+.add-found h2, .add-found li > div { overflow-wrap: anywhere; }
+.add-found .muted { font-size: 0.9rem; }
+.add-found ul { list-style: none; margin: 10px 0 0; padding: 0; }
+.add-found li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.add-found li .sync { justify-self: start; }
+.add-found li > .icon { width: 18px; height: 18px; color: var(--bad); }
+.add-found .actions { display: flex; gap: 8px; justify-content: flex-end; }
+.add-found .btn { scroll-margin-bottom: 140px; }      /* it gets the focus, and the run bar lies over the page */
+.add-found ul + .actions { padding-top: 12px; border-top: 1px solid var(--line); }
 .link-list:not(:empty) { border-top: 1px solid var(--line); }
 .link-row {
   display: grid; grid-template-columns: auto 18px minmax(0, 1fr) auto auto auto;
@@ -622,6 +635,11 @@ main.has-player { padding-bottom: var(--player-room); }
   .offline > div { flex-wrap: wrap; }
   .offline .muted { flex: 1 1 100%; order: 3; }
   .steps { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .add-found.one { grid-template-columns: 56px minmax(0, 1fr); }
+  .add-found .actions { grid-column: 1 / -1; }
+  .add-found .actions .btn { flex: 1; }
+  .add-found li { grid-template-columns: 18px minmax(0, 1fr); }
+  .add-found li .sync { grid-column: 2; }
   .run-end { grid-template-columns: 24px minmax(0, 1fr); }
   .run-end-actions { grid-column: 1 / -1; }
   .run-end-actions .btn { flex: 1; }

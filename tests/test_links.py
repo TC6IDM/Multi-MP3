@@ -217,6 +217,4 @@ def test_what_is_pasted_in_the_field():
         ("https://music.apple.com/us/playlist/x/pl.1", "", True)]
     assert [r["text"].split("/")[-1] for r in rejected] == ["playlist?list=PL1", "abc", "hello there"]
     assert rejected[0]["why"].endswith("Did you mean youtube.com?")
-    answer = web_app.api_parse_links(web_app.LinksText(text="https://youtu.be/x\nno"))
-    assert answer["links"][0]["provider"] == "youtube" and answer["rejected"][0]["text"] == "no"
     assert "short link" in rejected[1]["why"] and "Did you mean" not in rejected[2]["why"]
