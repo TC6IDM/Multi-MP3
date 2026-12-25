@@ -421,6 +421,14 @@ def _songs_folder() -> str:
     return "downloads, in the app's folder" if maintenance.in_docker() else str(DEFAULT_OUTPUT)
 
 
+def _last_run() -> str | None:
+    """The run that ended last, while its event log is still here: a refreshed page
+    shows it again instead of an empty Live tab (#155)."""
+    mgr = JobManager()
+    ended = [job for job_id, bus in list(_buses.items()) if bus.closed and (job := mgr.get_job(job_id))]
+    return max(ended, key=lambda job: job.finished_at or 0).job_id if ended else None
+
+
 @app.get("/api/status")
 def api_status():
     mgr = JobManager()
@@ -430,6 +438,7 @@ def api_status():
         "running": mgr.is_running(),
         "current_job_id": mgr.current_job_id,
         "current_status": job.status if job else None,
+        "last_job_id": _last_run(),
         "queue": [{"job_id": j.job_id, "links": len(j.links), "providers": j.providers,
                    "speed": j.speed, "created_at": j.created_at} for j in mgr.queued()],
         "queue_paused": mgr.queue_paused,

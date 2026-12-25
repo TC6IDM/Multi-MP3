@@ -609,6 +609,19 @@ def test_a_run_starts_and_ends_with_its_job_events(client, monkeypatch):
                       "Update yt-dlp.\nThe button is on the web page's System tab.")]
 
 
+def test_the_last_run_can_be_shown_again_while_its_log_is_kept(client, monkeypatch):
+    assert client.get("/api/status").json()["last_job_id"] is None
+    _run(client, monkeypatch, CODE_PARTIAL, {"done": 1})
+    first = client.get("/api/status").json()
+    ended, going = first["last_job_id"], first["current_job_id"]
+    assert ended and going and ended != going           # the queued one runs, so it isn't the last yet
+    monkeypatch.setattr(notify, "notify", lambda *args: False)
+    web_app._end_job(JobManager().get_job(going), CODE_PARTIAL, {}, [], web_app._buses[going], logging.getLogger("t"))
+    assert client.get("/api/status").json()["last_job_id"] == going
+    web_app._buses.clear()                              # 15 minutes later
+    assert client.get("/api/status").json()["last_job_id"] is None
+
+
 def test_a_finished_runs_event_log_is_let_go(client, monkeypatch):
     monkeypatch.setattr(web_app, "BUS_GRACE_SECONDS", 0.2)
     kept = []

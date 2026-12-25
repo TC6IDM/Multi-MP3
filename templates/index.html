@@ -515,6 +515,7 @@ $('btn-offline').addEventListener('click', async () => {
 
 async function pollStatus() {
   let s;
+  const asked = attachedJobId;
   try { s = await api('/api/status'); } catch (e) { lostServer(e); return; }
   missed = 0;
   seenAt = new Date();
@@ -540,6 +541,11 @@ async function pollStatus() {
   } else if (isBusy() || runState === 'offline') {
     // Finished while the stream was down; the History tab has the outcome.
     setRunStatus('idle');
+  }
+  // A page that was refreshed or asleep: show the last run again, while the server has its
+  // log (#155). Not on an answer from before Start was pressed, which knows only the old one.
+  if (!s.running && s.last_job_id && s.last_job_id !== attachedJobId && attachedJobId === asked && !launching) {
+    attachToJob(s.last_job_id, { past: true });
   }
   firstPoll = false;
 }
@@ -1116,17 +1122,18 @@ function prepopulate(linksByProvider) {
 // Attach the Live tab to a job and replay its events from the start, so a
 // refreshed page (or a second tab) rebuilds the run exactly. EventSource
 // resumes from Last-Event-ID by itself if the connection drops.
-function attachToJob(jobId, { switchTab = false, links = null } = {}) {
+// `past`: it is over already, so nothing is announced and the top bar stays as it is.
+function attachToJob(jobId, { switchTab = false, links = null, past = false } = {}) {
   if (es) es.close();
   attachedJobId = jobId;
   resetLiveDOM();
   showAdvice([]);
   showRunEnd(null);
-  liveState = { providers: {}, currentJobId: jobId };
+  liveState = { providers: {}, currentJobId: jobId, past };
   if (links) prepopulate(links);
   globalLog = [];
   setText($('log-output'), '');
-  setRunStatus('running');
+  if (!past) setRunStatus('running');
   syncAccordion();
   if (switchTab) selectTab('live');
   es = new EventSource('/api/jobs/' + jobId + '/events');
@@ -1365,7 +1372,7 @@ function handleLiveEvent(d) {
       p.cooldownUntil = Date.now() + (d.seconds || 0) * 1000;
       p.cooldownReason = d.reason || '';
       startCooldownTicker();
-      announce(`${(PROVIDER_BRANDS[d.provider] || {}).label || d.provider} is rate-limiting. Downloads resume in ${fmtClock(d.seconds * 1000)}.`);
+      if (!liveState.past) announce(`${(PROVIDER_BRANDS[d.provider] || {}).label || d.provider} is rate-limiting. Downloads resume in ${fmtClock(d.seconds * 1000)}.`);
     }
     scheduleRender();
     return;
@@ -1462,9 +1469,10 @@ function finishLive(d) {
     }
   }
   syncAccordion();
-  setRunStatus(runWord(status) ? status : 'idle');
   if (d.advice) showAdvice(d.advice);
   showRunEnd({ ...d, status });
+  if (liveState.past) return;
+  setRunStatus(runWord(status) ? status : 'idle');
   if (!$('run-end').hidden) announce($('run-end-title').textContent + '. ' + $('run-end-text').textContent);
   if (d.title) {
     if ('Notification' in window && Notification.permission === 'granted' && document.visibilityState !== 'visible') {
@@ -1482,7 +1490,8 @@ function finishLive(d) {
 // to a notification and to screen readers; the page itself had a word in the top bar.
 let runEnd = null;
 function showRunEnd(d) {
-  runEnd = d && runWord(d.status) ? d : null;
+  // Without counts it is only the end of a stream whose run the server has let go of
+  runEnd = d && runWord(d.status) && (d.counts || d.status === 'interrupted') ? d : null;
   $('run-end').hidden = !runEnd;
   if (!runEnd) return;
   const [title, text] = runEndWords(runEnd);
@@ -1529,7 +1538,8 @@ function renderRunEndTime() {
   if (!runEnd) return;
   const { status, started_at: from, finished_at: to } = runEnd;
   const past = to ? Date.now() / 1000 - to : 0;
-  setText($('run-end-when'), !to ? '' : `${status === 'cancelled' ? 'Stopped' : 'Finished'} `
+  const how = status === 'cancelled' ? 'stopped' : 'finished';
+  setText($('run-end-when'), !to ? '' : `${liveState.past ? 'Last run, ' + how : how[0].toUpperCase() + how.slice(1)} `
     + (past < 60 ? 'just now' : `${inWords(past)} ago`) + (from ? `, took ${inWords(to - from)}` : ''));
 }
 $('btn-show-failed').addEventListener('click', async () => {

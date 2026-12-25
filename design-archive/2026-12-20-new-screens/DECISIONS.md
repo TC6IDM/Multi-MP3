@@ -67,3 +67,4 @@ rules, after the A · Tidy build (#257), which they sit on. The mock's code is a
 | 6 | Q6, an old yt-dlp | #37 | As drawn, from 30 days. "Update it" updates right there and says what came of it. System says the age too |
 | 7 | Q8, a lost server | #152 | As drawn, inside the top bar, so it stays in sight on every tab. A login that ended gets "Reload" |
 | 8 | Q8, how the run ended | #195 | As drawn. Every other ending has its own words: all done, stopped, a playlist that failed. "Stop run" is only there while there is something to stop |
+| 9 | Q8, the last run after a refresh | #155 | The same panel, "Last run, finished 10 minutes ago", for the 15 minutes the server keeps the log. The top bar stays Idle and nothing is read out again |

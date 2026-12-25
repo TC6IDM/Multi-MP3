@@ -14,6 +14,7 @@ download is its pretend one, and the browser may only talk to this server.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import socket
@@ -132,6 +133,28 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
     page.locator("#failed-report a").first.wait_for()
     if page.locator("#panel-library").is_hidden():
         problems.add("Show failed doesn't open the Library")
+
+    # Refreshed a while later: the run is still there, and nothing says it is new
+    problems.where = problems.where.replace("the end of a run", "a run that is over")
+    link = "https://soundcloud.com/demo-user/sets/gym-rotation"
+    end = {"type": "job.completed", "status": "completed", "title": "T", "summary": "s",
+           "started_at": time.time() - 1200, "finished_at": time.time() - 600,
+           "counts": {"done": 95, "total": 95, "new": 3}}
+    replay = [{"type": "job.started", "links": {"soundcloud": [link]}},
+              {"type": "link.complete", "provider": "soundcloud", "link": link, "name": "GYM ROTATION", "code": 0}, end]
+    page.route("**/api/jobs/demo-over/events", lambda r: r.fulfill(
+        content_type="text/event-stream", body="".join(f"data: {json.dumps(e)}\n\n" for e in replay)))
+    page.route("**/api/status", lambda r: r.fulfill(json={**status, "running": False, "current_job_id": None,
+                                                         "last_job_id": "demo-over"}))
+    page.goto("about:blank")
+    page.goto(f"{base}/#live")
+    page.locator("#run-end-when", has_text="Last run, finished 10 minutes ago").wait_for()
+    if "GYM ROTATION" not in page.locator("#provider-accordion").inner_text():
+        problems.add("its playlists aren't shown")
+    if (chip := page.locator("#run-status").inner_text().strip()) != "Idle":
+        problems.add(f"the top bar says {chip!r}")
+    page.unroute("**/api/status")
+    page.unroute("**/api/jobs/demo-over/events")
 
 
 def first_run(page: Page, base: str, problems: Problems) -> None:
