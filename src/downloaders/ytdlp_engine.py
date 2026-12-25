@@ -45,7 +45,7 @@ from src.dedupe import DoneIndex, copy_duplicate
 from src.downloaders.sponsorblock import open_ydl
 from src.finisher import Finisher, finish_file
 from src.folders import claim_folder, is_foreign
-from src.lanes import known_playlist, log_end, log_start, show_gone, ui_tracks, with_known
+from src.lanes import Planned, known_playlist, log_end, log_start, show_gone, ui_tracks, with_known
 from src.layout import metadata_for, staging, ytdlp_cache
 from src.links import once_each
 from src.match import wanted
@@ -73,7 +73,7 @@ from src.state import (
     key_for,
     read_legacy_archive,
 )
-from src.tidy import free_name, match_files, replace_superseded, tidy_playlist
+from src.tidy import TidyReport, free_name, match_files, replace_superseded, tidy_playlist
 from src.tui import DownloadProgress
 
 if TYPE_CHECKING:
@@ -338,6 +338,7 @@ class _Playlist:
     error: str = ""
     gone: bool = False              # deleted or private at the source
     foreign: set[Path] = field(default_factory=set)     # files in its folder that other playlists own
+    tidied: TidyReport | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -542,17 +543,39 @@ class YtDlpEngine:
 
     # ── Run ──────────────────────────────────────────────────────────
 
-    def run(self, links: list[str]) -> list[LinkResult]:
-        links = once_each(self.provider, links, self.logger)
-        if not links:
-            return []
+    def _get_ready(self) -> None:
         if self.p.before_run:
             try:
                 self.p.before_run(self)
             except Exception as e:
                 self.logger.warning(f"{self.p.label} setup step failed: {e}")
-
         self.run_started = time.time()
+
+    def plan(self, links: list[str], tell: Callable[[Planned], None]) -> None:
+        """A dry run: each playlist as run() starts on it, and nothing downloaded.
+        It does change records and names, so only ever in a copy (src/preview.py)."""
+        self._get_ready()
+        for i, link in enumerate(once_each(self.provider, links, self.logger), 1):
+            if self._stopping():
+                return
+            pl = _Playlist(link=link, position=i)
+            self._tls.playlist = pl
+            try:
+                items = self._prepare(pl) or []
+            except Exception as e:
+                pl.error, items = str(e) or type(e).__name__, []
+            finally:
+                self._tls.playlist = None
+            st = pl.state
+            todo = [t for item in items if not item.recheck and st and (t := st.track(item.key))]
+            tell(Planned(self.provider, link, pl.name, pl.gone, pl.error, st, pl.folder, todo,
+                         again=sum(item.recheck for item in items), tidied=pl.tidied))
+
+    def run(self, links: list[str]) -> list[LinkResult]:
+        links = once_each(self.provider, links, self.logger)
+        if not links:
+            return []
+        self._get_ready()
         self._task = f"{self.provider} ({len(links)} playlists)"
         self.progress.add_task(self._task, total=len(links))
         # Only one job runs at a time, so anything in staging is debris from an
@@ -739,6 +762,7 @@ class YtDlpEngine:
                 message = f"no playlist at {pl.link}. It was deleted, is private, or the link is wrong"
                 self.logger.error(f"❌ {self.p.label}: {message} ({pl.error[:300]})")
                 self._log(pl, f"❌ There is {message}")
+                pl.error = "There is no such playlist: deleted, private, or a wrong link"
         if resolved is None:
             return None
         info, folder = resolved
@@ -838,6 +862,7 @@ class YtDlpEngine:
             tidied = tidy_playlist(st, since=self.run_started, shared_folder=self.store.shares_folder(st),
                                    on_move=self.done_index.moved if self.done_index else None,
                                    logger=self.logger, foreign=claim.foreign, came_from=claim.came_from)
+            pl.tidied = tidied
             healed = st.heal()
             st.save()
         note = f" (found {imported} already downloaded)" if imported else ""

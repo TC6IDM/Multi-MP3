@@ -1,5 +1,6 @@
 import logging
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher, youtube_c
 from src.downloaders.ytdlp_engine import YtDlpEngine
 from src.finisher import Finisher
 from src.in_use import in_use
+from src.lanes import Planned
 from src.layout import cache_file
 from src.links import read_links
 from src.models import CODE_FAILED, CODE_GONE, CODE_OK, ENGINE_PROVIDERS, PROVIDER_LABELS, PROVIDERS, LinkResult
@@ -130,6 +132,31 @@ class Coordinator:
                            matcher=self._matcher())
 
     # ── Cross-provider orchestration ─────────────────────────────────
+
+    def plan(self, links: dict[str, list[str]], tell: Callable[[Planned], None]) -> None:
+        """A dry run: what process_all would do, told playlist by playlist, from the
+        lanes' own threads. In a copy of the downloads folder only (src/preview.py)."""
+        active = [(p, urls) for p, urls in links.items() if urls]
+        self._look_again = sum(len(urls) for _, urls in active) == 1
+
+        def one(provider: str, urls: list[str]) -> None:
+            its_lane = (self._engine_lane(provider, len(urls)) if provider in ENGINE_PROVIDERS
+                        else self._spotify_lane())
+            its_lane.look_again = self._look_again
+            its_lane.plan(urls, tell)
+
+        with ThreadPoolExecutor(max_workers=max(1, len(active)), thread_name_prefix="plan") as executor:
+            futures = [executor.submit(one, p, urls) for p, urls in active]
+            try:
+                while not all(f.done() for f in futures):
+                    self.cancel.wait(0.2)       # in slices: see process_all
+                    if self.cancel.is_set():
+                        break
+            except KeyboardInterrupt:
+                self.cancel.set()
+                raise
+        for f in futures:
+            f.result()
 
     def _run_lane(self, provider: str, links: list[str]) -> list[LinkResult]:
         self.logger.info(f"🎯 Starting {len(links)} {provider} link(s)...")

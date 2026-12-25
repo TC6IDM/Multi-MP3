@@ -8,6 +8,8 @@ what earlier runs put there behind.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 REMOVED_DIR = "_removed"            # songs that left their playlist, by folder
@@ -23,6 +25,28 @@ WEB_DIR = ".web"
 # Under PARTIAL_DIR, beside the engine's folder per provider. What is in here
 # can be the only copy of a song: never cleaned up.
 SET_ASIDE = "spotify-set-aside"
+
+
+# A dry run works on a copy of the downloads folder, with empty files for songs
+# (src/preview.py). Which folder that copy stands for, for what depends on the real
+# one: how long a song's name may be, and a cookies.txt that isn't copied.
+_stands_for: dict[Path, Path] = {}
+
+
+@contextmanager
+def standing_for(copy: Path, real: Path) -> Iterator[None]:
+    _stands_for[copy] = real
+    try:
+        yield
+    finally:
+        del _stands_for[copy]
+
+
+def real_place(path: Path) -> Path:
+    for copy, real in list(_stands_for.items()):
+        if path.is_relative_to(copy):
+            return real / path.relative_to(copy)
+    return path
 
 
 def cache_file(output_dir: Path, name: str) -> Path:

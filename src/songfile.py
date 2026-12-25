@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from src.layout import real_place
+
 # What a downloaded song can be. A playlist may hold both: changing the format
 # never converts or re-downloads what is already there.
 SONG_SUFFIXES = (".mp3", ".m4a")
@@ -64,7 +66,7 @@ def _width(text: str) -> int:
 
 def _room(folder: Path) -> int | None:
     """The longest a song's name, without its ending, can be in this folder."""
-    return None if PATH_LIMIT is None else PATH_LIMIT - _SPARE - len(".m4a") - _width(str(folder))
+    return None if PATH_LIMIT is None else PATH_LIMIT - _SPARE - len(".m4a") - _width(str(real_place(folder)))
 
 
 def fit_name(stem: str, folder: Path) -> str:

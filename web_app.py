@@ -36,6 +36,7 @@ from src.layout import ICONS_DIR, REMOVED_DIR, WEB_DIR, web_file
 from src.match import Want
 from src.models import CODE_FAILED, PROVIDERS
 from src.notify import configured, notify, ping, run_end
+from src.preview import Preview
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio, effective, problems
 from src.site_guard import SafeHeaders, SiteGuard
 from src.songfile import MEDIA_TYPES, is_song
@@ -293,6 +294,7 @@ def _open_bus(job: Job) -> None:
 def _launch(job: Job) -> None:
     """Start a job's thread, on the event log _open_bus made for it."""
     global _job_thread
+    _stop_preview()             # it would spend the run's requests, and be out of date
     _job_thread = threading.Thread(target=run_download_job, args=(job, DEFAULT_OUTPUT, _buses[job.job_id]),
                                    daemon=True, name=f"job-{job.job_id}")
     _job_thread.start()
@@ -597,6 +599,48 @@ def api_create_job(data: JobRequest):
         "links": grouped,
         "total_links": len(links),
     }
+
+
+# The last look at what a run would do (src/preview.py): one at a time, and gone with the server.
+_preview: Preview | None = None
+
+
+def _stop_preview() -> None:
+    if _preview is not None:
+        _preview.cancel.set()
+
+
+@app.post("/api/preview")
+def api_start_preview(data: JobRequest):
+    """What a run with these settings would download, copy, rename and move. Changes nothing."""
+    global _preview
+    links = _group_links(parse_link_text(data.links or _read_links()), data.providers)
+    if not any(links.values()):
+        raise HTTPException(status_code=400, detail="No links for the selected services")
+    with _starting:
+        _refuse_while_changing()
+        if JobManager().is_running():
+            raise HTTPException(status_code=409, detail="A run is going. A preview can be made when it is done.")
+        _refuse_beside_another()
+        _stop_preview()
+        speed = data.speed if data.speed in SPEEDS else DEFAULT_SPEED
+        _preview = Preview(DEFAULT_OUTPUT, links, speed, data.quality, data.format)
+        _preview.start()
+        return _preview.as_dict()
+
+
+@app.get("/api/preview/{preview_id}")
+def api_preview(preview_id: str):
+    if _preview is None or _preview.id != preview_id:
+        raise HTTPException(status_code=404, detail="That preview is gone. Make a new one.")
+    return _preview.as_dict()
+
+
+@app.delete("/api/preview/{preview_id}")
+def api_stop_preview(preview_id: str):
+    if _preview is not None and _preview.id == preview_id:
+        _preview.cancel.set()
+    return {"ok": True}
 
 
 @app.get("/api/jobs")

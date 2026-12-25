@@ -106,10 +106,19 @@
         <span id="quality-caption" class="muted"></span>
       </div>
     </div>
+    <div id="run-preview" class="run-options run-preview" role="group" aria-labelledby="preview-heading" hidden>
+      <div class="preview-head">
+        <h2 id="preview-heading" tabindex="-1">What this run would do</h2>
+        <button id="btn-preview-close" class="icon-btn" type="button" aria-label="Close preview"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </div>
+      <p id="preview-summary" class="muted" role="status"></p>
+      <div id="preview-rows"></div>
+    </div>
     <button id="run-settings" class="run-settings" type="button" aria-expanded="false" aria-controls="run-options" title="Change which services, how fast and in what format">
       <span><strong id="run-settings-main"></strong> <span id="run-settings-from" class="muted"></span></span>
       <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
     </button>
+    <button id="btn-preview" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg>Preview</button>
     <button id="btn-start" class="btn btn-primary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span class="btn-lines"><span id="btn-start-label">Download</span> <span id="btn-start-from" class="btn-from"></span></span></button>
   </div>
 </section>
@@ -1098,10 +1107,12 @@ function renderRunSettings() {
   $('run-quality').hidden = format !== 'mp3';
   setText($('format-caption'), (format === 'mp3' ? 'For players that can’t play AAC. Each song is converted once more.'
     : `About ${size} MB a minute, in the source’s own quality.`) + ' Songs you already have stay as they are.');
+  if (preview.of && preview.of !== previewOf()) closePreview();
   setText($('quality-caption'), `About ${size} MB a minute.` + (quality === 'best' ? ' It can’t sound better than its source.' : ''));
 }
 $('run-settings').addEventListener('click', () => {
   const open = $('run-options').hidden;
+  if (open) closePreview();
   $('run-options').hidden = !open;
   setAttr($('run-settings'), 'aria-expanded', String(open));
 });
@@ -1150,6 +1161,84 @@ function renderStartButton() {
     ? `${isBusy() ? 'Queue' : 'Download'} ${plural(picked.length, 'playlist')}` : 'No playlists selected');
   setText($('btn-start-from'), picked.length ? `from ${listJoin(from)}` : '');
   $('btn-start').disabled = launching || picked.length === 0;
+  $('btn-preview').hidden = isBusy();          // the records change under it
+  $('btn-preview').disabled = picked.length === 0;
+  if (preview.of && (isBusy() || preview.of !== previewOf())) closePreview();      // it was about another run
+}
+
+// ── Preview: what this run would do (#34) ───────────────────────────────
+
+let preview = { id: null, of: '', shown: -1 };
+function previewOf() {
+  const on = selectedProviders(), { format, quality } = selectedSound();
+  return JSON.stringify([linkEntries.filter(e => e.enabled && on.includes(e.provider)).map(e => e.url), format, quality]);
+}
+function closePreview() {
+  if ($('run-preview').hidden) return;
+  if (preview.id) api('/api/preview/' + preview.id, { method: 'DELETE' }).catch(() => {});
+  preview = { id: null, of: '', shown: -1 };
+  $('run-preview').hidden = true;
+}
+$('btn-preview-close').addEventListener('click', () => { closePreview(); $('btn-preview').focus(); });
+$('btn-preview').addEventListener('click', async () => {
+  if (rawDirty) {
+    await saveRaw();
+    if (rawDirty) return;
+  }
+  closePreview();
+  if (!$('run-options').hidden) $('run-settings').click();
+  const mine = preview = { id: null, of: previewOf(), shown: -1 };
+  $('preview-rows').replaceChildren();
+  setText($('preview-summary'), 'Reading your playlists. Nothing is downloaded.');
+  $('run-preview').hidden = false;
+  $('preview-heading').focus();
+  try {
+    let p = await api('/api/preview', { method: 'POST',
+      body: { links: '', providers: selectedProviders(), speed: selectedSpeed(), ...selectedSound() } });
+    mine.id = p.id;
+    while (mine === preview) {
+      renderPreview(p);
+      if (!p.running) return;
+      await new Promise(done => setTimeout(done, 700));
+      if (mine === preview) p = await api('/api/preview/' + mine.id);
+    }
+    if (mine.id !== preview.id) api('/api/preview/' + mine.id, { method: 'DELETE' }).catch(() => {});   // closed before it had an id
+  } catch (e) {
+    if (mine === preview) setText($('preview-summary'), e.message);
+  }
+});
+function renderPreview(p) {
+  const n = p.playlists.length;
+  setText($('preview-summary'), p.running ? `Reading your playlists: ${n} of ${p.asked}. Nothing is downloaded.`
+    : p.error ? `The preview stopped: ${p.error}` : p.stopped ? 'The preview was stopped.' : p.summary);
+  const shown = p.running ? n : -2;
+  if (preview.shown === shown) return;
+  preview.shown = shown;
+  const open = new Set([...document.querySelectorAll('#preview-rows details[open]')].map(d => d.dataset.link));
+  const rows = p.playlists.filter(x => !x.nothing).map(x => previewRow(x, open.has(x.link)));
+  const same = p.playlists.filter(x => x.nothing).length;
+  if (same) {
+    const row = mk('div', 'preview-row');
+    row.append(icon('check', 'ok'), mk('span', '', `${plural(same, 'playlist')} ${same === 1 ? 'is' : 'are'} up to date`));
+    rows.push(row);
+  }
+  $('preview-rows').replaceChildren(...rows);
+}
+function previewRow(x, open) {
+  const names = [...x.songs.map(s => ['', s]), ...(x.download > x.songs.length ? [['', `and ${x.download - x.songs.length} more`]] : []),
+    ...x.removed.slice(0, 10).map(s => ['To _removed: ', s]), ...(x.removed.length > 10 ? [['', `and ${x.removed.length - 10} more to _removed`]] : [])];
+  const row = mk(names.length ? 'summary' : 'div', 'preview-row');
+  const name = mk('span', 'preview-name', x.name);
+  name.title = x.name;
+  row.append(x.state === 'ok' ? brandMark(x.provider, 18) : icon('alert', 'warn'), name, mk('span', 'muted', x.details));
+  if (!names.length) return row;
+  row.append(icon('chevron'));
+  const all = mk('details'), list = mk('ul', 'preview-songs');
+  all.dataset.link = x.link;
+  all.open = open;
+  for (const [what, song] of names) list.append(mk('li', '', what + song));
+  all.append(row, list);
+  return all;
 }
 // Runs from before the presets were "parallel" or "sequential".
 function speedName(s) { return s ? s[0].toUpperCase() + s.slice(1) : '—'; }

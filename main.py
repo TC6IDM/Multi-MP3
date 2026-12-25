@@ -2,6 +2,7 @@
 
 import argparse
 import io
+import logging
 import os
 import sys
 from pathlib import Path
@@ -15,6 +16,7 @@ from src.job_manager import job_status
 from src.maintenance import cant_write
 from src.models import PROVIDER_LABELS, PROVIDERS
 from src.notify import ping, run_end
+from src.preview import Preview, as_text
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS
 from src.state import StateStore, playlist_key
 from src.tools import use_own_tools
@@ -83,6 +85,11 @@ def parse_args() -> argparse.Namespace:
     )
     records = parser.add_mutually_exclusive_group()
     records.add_argument(
+        "--dry-run", action="store_true",
+        help="Say what a run would download, copy, rename and move to _removed/, and stop. "
+             "Reads the playlists online, downloads nothing and changes nothing"
+    )
+    records.add_argument(
         "--status", action="store_true",
         help="Show what every playlist has and still needs, and stop. Asks nobody online"
     )
@@ -117,6 +124,34 @@ def show_status(output: Path) -> int:
             parts.append("gone at the source")
         print(f"{PROVIDER_LABELS[s['provider']]}: {s['name'] or s['url']} — {' · '.join(parts)}  [{s['key']}]")
     return 0
+
+
+def dry_run(args: argparse.Namespace) -> int:
+    """What this run would do (src/preview.py)."""
+    if is_in_use(args.output):
+        print("A run is going on in this folder. Wait for it to finish first.", file=sys.stderr)
+        return 1
+    if not args.input.is_file():
+        print(f"Input file not found: {args.input}", file=sys.stderr)
+        return 1
+    providers = PROVIDERS if "all" in args.providers else args.providers
+    found = links.read_links(args.input, logging.getLogger("dry-run"))
+    preview = Preview(args.output, {p: urls for p, urls in found.items() if p in providers}, args.speed, args.quality)
+    if not preview.links:
+        print("No links to look at.")
+        return 0
+    print("Reading the playlists. Nothing is downloaded or changed.", flush=True)
+    try:
+        preview.run()
+    except KeyboardInterrupt:
+        print("Stopped.")
+        return 130
+    plans = preview.plans()
+    if plans:
+        print(as_text(plans, PROVIDER_LABELS))
+    if preview.error:
+        print(f"The preview stopped: {preview.error}", file=sys.stderr)
+    return 1 if preview.error or any(p.state == "unread" for p in plans) else 0
 
 
 def reset_playlists(output: Path, wanted: list[str]) -> int:
@@ -155,12 +190,13 @@ def main() -> None:
     args.input = args.input or default_links
     args.output = args.output or Path(os.getenv("OUTPUT_DIR") or "downloads")
 
-    if args.status or args.reset:
+    if args.status or args.reset or args.dry_run:
         # Song names on a Windows pipe: see setup_logging
         for stream in (sys.stdout, sys.stderr):
             if isinstance(stream, io.TextIOWrapper):
                 stream.reconfigure(encoding="utf-8", errors="replace")
-        sys.exit(show_status(args.output) if args.status else reset_playlists(args.output, args.reset))
+        sys.exit(show_status(args.output) if args.status else dry_run(args) if args.dry_run
+                 else reset_playlists(args.output, args.reset))
 
     if problem := cant_write(args.output):
         print(problem, file=sys.stderr)

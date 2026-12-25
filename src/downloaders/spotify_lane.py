@@ -45,7 +45,7 @@ from src.downloaders.spotdl_output import read_errors
 from src.downloaders.spotify import SearchError, SpotifyDownloader, link_kind
 from src.finisher import Finisher
 from src.folders import claim_folder, foreign_files
-from src.lanes import known_playlist, log_end, log_start, show_gone, ui_tracks, with_known
+from src.lanes import Planned, known_playlist, log_end, log_start, show_gone, ui_tracks, with_known
 from src.links import once_each
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_GONE, CODE_OK, NO_REASON, PROVIDER_LABELS, LinkResult
 from src.playlist_file import write_playlist
@@ -76,6 +76,7 @@ class _Link:
     # Set by _prepare. No record: spotdl never got as far as listing the songs.
     st: PlaylistState | None = None
     folder: str = ""
+    own_folder: str = ""            # the one its name asks for; another playlist can have that
     tracks: list[dict[str, Any]] = field(default_factory=list)
     cover_url: str | None = None
     todo: list[str] = field(default_factory=list)
@@ -179,20 +180,70 @@ class SpotifyLane:
     def _emit(self, ln: _Link) -> Callable[[str, dict[str, Any]], None]:
         return lambda event, data: self.progress.track_progress(PROVIDER, ln.url, event, data)
 
+    # ── A dry run ────────────────────────────────────────────────────
+
+    def plan(self, links: list[str], tell: Callable[[Planned], None]) -> None:
+        """Each playlist as run() starts on it, and nothing downloaded. It does
+        change records and names, so only ever in a copy (src/preview.py)."""
+        links = once_each(PROVIDER, links, self.logger)
+        with ThreadPoolExecutor(max_workers=max(1, min(self.cfg.workers, len(links))),
+                                thread_name_prefix=PROVIDER) as executor:
+            for future in as_completed([executor.submit(self._plan, link) for link in links]):
+                planned = future.result()
+                if not self.cancel.is_set():
+                    tell(planned)
+
+    def _plan(self, url: str) -> Planned:
+        ln = _Link(url, link_kind(url), url.split("?")[0].rstrip("/").split("/")[-1] or url)
+        found = Planned(PROVIDER, url, ln.name)
+
+        def answer(songs: list[dict[str, Any]]) -> dict[str, Any]:
+            found.tidied = self._read(ln, songs)
+            return {"abort": True}          # that was all: spotdl ends before its first download
+
+        try:
+            known = known_playlist(self.store, PROVIDER, url)
+            found.gone = known is not None and bool(known.gone_at) and not self.look_again
+            if not found.gone and not self.cancel.is_set():
+                if not self.downloader.keeps_a_record():
+                    # It never asks which songs to skip: starting it is downloading
+                    raise RuntimeError("spotdl has no Python environment of its own here, so it can't be asked")
+                self._ask_spotdl(ln, answer)
+                if ln.exit_code == GONE and ln.st is None:
+                    found.gone = known is not None
+                    found.error = "" if known else "There is no such playlist: deleted, private, or a wrong link"
+                elif self._never_listed(ln):
+                    ln.searched = True
+                    found.tidied = self._read(ln, spotify_page.read_songs(url))
+                elif ln.st is None:
+                    found.error = "spotdl didn't list its songs"
+            if known is not None:
+                ln.name = known.summary()["name"] or ln.name
+        except Exception as e:
+            found.error = str(e) or type(e).__name__
+        found.name = ln.name
+        if ln.st is not None and not found.error:
+            found.st, found.folder = ln.st, ln.folder
+            found.todo = [t for t in ln.st.ordered() if t.get("status") not in SETTLED]
+        return found
+
     # ── spotdl's run ─────────────────────────────────────────────────
+
+    def _ask_spotdl(self, ln: _Link, answer: Callable[[list[dict[str, Any]]], dict[str, Any]]) -> None:
+        began = time.monotonic()
+        self._spotdl(ln, answer)
+        # In the first real run one request to Spotify timed out, and all 67 songs were
+        # searched for instead, one by one. An hour later spotdl listed them in 10 s (#285).
+        if self._never_listed(ln) and spotdl_command() and not self._searched \
+                and time.monotonic() - began < AGAIN_WITHIN and not self.cancel.wait(AGAIN_AFTER):
+            self.logger.warning("🔁 spotdl stopped before it had listed the songs. Trying it once more")
+            self._spotdl(ln, answer)
 
     def _download(self, ln: _Link) -> None:
         """spotdl, then the songs it gave up on. A crash in here still leaves
         songs on disk, so it's logged and the link is settled all the same."""
         try:
-            began = time.monotonic()
-            self._spotdl(ln)
-            # In the first real run one request to Spotify timed out, and all 67 songs were
-            # searched for instead, one by one. An hour later spotdl listed them in 10 s (#285).
-            if self._never_listed(ln) and spotdl_command() and not self._searched \
-                    and time.monotonic() - began < AGAIN_WITHIN and not self.cancel.wait(AGAIN_AFTER):
-                self.logger.warning("🔁 spotdl stopped before it had listed the songs. Trying it once more")
-                self._spotdl(ln)
+            self._ask_spotdl(ln, lambda songs: self._answer(ln, songs))
             if self.cancel.is_set() or ln.refused:
                 return
             if ln.st is not None:
@@ -203,9 +254,8 @@ class SpotifyLane:
             self.logger.error(f"💥 {PROVIDER} error on {ln.url}: {e}")
             ln.exit_code = 1
 
-    def _spotdl(self, ln: _Link) -> None:
-        ln.exit_code, ln.errors_file = self.downloader.download(
-            ln.url, on_progress=self._emit(ln), on_songs=lambda songs: self._answer(ln, songs))
+    def _spotdl(self, ln: _Link, answer: Callable[[list[dict[str, Any]]], dict[str, Any]]) -> None:
+        ln.exit_code, ln.errors_file = self.downloader.download(ln.url, on_progress=self._emit(ln), on_songs=answer)
         ln.ended = time.time()
         if ln.exit_code not in (0, 130, GONE):
             self.logger.warning(f"spotdl exited with code {ln.exit_code}")
@@ -248,21 +298,28 @@ class SpotifyLane:
         self._search(ln, [(t.get("id") or "", t) for t in map(by_key.get, ln.todo) if t is not None])
         ln.ended = time.time()
 
-    def _prepare(self, ln: _Link, songs: list[dict[str, Any]]) -> dict[str, Any]:
-        """spotdl has read the playlist and handed over its songs (see
-        spotdl_runner.py). Get everything ready, and say which it can skip."""
+    def _read(self, ln: _Link, songs: list[dict[str, Any]]) -> TidyReport:
+        """The playlist's songs are known: bring its folder, record and files in line."""
         own_folder = self.downloader.folder_for(songs, ln.kind)
         ln.name = self.downloader.list_name(songs, ln.kind, ln.name)
         ln.tracks = self.downloader.tracks_from_songs(songs, ln.kind)
         before = self.store.open(PROVIDER, ln.url)
-        known = not before.is_new
-        if ln.searched and known:
+        if ln.searched and not before.is_new:
             # The page is only good for what it adds. Its name for the playlist could
             # differ from spotdl's in a space, which is another folder.
             own_folder = before.folder or own_folder
             ln.tracks = with_known(ln.tracks, before.ordered(), numbered=ln.kind == "playlist")
-        st, tidied = self._open_record(ln, own_folder)
-        ln.st = st                  # from here on _settle has something to put right
+        ln.st, tidied = self._open_record(ln, own_folder)       # from here on _settle has something to put right
+        ln.own_folder = own_folder
+        return tidied
+
+    def _prepare(self, ln: _Link, songs: list[dict[str, Any]]) -> dict[str, Any]:
+        """spotdl has read the playlist and handed over its songs (see
+        spotdl_runner.py). Get everything ready, and say which it can skip."""
+        known = not self.store.open(PROVIDER, ln.url).is_new
+        tidied = self._read(ln, songs)
+        st = ln.st
+        assert st is not None
         copied = self._copy_duplicates(st, ln.folder)
         if self.cancel.is_set():
             return {"abort": True}          # nothing will be downloaded, so nothing has to make room
@@ -283,7 +340,7 @@ class SpotifyLane:
         self.progress.link_metadata(PROVIDER, ln.url, ui_tracks(st, failed="failed"))
         # Where spotdl would write by itself, unless told otherwise. That isn't
         # always own_folder, which can be an older run's spelling of the name.
-        spotdls = self.downloader.spotdls_folder(songs) or own_folder
+        spotdls = self.downloader.spotdls_folder(songs) or ln.own_folder
         return {"skip": self.downloader.to_skip(st, ln.tracks, ln.stuck),
                 **({"folder": ln.folder} if ln.folder != spotdls else {})}
 

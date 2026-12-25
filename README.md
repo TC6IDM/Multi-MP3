@@ -106,6 +106,8 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 | `GET` / `PUT` | `/api/links` | links.txt as text and as entries (with each playlist's sync state). `PUT` takes `{text}` or `{entries}`, plus the `version` that `GET` gave: 409 if the file has changed since |
 | `POST` | `/api/links/parse` | Count the links in unsaved text |
 | `POST` | `/api/links/check` | What pasted links lead to: name, songs and cover (Spotify's come with the first run) |
+| `POST` | `/api/preview` | What such a run would do, changing nothing; takes the same as `/api/jobs` |
+| `GET` / `DELETE` | `/api/preview/{id}` | How far that is and what it found / stop it |
 | `POST` | `/api/jobs` | Start (or queue) a run: `{links, providers, speed, quality, format}` |
 | `GET` | `/api/jobs`, `/api/jobs/{id}` | History / one run |
 | `DELETE` | `/api/jobs/{id}` | Stop the running job and pause the queue, or remove a queued one |
@@ -149,6 +151,7 @@ python main.py [input] [output] [options]
 | `--max-workers N` | per speed | Tracks (SoundCloud/YouTube/Apple Music) or playlists (Spotify) each provider works on at once |
 | `--providers ...` | `all` | Any of `spotify`, `applemusic`, `youtube`, `soundcloud`, `all` |
 | `--tui` | off | Rich progress bars in the terminal, with the song and pace of each provider |
+| `--dry-run` | — | Say what a run would download, copy, rename and move to `_removed/`, and stop. Reads the playlists online; downloads and changes nothing |
 | `--status` | — | Show what every playlist has and still needs, and stop. Asks nobody online |
 | `--skip-if-busy` | — | Do nothing if a run is already going on in that folder. For a run on a schedule |
 | `--reset KEY\|URL` | — | Have the next run download that playlist again, and stop. A link, or the key that `--status` shows |
@@ -373,6 +376,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── health.py                 # failure trends → "update yt-dlp" advice
 │   ├── links.py                  # links.txt ↔ the Links tab, keeping its shape
 │   ├── link_check.py             # What a link leads to, before it is added
+│   ├── preview.py                # What a run would do, worked out in a copy (--dry-run)
 │   ├── settings.py               # speed presets + environment overrides
 │   ├── event_bus.py              # replayable event log behind the live stream
 │   ├── events.py                 # the types of event it carries

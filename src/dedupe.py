@@ -128,6 +128,24 @@ class DoneIndex:
         return len(self._files)
 
 
+def find_copy(index: DoneIndex, st: PlaylistState, t: dict[str, Any], folder: str) -> tuple[str, Any, Path] | None:
+    """Where this track can be copied from: (the service, its id there, the file).
+    None when it has to be downloaded."""
+    if not folder or t.get("refresh"):
+        return None                       # refresh: reset, so download it, don't copy the old one in
+    source, source_id = st.provider, t.get("id")
+    src = index.find(source, source_id, not_in=st.root / folder)
+    if src is None:
+        # The song can be in this very playlist a second time
+        src = index.find(source, source_id)
+        if src is None or st.owner_of(src) in (None, t["key"]):
+            other = index.find_song(t) if source != "spotify" else None
+            if other is None:
+                return None
+            source, (source_id, src) = "spotify", other
+    return source, source_id, src
+
+
 def copy_duplicate(index: DoneIndex, st: PlaylistState, t: dict[str, Any], folder: str,
                    logger: logging.Logger, save: bool = True) -> tuple[Path, Path] | None:
     """Copy a track in from another playlist that already has it, and record it
@@ -138,19 +156,11 @@ def copy_duplicate(index: DoneIndex, st: PlaylistState, t: dict[str, Any], folde
     their real album, so there only the name and the sort title are this
     playlist's own.
     """
-    if not folder or t.get("refresh"):
-        return None                       # refresh: reset, so download it, don't copy the old one in
+    found = find_copy(index, st, t, folder)
+    if found is None:
+        return None
+    source, source_id, src = found
     target_dir = st.root / folder
-    source, source_id = st.provider, t.get("id")
-    src = index.find(source, source_id, not_in=target_dir)
-    if src is None:
-        # The song can be in this very playlist a second time
-        src = index.find(source, source_id)
-        if src is None or st.owner_of(src) in (None, t["key"]):
-            other = index.find_song(t) if source != "spotify" else None
-            if other is None:
-                return None
-            source, (source_id, src) = "spotify", other
     plan = plan_for(st, t, suffix=src.suffix)      # copied in the format it has
     if target_dir / (plan.name or src.name) == src:
         return None

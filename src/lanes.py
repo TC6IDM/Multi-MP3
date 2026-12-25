@@ -6,11 +6,28 @@ from __future__ import annotations
 
 import logging
 import time
+from dataclasses import dataclass, field
 from typing import Any
 
 from src.models import CODE_CANCELLED, CODE_OK, CODE_PARTIAL
 from src.state import DONE, FAILED, PENDING, UNAVAILABLE, PlaylistState, StateStore, playlist_key
+from src.tidy import TidyReport
 from src.tui import DownloadProgress
+
+
+@dataclass
+class Planned:
+    """What a run would do for one playlist, from a lane's plan() (src/preview.py)."""
+    provider: str
+    link: str
+    name: str
+    gone: bool = False                  # at the source: a run skips it
+    error: str = ""                     # why there is no telling
+    st: PlaylistState | None = None     # the record as the run would have it before the first download
+    folder: str = ""
+    todo: list[dict[str, Any]] = field(default_factory=list)    # the songs it doesn't have
+    again: int = 0                      # unavailable ones it would ask for once more
+    tidied: TidyReport | None = None
 
 
 def ui_tracks(st: PlaylistState, failed: str = "pending") -> list[dict[str, Any]]:

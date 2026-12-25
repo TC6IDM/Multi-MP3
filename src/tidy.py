@@ -13,7 +13,7 @@ import logging
 import os
 import re
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -30,6 +30,7 @@ class TidyReport:
     restored: int = 0      # songs back in the playlist, moved out of _removed/
     swept: int = 0         # stray numbered files no track owns, into _removed/
     separated: int = 0     # files another playlist owns too, copied out of its folder
+    out: list[str] = field(default_factory=list)       # the names of what was moved into _removed/
 
     def note(self) -> str:
         parts = []
@@ -303,6 +304,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
         st.note_removed(key, file=new)
         moved(path, new)
         report.removed += 1
+        report.out.append(name)
 
     number_key = "file_index" if st.provider == "spotify" else "index"
     tracks = st.ordered()
@@ -415,6 +417,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
                     stray = _move(dst, removed_dir / dst.name)
                     moved(dst, stray)
                     report.swept += 1
+                    report.out.append(dst.name)
                 except OSError as e:
                     warn(f"⚠️ Couldn't move {dst.name} out of the way: {e}")
                     go_home(key, src)
@@ -454,6 +457,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
                 continue
             moved(path, new)
             report.swept += 1
+            report.out.append(path.name)
     if parked or report.renamed or report.removed or report.restored or report.swept or report.separated:
         st.save()
     return report

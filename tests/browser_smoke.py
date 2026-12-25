@@ -321,6 +321,40 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     if page.locator("#run-quality").is_visible():
         problems.add("a quality to choose for AAC, which has none")
 
+    problems.where = f"{view}, a preview of the run"
+    plan = {"provider": "youtube", "link": "a", "name": "Live Sessions", "state": "ok", "nothing": False,
+            "download": 12, "details": "12 to download", "songs": [f"Quiet Harbour {i}" for i in range(10)],
+            "removed": ["Neon Tides"]}
+    said = {"id": "p1", "error": "", "stopped": False, "asked": 2, "summary": "Download 12 songs, about 45 MB."}
+    asked: list[str] = []
+
+    def preview(route):
+        asked.append(route.request.method)
+        done = asked.count("GET") > 0
+        route.fulfill(json={**said, "running": not done,
+                            "playlists": [plan, {**plan, "link": "b", "nothing": True}][:1 + done]})
+
+    page.route("**/api/preview**", preview)
+    page.get_by_role("button", name="Preview", exact=True).click()
+    page.get_by_text("Reading your playlists: 1 of 2. Nothing is downloaded.").wait_for()
+    page.locator("summary.preview-row").click()
+    page.get_by_text("Download 12 songs, about 45 MB.").wait_for()
+    page.get_by_text("1 playlist is up to date").wait_for()
+    page.get_by_text("and 2 more", exact=True).wait_for()       # still open, with the songs named
+    page.get_by_text("To _removed: Neon Tides").wait_for()
+    fits(page, problems)
+    big_enough(page, "summary.preview-row, #btn-preview", 40, problems)
+    page.locator("#run-settings").click()
+    if page.locator("#run-preview").is_visible() or not page.locator("#run-options").is_visible():
+        problems.add("the settings don't take the preview's place")
+    page.locator("#run-settings").click()
+    page.get_by_role("button", name="Preview", exact=True).click()
+    page.locator("#run-preview summary").wait_for()
+    page.get_by_role("button", name="Close preview").click()
+    if page.locator("#run-preview").is_visible() or asked[-1] != "DELETE":
+        problems.add(f"the preview isn't closed: {asked}")
+    page.unroute("**/api/preview**")
+
     problems.where = f"{view}, the text editor"
     visit(page, f"{base}/#links", TABS["links"], problems)
     page.locator("#raw-editor summary").click()

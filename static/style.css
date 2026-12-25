@@ -335,6 +335,24 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 }
 .run-options { flex: 1 1 100%; display: grid; gap: 14px; max-height: 55vh; overflow-y: auto; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .run-options[hidden] { display: none; }
+.run-preview { gap: 8px; }
+.preview-head { display: flex; align-items: center; justify-content: space-between; }
+.preview-head h2 { font-size: 1.05rem; }
+.run-preview > p { font-size: 0.88rem; }
+.preview-row {
+  display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 16px; gap: 2px 12px; align-items: center;
+  min-height: 38px; padding: 6px 0; border-top: 1px solid var(--line); list-style: none;
+}
+summary.preview-row { cursor: pointer; }
+summary.preview-row:hover { background: var(--hover); }
+summary.preview-row::-webkit-details-marker { display: none; }
+details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
+.preview-row > .icon { width: 16px; height: 16px; color: var(--text-3); }
+.preview-row > .icon.ok { color: var(--ok); }
+.preview-row > .icon.warn { color: var(--warn); }
+.preview-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview-row > .muted { font-size: 0.88rem; }
+.preview-songs { margin: 0; padding: 0 0 10px 30px; list-style: none; color: var(--text-2); font-size: 0.88rem; line-height: 1.6; overflow-wrap: anywhere; }
 .run-option { display: grid; grid-template-columns: 90px auto minmax(0, 1fr); gap: 6px 16px; align-items: center; }
 .run-option > strong { font: 600 0.88rem var(--font-ui); color: var(--text-2); }
 .run-option .segmented { justify-self: start; }
@@ -346,6 +364,8 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .run-settings strong { display: block; font: 650 0.98rem/1.3 var(--font-ui); color: var(--text); }
 .run-settings .muted { display: block; font-size: 0.88rem; }
 .run-settings[aria-expanded="true"] .icon { transform: rotate(180deg); }
+#btn-preview { margin-left: auto; margin-right: -8px; min-height: 42px; }
+#btn-preview:not([hidden]) + .btn-primary { margin-left: 0; }
 .run-bar .btn-primary { margin-left: auto; min-height: 42px; padding: 5px 20px; font-size: 1rem; }
 /* "Download 13 playlists" over "from YouTube, SoundCloud and Spotify": the
    sources on one line beside it pushed the button onto a row of its own. */
@@ -656,6 +676,10 @@ main.has-player { padding-bottom: var(--player-room); }
   .btn-from { display: none; }
   .segmented span { padding: 5px 9px; }
   .run-bar .btn-primary { flex: 1; min-width: 0; min-height: 44px; margin-left: 0; padding: 4px 12px; }
+  #btn-preview { margin: 0; min-height: 44px; }
+  .preview-row { grid-template-columns: 18px minmax(0, 1fr) 16px; }
+  .preview-row > .muted { grid-column: 2; grid-row: 2; }
+  .preview-row > .icon:last-child:not(:first-child) { grid-column: 3; grid-row: 1; }
   .pl-line { grid-template-columns: var(--toggle-col) minmax(0, 1fr) var(--toggle-col); row-gap: 6px; }
   .pl-line .progress { grid-column: 2 / 3; grid-row: 2; }
   .track-list, .pl-log-pane { margin-left: 0; }
@@ -692,11 +716,14 @@ main.has-player { padding-bottom: var(--player-room); }
 }
 
 @media (max-width: 360px) {
+  .run-bar .btn { padding-inline: 8px; font-size: 0.92rem; }     /* "Download 13 playlists" beside Preview */
+  #btn-start .icon { display: none; }
   .table tr { grid-template-columns: 7.5rem minmax(0, 1fr); }
   .tab { padding-inline: 5px; font-size: 0.88rem; }
 }
 
 @media (pointer: coarse) {
+  .preview-row { min-height: 44px; }
   .btn, .tab, input[type="text"], input[type="search"], .add-link textarea { min-height: 44px; }
   .add-link textarea { padding-block: 11px; }
   .run-old button { min-height: 44px; margin-block: -10px; }

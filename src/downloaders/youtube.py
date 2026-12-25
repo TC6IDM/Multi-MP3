@@ -13,7 +13,7 @@ from yt_dlp.utils import DownloadCancelled
 from src.downloaders import sponsorblock
 from src.downloaders.sponsorblock import open_ydl
 from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine, classify, with_cookies
-from src.layout import ytdlp_cache
+from src.layout import real_place, ytdlp_cache
 from src.match import Candidate, Scored, Want, best
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import Audio, Lane, read_env
@@ -35,7 +35,7 @@ def youtube_cookies(output_dir: Path, logger: logging.Logger | None = None) -> s
     if not wanted:
         return ""
     why = "there is no such file"
-    for path in (Path(wanted).expanduser(), output_dir / wanted):
+    for path in (Path(wanted).expanduser(), real_place(output_dir) / wanted):
         try:
             text = path.read_text(encoding="utf-8-sig")
         except FileNotFoundError:
