@@ -45,7 +45,7 @@
   </form>
 
   <div id="link-list" class="link-list" role="list" aria-label="Playlists"></div>
-  <p id="links-empty" class="empty" hidden>No playlists yet. Paste a link above.</p>
+  <div id="links-empty" hidden></div>
 
   <details id="raw-editor" class="raw-editor">
     <summary>Edit links.txt as text</summary>
@@ -62,7 +62,7 @@
   <div id="env-warnings"></div>
 
   <p id="songs-in" class="songs-in" hidden>Songs are saved in <strong id="songs-folder"></strong></p>
-  <div class="run-bar">
+  <div id="run-bar" class="run-bar">
     <fieldset id="provider-chips">
       <legend>From</legend>
     </fieldset>
@@ -105,6 +105,7 @@
       <button id="btn-reset-all" class="btn btn-ghost-danger" type="button"><svg class="icon" aria-hidden="true"><use href="#i-rotate"/></svg>Reset all</button>
     </div>
   </div>
+  <div id="first-steps" class="first-steps" hidden></div>
   <div id="failed-report" class="report" hidden></div>
   <div id="file-list"><p class="empty">Loading…</p></div>
 </section>
@@ -451,7 +452,8 @@ async function pollStatus() {
   lastStatus = s;
   renderEnvWarnings(s);
   setText($('songs-folder'), s.songs_folder);
-  $('songs-in').hidden = !s.songs_folder;
+  document.querySelectorAll('.steps strong').forEach(el => setText(el, s.songs_folder));
+  renderNoLinks();
   renderQueue(s.queue || [], s.queue_paused);
   // Opened on System, that tab draws before the first poll has answered.
   if (!$('panel-system').hidden) renderNotifyButton();
@@ -617,6 +619,66 @@ function saveEntries({ rerender } = {}) {
   return saving;
 }
 
+// ── The first run (#32) ─────────────────────────────────────────────────
+// The same three steps twice: in Links while it is empty, and once in the Library
+// when the first songs are there. Only for who began here with nothing: the flag is
+// set by the empty list, so nobody's existing library gets the card.
+
+function buildSteps(at) {
+  const list = mk('ol', 'steps');
+  const step = (n, name, title, text) => {
+    const li = mk('li', n < at ? 'done' : n === at ? 'now' : '');
+    if (n === at) li.setAttribute('aria-current', 'step');
+    const head = mk('h2');
+    head.append(icon(n < at ? 'check' : name), mk('span', '', title));
+    if (n < at) head.appendChild(mk('span', 'sr-only', ' (done)'));
+    li.append(head, text);
+    list.appendChild(li);
+    return li;
+  };
+  const logos = mk('div', 'steps-logos');
+  for (const p of PROVIDER_ORDER) {
+    const logo = brandMark(p, 20);
+    logo.setAttribute('role', 'img');
+    logo.setAttribute('aria-label', PROVIDER_BRANDS[p].label);
+    logo.removeAttribute('aria-hidden');
+    logos.appendChild(logo);
+  }
+  step(1, 'plus', 'Paste a playlist', mk('p', '', 'The share link of a playlist or an album. A private playlist has to be shared first.')).appendChild(logos);
+  const where = mk('p', '', 'Each playlist becomes a folder of numbered, tagged songs in ');
+  where.append(mk('strong', '', (lastStatus && lastStatus.songs_folder) || 'your songs folder'), '. Later runs only fetch what’s new.');
+  step(2, 'down', 'Download it', where);
+  step(3, 'phone', 'Put it on your iPhone', mk('p', '', 'Drag the folder into CopyTrans. Apple Music shows the playlist as an album, in the right order.'));
+  return list;
+}
+
+function firstRun(set) {
+  try {
+    if (set) localStorage.setItem('mm3-first-run', set);
+    return localStorage.getItem('mm3-first-run');
+  } catch (_) { return null; }         // private mode: no card, rather than one that keeps coming back
+}
+
+function renderNoLinks() {
+  const none = !!linksVersion && !linkEntries.length;
+  const root = $('links-empty');
+  if (none && !root.firstChild) root.appendChild(buildSteps(1));
+  if (none && !firstRun()) firstRun('started');
+  root.hidden = !none;
+  $('run-bar').hidden = none;           // nothing to download, and step 2 says where songs go
+  $('songs-in').hidden = none || !(lastStatus && lastStatus.songs_folder);
+}
+
+function renderFirstSteps() {
+  const root = $('first-steps');
+  root.hidden = !(firstRun() === 'started' && libItems.some(i => i.done));
+  if (root.hidden || root.firstChild) return;
+  const ok = mk('button', 'btn btn-sm', 'Got it');
+  ok.type = 'button';
+  ok.addEventListener('click', () => { firstRun('seen'); root.hidden = true; $('library-heading').focus(); });
+  root.append(buildSteps(3), ok);
+}
+
 function syncBadge(rec) {
   if (!rec || !rec.total) return ['pending', 'New'];
   if (rec.gone) return ['pending', 'Gone · files kept'];
@@ -627,7 +689,7 @@ function syncBadge(rec) {
 function renderLinks() {
   const root = $('link-list');
   root.textContent = '';
-  $('links-empty').hidden = linkEntries.length > 0;
+  renderNoLinks();
   linkEntries.forEach((e, i) => {
     // Every save swaps linkEntries for the server's copy, so the handlers
     // look their entry up when they run. Holding on to `e` meant that after
@@ -1630,6 +1692,7 @@ async function loadLibrary(force) {
     if (d.removed_files) totals += ` · ${plural(d.removed_files, 'removed song')} kept in _removed`;
     setText($('lib-totals'), totals);
   } catch (e) { toast(e.message, 'bad'); return; }
+  renderFirstSteps();
   renderLibrary();
   loadReportCount();
 }

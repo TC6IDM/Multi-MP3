@@ -119,12 +119,37 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
     page.unroute("**/api/jobs/demo-live/events")
 
 
+def first_run(page: Page, base: str, problems: Problems) -> None:
+    """Nothing in Links: what to do, and in the Library once more, until it is closed."""
+    visit(page, f"{base}/#library", TABS["library"], problems)
+    if page.locator("#first-steps").is_visible():
+        problems.add("a library that was there already gets the steps of a first run")
+    page.route("**/api/links", lambda r: r.fulfill(json={"entries": [], "text": "", "parsed": {}, "version": "none"}))
+    page.goto("about:blank")
+    page.goto(f"{base}/#links")
+    page.get_by_role("heading", name="Put it on your iPhone").wait_for()
+    page.locator(".steps strong", has_text="downloads").wait_for()
+    if page.locator("#run-bar").is_visible():
+        problems.add("there is nothing to download, and a button to do it")
+    fits(page, problems)
+    page.unroute("**/api/links")
+    visit(page, f"{base}/#library", TABS["library"], problems)
+    page.get_by_role("heading", name="Download it (done)").wait_for()
+    page.get_by_role("button", name="Got it").click()
+    visit(page, f"{base}/#library", TABS["library"], problems)
+    if page.locator("#first-steps").is_visible():
+        problems.add("the steps are back after they were closed")
+
+
 def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     for tab, filled in TABS.items():
         problems.where = f"{view}, {tab}"
         visit(page, f"{base}/#{tab}", filled, problems)
         if page.locator(f"#tab-{tab}").get_attribute("aria-selected") != "true":
             problems.add("isn't the open tab")
+
+    problems.where = f"{view}, the first run"
+    first_run(page, base, problems)
 
     problems.where = f"{view}, a run"
     pretend_run(page, base, problems)

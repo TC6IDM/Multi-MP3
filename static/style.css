@@ -227,7 +227,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 /* ── Links ── */
 
 .add-link { display: grid; grid-template-columns: 1fr minmax(120px, 220px) auto; gap: 8px; margin-bottom: 16px; }
-.link-list { border-top: 1px solid var(--line); }
+.link-list:not(:empty) { border-top: 1px solid var(--line); }
 .link-row {
   display: grid; grid-template-columns: auto 18px minmax(0, 1fr) auto auto;
   align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line);
@@ -264,6 +264,18 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .switch input:checked + span { background: var(--accent); }
 .switch input:checked + span::after { transform: translateX(16px); }
 .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The first run: what to do, in three steps */
+.steps { list-style: none; margin: 20px 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
+.steps li { border-top: 2px solid var(--line-strong); padding-top: 14px; color: var(--text-2); }
+.steps .now { border-color: var(--accent); }
+.steps .done { border-color: var(--ok); }
+.steps h2 { display: flex; align-items: center; gap: 8px; color: var(--text); margin-bottom: 6px; }
+.steps .done .icon { color: var(--ok); }
+.steps strong { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.steps-logos { display: flex; gap: 12px; margin-top: 12px; }
+.first-steps { margin-bottom: 28px; }
+.first-steps .steps { margin-top: 0; }
 
 .raw-editor { margin-top: 20px; }
 .raw-editor summary { cursor: pointer; color: var(--text-2); font: 600 0.9rem var(--font-ui); padding: 6px 0; }
@@ -561,6 +573,7 @@ main.has-player { padding-bottom: var(--player-room); }
   .tabs { gap: 0; justify-content: space-between; scroll-snap-type: x mandatory; }   /* five tabs and a number fit 390px */
   .tab { padding: 12px 8px; scroll-snap-align: start; }
   main { padding-top: 24px; }
+  .steps { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .add-link { grid-template-columns: 1fr auto; }
   .add-link #add-label { grid-column: 1 / -1; grid-row: 2; }
   .link-row { grid-template-columns: auto 18px minmax(0, 1fr) auto; row-gap: 2px; padding: 8px 0; }
