@@ -104,6 +104,7 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
     if "Paper Hearts" not in page.locator("#provider-accordion").inner_text():
         problems.add("an opened playlist doesn't list its songs")
     fits(page, problems)
+    big_enough(page, "#panel-live button, #panel-live summary", 44, problems)
     page.unroute("**/api/status")
     page.unroute("**/api/jobs/demo-live/events")
 
@@ -123,11 +124,17 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.locator("#raw-editor summary").click()
     if "http" not in page.locator("#links-input").input_value():
         problems.add("links.txt isn't in it")
+    big_enough(page, "[role=tab], #panel-links :is(button, summary, input[type=text])", 44, problems)
+    big_enough(page, ".chip, .segmented span", 40, problems)
 
     problems.where = f"{view}, the failed tracks"
     visit(page, f"{base}/#library", TABS["library"], problems)
     page.locator("#btn-report").click()
     page.locator("#failed-report a").first.wait_for()
+    if (page.locator("#failed-count").bounding_box() or {"height": 99})["height"] > 24:
+        problems.add("the number on the Library tab is broken over two lines")
+    if page.locator(".tabs").evaluate("e => e.scrollWidth > e.clientWidth"):
+        problems.add("the tabs don't all fit")
     if not page.get_by_role("tab", name=re.compile(r"^Library ?, \d+ failed tracks$")).count():
         problems.add("the Library tab doesn't say what its number is")
     names = page.locator("#failed-report .report-track a").evaluate_all("els => els.map(e => e.ariaLabel)")
@@ -139,6 +146,7 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     problems.where = f"{view}, a question"
     page.locator("#btn-reset-all").click()
     page.locator("dialog[open]").wait_for()
+    big_enough(page, "dialog button, #panel-library button", 44, problems)
     page.keyboard.press("Escape")               # and never OK
 
     problems.where = f"{view}, a playlist's page"

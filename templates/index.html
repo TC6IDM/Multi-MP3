@@ -1732,7 +1732,7 @@ function renderReport(report) {
       const row = mk('div', 'report-track');
       row.appendChild(mk('span', 'num', String(t.index)));
       const song = [(t.artists || [])[0], t.title].filter(Boolean).join(' – ');
-      row.appendChild(mk('span', '', song));
+      row.appendChild(mk('span', 'report-song', song));
       for (const [url, site] of [[t.youtube_url, 'YouTube'], [t.soundcloud_url, 'SoundCloud']]) {
         const a = extLink(url, site);
         a.setAttribute('aria-label', `Search ${site} for ${song} (opens in a new tab)`);

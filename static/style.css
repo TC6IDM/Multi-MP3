@@ -164,7 +164,7 @@ input, button, select, textarea { font: inherit; color: inherit; }
 .tabs { display: flex; gap: 4px; margin-left: auto; }
 .tab {
   background: none; border: 0; cursor: pointer;
-  font: 600 0.95rem var(--font-ui); color: var(--text-3);
+  font: 600 0.95rem var(--font-ui); color: var(--text-3); white-space: nowrap;
   padding: 18px 10px 16px; border-bottom: 2px solid transparent;
   transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease);
 }
@@ -173,6 +173,7 @@ input, button, select, textarea { font: inherit; color: inherit; }
 .tab .count {
   font: 600 0.72rem var(--font-num); color: var(--accent-ink); background: var(--accent);
   border-radius: 999px; padding: 1px 6px; margin-left: 4px; vertical-align: 1px;
+  display: inline-block; position: relative;      /* or its hidden words break the pill in two */
 }
 
 /* ── Panels ── */
@@ -521,7 +522,8 @@ main.has-player { padding-bottom: var(--player-room); }
 @media (max-width: 760px) {
   .topbar-inner { flex-wrap: wrap; gap: 0 14px; padding-top: 8px; }
   .tabs { margin-left: 0; width: 100%; overflow-x: auto; scrollbar-width: none; }
-  .tab { padding: 12px 10px; }
+  .tabs { gap: 0; justify-content: space-between; }      /* five tabs and a number fit 390px */
+  .tab { padding: 12px 8px; }
   main { padding-top: 24px; }
   .add-link { grid-template-columns: 1fr auto; }
   .add-link #add-label { grid-column: 1 / -1; grid-row: 2; }
@@ -536,6 +538,10 @@ main.has-player { padding-bottom: var(--player-room); }
   .trk-artist { display: none; }
   .lib-row { grid-template-columns: 48px minmax(0, 1fr); }
   .lib-row .progress, .lib-row .lib-actions { grid-column: 1 / -1; }
+  /* The song on its own line, what to do about it under it */
+  .report-track { gap: 0 12px; }
+  .report-track .report-song { flex: 1 0 calc(100% - 40px); }
+  .report-song + a { margin-left: 40px; }
   .lib-actions { justify-content: flex-start; }
   .lib-tools { width: 100%; margin-left: 0; }
   .lib-tools input[type="search"] { flex: 1; width: auto; }
@@ -554,6 +560,9 @@ main.has-player { padding-bottom: var(--player-room); }
   .btn, .tab, input[type="text"], input[type="url"], input[type="search"] { min-height: 44px; }
   .icon-btn { width: 44px; height: 44px; }
   .chip, .segmented span { min-height: 40px; display: inline-flex; align-items: center; }
+  .link-row .link-label { min-height: 44px; }
+  .lane-toggle { min-height: 44px; }
+  .raw-editor summary, .run-log summary { padding: 12px 0; line-height: 20px; }
   .report-track a { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
   .switch { width: 44px; height: 26px; }
   .switch span::after { width: 20px; height: 20px; }

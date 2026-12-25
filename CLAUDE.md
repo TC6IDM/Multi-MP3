@@ -177,7 +177,7 @@ caps the log lines. Add a new type there and to `handleLiveEvent`; the tests che
 - **Accessibility:** expanders are `<button aria-expanded aria-controls>`, tabs
   are a real `tablist` with arrow keys, status changes go through
   `#run-status` / `announce()`, failure reasons are visible text (not
-  tooltips), touch targets ≥44px on coarse pointers. Lighthouse a11y is 100.
+  tooltips), touch targets ≥44px on coarse pointers (the From and speed chips 40px; `tests/browser_smoke.py` measures them). Lighthouse a11y is 100.
 
 ### Design system (`static/style.css`)
 
