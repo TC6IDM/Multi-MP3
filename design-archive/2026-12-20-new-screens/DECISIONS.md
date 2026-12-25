@@ -75,3 +75,4 @@ rules, after the A · Tidy build (#257), which they sit on. The mock's code is a
 | 14 | Q1, names and places | #206 | As drawn. The number is the one in the file's name, the song's place in the playlist, so a missing song leaves a gap |
 | 15 | Q1, what is missing | #207 | As drawn. "9 failed" and "4 gone at the source" are links to the Missing filter. The third button is the Library's: Resume, Check for new or Check again |
 | 16 | Q1, a song's tags | #43 | As drawn, read from the file when the row is opened. Track says "3", not "3 of 95": the file holds no total for a playlist (an album from Spotify does). On a phone the size moves into the details |
+| 17 | Q1, songs from YouTube | #39 | As drawn, and "It may be the wrong song" when the AcoustID check doubted it. No mark in an Apple Music playlist, where every song comes from YouTube. A song from its own service gets no From line: a copy from another playlist may have come from elsewhere |

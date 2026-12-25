@@ -405,6 +405,7 @@ def show_playlist(name: str):
         return page
     songs = playlist_page.rows(DEFAULT_OUTPUT, files, records)
     counts = Counter(s.status for s in songs)
+    counts["found"] = sum(s.found for s in songs)
     total_mb = round(sum(s.size for s in songs) / (1024 * 1024))
     top, _, left = name.partition("/")
     if top.casefold() == REMOVED_DIR.casefold():

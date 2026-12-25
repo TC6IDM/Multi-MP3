@@ -132,3 +132,33 @@ def test_only_songs_have_tags_to_ask_for(client):  # noqa: F811
     assert client.get("/api/files/Mix/%280001%29%20One.m4a/tags").json()["tags"][0] == ["Title", "Not set"]
     for path in ("Mix/cover.jpg", "Mix/gone.m4a", ".state/x.mp3", "../x.mp3"):
         assert client.get(f"/api/files/{path.replace('/', '%2F')}/tags").status_code == 404, path
+
+
+MATCH = {"url": "https://www.youtube.com/watch?v=abc", "title": "One (Official Audio)", "channel": "Up", "score": 0.94}
+
+
+def test_a_song_from_the_youtube_search_is_marked_with_its_video(client):  # noqa: F811
+    st = library(web_app.DEFAULT_OUTPUT, ("One", "(0001) One.m4a", DONE), ("Two", "(0002) Two.m4a", DONE))
+    st.note("1", match=MATCH)
+    st.save()
+    page = client.get("/playlist/Mix").text
+    assert page.count(" data-youtube>") == page.count('class="song-tag"') == 1
+    assert 'From YouTube <span class="num">1</span>' in page and "Missing" not in page
+    assert f'href="{MATCH["url"]}" target="_blank" rel="noopener noreferrer">One (Official Audio)</a>' in page
+    assert "94% match" in page and "wrong song" not in page
+
+    st.note("1", match={**MATCH, "url": "javascript:alert(1)", "heard": {"as": "Another <One>"}})
+    st.save()
+    page = client.get("/playlist/Mix").text
+    assert "javascript:" not in page and "sounds like “Another &lt;One&gt;”" in page
+
+
+def test_an_apple_music_playlist_isnt_all_marks(tmp_path):
+    st = StateStore(tmp_path).open("applemusic", "https://music.apple.com/us/playlist/mix/pl.1")
+    st.update_meta(name="Mix", folder="Mix")
+    st.sync_tracks([{"key": "1", "id": "1", "index": 1, "title": "One", "artists": ["A"]}])
+    (tmp_path / "Mix").mkdir()
+    (tmp_path / "Mix" / "(0001) One.m4a").write_bytes(b"x")
+    st.mark("1", DONE, file=tmp_path / "Mix" / "(0001) One.m4a", match=MATCH)
+    [row] = shown(tmp_path)
+    assert row.video and row.video["percent"] == 94 and not row.found

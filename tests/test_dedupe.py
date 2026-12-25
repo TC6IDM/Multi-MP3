@@ -5,6 +5,7 @@ import pytest
 from mutagen.id3 import ID3, TALB, TIT2, TPE1, TPOS, TRCK
 
 from src.dedupe import DoneIndex, copy_duplicate, copy_track
+from src.naming import plan_for
 from src.state import DONE, StateStore
 
 
@@ -235,3 +236,19 @@ def test_a_deleted_spotify_file_isnt_copied(tmp_path):
     src.unlink()
     st = _upload(tmp_path, **SONG)
     assert copy_duplicate(index, st, st.track("u1"), "Gym", logging.getLogger("t")) is None
+
+
+def test_a_copy_of_a_song_from_the_youtube_search_says_so_too(tmp_path):
+    match = {"url": "https://www.youtube.com/watch?v=abc", "title": "Paper Hearts", "channel": "Up", "score": 0.9}
+    _done(tmp_path, "spotify", "https://open.spotify.com/playlist/x", "Mix", SONG, "(0007) Paper Hearts.mp3")
+    st = StateStore(tmp_path).open("spotify", "https://open.spotify.com/playlist/x")
+    st.note("s1", match=match)
+    st.save()
+    other = StateStore(tmp_path).open("spotify", "https://open.spotify.com/playlist/y")
+    other.update_meta(name="Gym", folder="Gym")
+    other.sync_tracks([{"key": "u1", "id": "s1", "index": 3, **SONG}])
+    _, copy = _copy(tmp_path, other)
+    t = other.track("u1")
+    # And tagged like one, or the next run would write its tags again
+    assert t["match"] == match and str(ID3(copy)["TPE1"]) == "Mara Ellis, Juno"
+    assert t["tagged"] == plan_for(other, t).sig

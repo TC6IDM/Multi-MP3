@@ -47,6 +47,8 @@ class DoneIndex:
         # The same the other way around. Every rename used to look through all of
         # the library's songs, and the first tidy renames them all (#77).
         self._ids: dict[Path, set[tuple[str, str]]] = {}
+        # Which video a song came from, for the ones our own YouTube search found (#39)
+        self._matches: dict[tuple[str, str], dict[str, Any]] = {}
         # Spotify's songs by their length in seconds, to compare an upload with a few and not with all
         self._songs: dict[int, dict[str, tuple[Want, set[str]]]] = {}
         for st in store.everyone():
@@ -57,7 +59,7 @@ class DoneIndex:
         for t in st.ordered():
             path = st.file_path(t) if t.get("status") == DONE else None
             if path is not None and path.is_file():
-                self.add(st.provider, t.get("id"), path)
+                self.add(st.provider, t.get("id"), path, t.get("match"))
                 if st.provider == "spotify":
                     self._add_song(t)
 
@@ -98,12 +100,18 @@ class DoneIndex:
             return None
         return path
 
-    def add(self, provider: str, track_id: str | None, path: Path) -> None:
+    def add(self, provider: str, track_id: str | None, path: Path, match: dict[str, Any] | None = None) -> None:
         key = (provider, str(track_id))
         with self._lock:
-            if track_id and key not in self._files:
-                self._files[key] = path
+            if track_id and self._files.setdefault(key, path) == path:
                 self._ids.setdefault(path, set()).add(key)
+                self._matches.pop(key, None)
+                if match:
+                    self._matches[key] = match
+
+    def match_of(self, provider: str, track_id: str | None) -> dict[str, Any] | None:
+        with self._lock:
+            return self._matches.get((provider, str(track_id)))
 
     def drop(self, provider: str, track_id: str | None, path: Path) -> None:
         """Stop trusting a source that could not be copied or retagged (#72).
@@ -161,7 +169,10 @@ def copy_duplicate(index: DoneIndex, st: PlaylistState, t: dict[str, Any], folde
         return None
     source, source_id, src = found
     target_dir = st.root / folder
-    plan = plan_for(st, t, suffix=src.suffix)      # copied in the format it has
+    # A song from a YouTube search is one in every playlist: it is marked there, and tagged as one
+    match = index.match_of(source, source_id)
+    extra: dict[str, Any] = {"match": dict(match)} if match else {}
+    plan = plan_for(st, {**t, **extra}, suffix=src.suffix)      # copied in the format it has
     if target_dir / (plan.name or src.name) == src:
         return None
     try:
@@ -174,7 +185,8 @@ def copy_duplicate(index: DoneIndex, st: PlaylistState, t: dict[str, Any], folde
         return None
     replace_superseded(st, t["key"], dst)
     # Which song it is a copy of, for whoever wonders why it isn't the upload
-    extra = {"spotify_id": source_id} if source != st.provider else {}
+    if source != st.provider:
+        extra["spotify_id"] = source_id
     st.mark(t["key"], DONE, file=dst, save=save, tagged=plan.sig, **extra)
     return src, dst
 

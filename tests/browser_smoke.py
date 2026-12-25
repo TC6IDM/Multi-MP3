@@ -428,8 +428,13 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.get_by_role("button", name="All 18").click()
     if page.locator(".song:visible").count() != 18:
         problems.add("All doesn't show every song")
-    page.get_by_role("button", name=re.compile("^Details of ")).first.click()
-    page.locator(".song-more dt", has_text="Sorts as").wait_for()
+    opener = page.get_by_role("button", name=re.compile("^Details of ")).first
+    opener.dblclick()               # closed and open again before the first answer is in
+    opener.click()
+    page.locator(".song-more:visible dt", has_text="Sorts as").wait_for()
+    page.wait_for_load_state("networkidle")
+    if (n := page.locator(".song-more:visible dt", has_text="Sorts as").count()) != 1:
+        problems.add(f"a song opened twice quickly lists its tags {n} times")
     big_enough(page, ".song button", 44, problems)
     fits(page, problems)
     asked = []

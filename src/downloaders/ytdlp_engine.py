@@ -1056,7 +1056,7 @@ class YtDlpEngine:
         replace_superseded(st, item.key, path)
         st.mark(item.key, DONE, file=path, **ready.record)
         if self.done_index is not None:
-            self.done_index.add(self.provider, item.entry.get("id"), path)
+            self.done_index.add(self.provider, item.entry.get("id"), path, ready.record.get("match"))
         with self._lock:
             self._downloaded += 1
         return path
