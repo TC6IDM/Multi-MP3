@@ -147,7 +147,16 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.locator("#btn-reset-all").click()
     page.locator("dialog[open]").wait_for()
     big_enough(page, "dialog button, #panel-library button", 44, problems)
+    if "downloads" not in str(page.locator("dialog").evaluate("d => d.ariaDescribedByElements[0].textContent")):
+        problems.add("the question isn't read out, only its title")
     page.keyboard.press("Escape")               # and never OK
+
+    problems.where = f"{view}, after a reset"   # of the made-up library
+    page.locator('#file-list [data-act="reset"]').nth(2).click()
+    with page.expect_response(re.compile("/api/report/failed")):
+        page.locator("#confirm-ok").click()
+    if not page.evaluate("document.activeElement === document.querySelectorAll('#file-list [data-act=reset]')[2]"):
+        problems.add("the keyboard lost its place in the list")
 
     problems.where = f"{view}, a playlist's page"
     link = page.locator('#file-list a[href^="/playlist/"]').first.get_attribute("href")

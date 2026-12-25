@@ -95,7 +95,7 @@
 <!-- ── Library ── -->
 <section id="panel-library" role="tabpanel" aria-labelledby="tab-library" hidden>
   <div class="panel-head">
-    <h1>Library</h1>
+    <h1 id="library-heading" tabindex="-1">Library</h1>
     <span id="lib-totals" class="muted"></span>
     <div class="lib-tools">
       <label for="lib-search" class="sr-only">Search playlists</label>
@@ -163,7 +163,7 @@
 
 <div id="toasts" class="toasts" aria-live="polite"></div>
 
-<dialog id="confirm" aria-labelledby="confirm-title">
+<dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-body">
   <form method="dialog">
     <h2 id="confirm-title"></h2>
     <p id="confirm-body"></p>
@@ -1553,6 +1553,17 @@ async function loadLibrary(force) {
 
 function renderLibrary() {
   const root = $('file-list');
+  // Built again after every reset: without this the keyboard was back at the top
+  // of the page each time, 20 rows away (#204).
+  const at = root.contains(document.activeElement) && document.activeElement;
+  const back = at && { row: at.closest('.lib-row')?.dataset.key, what: at.dataset.act };
+  drawLibrary(root);
+  if (!back) return;
+  const row = [...root.children].find(r => back.row && r.dataset.key === back.row);
+  const buttons = row ? [...row.querySelectorAll('button:not([disabled])')] : [];
+  (buttons.find(b => b.dataset.act === back.what) || buttons[0] || $('library-heading')).focus();
+}
+function drawLibrary(root) {
   root.textContent = '';
   const q = $('lib-search').value.trim().toLowerCase();
   const items = q ? libItems.filter(i => (i.name || '').toLowerCase().includes(q) || (i.folder || '').toLowerCase().includes(q)) : libItems;
@@ -1563,10 +1574,19 @@ function renderLibrary() {
   }
   for (const it of items) root.appendChild(libraryRow(it));
 }
-$('lib-search').addEventListener('input', renderLibrary);
+let searchTimer = null;
+$('lib-search').addEventListener('input', () => {
+  renderLibrary();
+  clearTimeout(searchTimer);        // said once they stop typing, not at each letter
+  searchTimer = setTimeout(() => {
+    const n = $('file-list').querySelectorAll('.lib-row').length;
+    announce(n ? `${plural(n, 'playlist')} shown` : 'No playlists match that search');
+  }, 600);
+});
 
 function libraryRow(it) {
   const row = mk('div', 'lib-row');
+  row.dataset.key = `${it.provider || ''}/${it.key || it.folder}`;
   row.dataset.state = !it.key || it.gone_at ? 'pending' : it.left ? 'partial' : 'completed';
 
   if (it.cover) {
@@ -1625,12 +1645,14 @@ function libraryRow(it) {
   if (it.key && it.url) {
     const go = mk('button', 'btn btn-sm', it.gone_at ? 'Check again' : it.left ? 'Resume' : 'Check for new');
     go.type = 'button';
+    go.dataset.act = 'go';
     go.title = it.gone_at ? `See if the playlist is back at ${PROVIDER_BRANDS[it.provider]?.label || it.provider}` : it.left ? `Download the ${it.left} track(s) still to do` : 'Re-check the playlist and fetch anything added since';
     go.addEventListener('click', () => launchOnce(go, () => launchJob(it.url, [it.provider])));
     actions.appendChild(go);
     if (!it.gone_at && (it.failed || it.unavailable)) {
       const retry = mk('button', 'btn btn-sm btn-ghost', 'Retry failed');
       retry.type = 'button';
+      retry.dataset.act = 'retry';
       retry.title = 'Try the failed and unavailable tracks again';
       retry.addEventListener('click', () => launchOnce(retry, () => retryAndRun([it])));
       actions.appendChild(retry);
@@ -1638,6 +1660,7 @@ function libraryRow(it) {
     if (!it.gone_at) {      // a reset would only forget songs that nothing can download again
       const reset = mk('button', 'btn btn-sm btn-ghost-danger', 'Reset');
       reset.type = 'button';
+      reset.dataset.act = 'reset';
       reset.addEventListener('click', () => resetProgress([{ provider: it.provider, key: it.key }], it.name));
       actions.appendChild(reset);
     }
@@ -1708,6 +1731,11 @@ $('btn-report').addEventListener('click', async () => {
 });
 function renderReport(report) {
   const root = $('failed-report');
+  const at = [...root.querySelectorAll('a, button')].indexOf(document.activeElement);
+  drawReport(root, report);
+  if (at >= 0) (root.querySelectorAll('a, button')[at] || $('btn-report')).focus();
+}
+function drawReport(root, report) {
   root.textContent = '';
   const head = mk('div', 'report-head');
   const total = report.reduce((s, r) => s + r.tracks.length, 0);
