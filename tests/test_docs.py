@@ -49,7 +49,7 @@ def test_every_skill_of_somebody_elses_is_listed_with_its_licence():
     for name, skill in json.loads((ROOT / "skills-lock.json").read_text(encoding="utf-8"))["skills"].items():
         assert f"`.claude/skills/{name}` | [{skill['source']}]" in readme, name
         there = list((ROOT / ".claude" / "skills" / name).glob("LICENSE*"))
-        assert there or name == "yt-dlp", f"{name} has no licence file"
+        assert there, f"{name} has no licence file"
 
 
 def test_every_setting_is_written_down():

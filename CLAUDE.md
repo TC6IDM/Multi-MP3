@@ -459,7 +459,6 @@ logged 2026-10-10, became #4 to #18).
 | `frontend-design` | General frontend design guidance |
 | `fastapi` | FastAPI idioms for `web_app.py` |
 | `python-testing-patterns` | pytest patterns for `tests/` |
-| `yt-dlp` | User-facing download helper; triggers on video URLs — not a dev reference |
 | `find-skills` | `npx skills find <query>` |
 | `mmp-issues` | Log, pick up, finish and close GitHub issues; the Inbox; this repo's `config.mjs` |
 | `mmp-sprint` | Work the board unattended within the usage budget |
