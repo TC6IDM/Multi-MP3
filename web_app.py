@@ -346,7 +346,8 @@ def _end_job(job: Job, exit_code: int, totals: dict[str, int], advice: list[str]
     finished = mgr.complete_job(job_id, exit_code, totals)
     end = run_end(finished.status if finished else job_status(exit_code), totals, advice)
     bus.push(events.JOB_ENDED[end.status], job_id=job_id, exit_code=exit_code, status=end.status,
-             summary=end.summary, title=end.title, advice=end.advice)
+             summary=end.summary, title=end.title,
+             advice=[maintenance.notice(text, "system") for text in end.advice])
     bus.close()
     timer = threading.Timer(BUS_GRACE_SECONDS, lambda: _buses.pop(job_id, None))
     timer.daemon = True
@@ -411,6 +412,7 @@ def _spotdl_found(_minute: int) -> bool:
 def api_status():
     mgr = JobManager()
     job = mgr.get_job(mgr.current_job_id) if mgr.current_job_id else None
+    spotdl, deno = _spotdl_found(int(time.monotonic() // 60)), bool(deno_path())
     return {
         "running": mgr.is_running(),
         "current_job_id": mgr.current_job_id,
@@ -418,8 +420,9 @@ def api_status():
         "queue": [{"job_id": j.job_id, "links": len(j.links), "providers": j.providers,
                    "speed": j.speed, "created_at": j.created_at} for j in mgr.queued()],
         "queue_paused": mgr.queue_paused,
-        "spotdl": _spotdl_found(int(time.monotonic() // 60)),
-        "deno": bool(deno_path()),
+        "spotdl": spotdl,
+        "deno": deno,
+        "notices": maintenance.missing_tools(spotdl, deno),
         "providers": list(PROVIDERS),
         "speeds": list(SPEEDS),
         "qualities": list(QUALITIES),
@@ -831,7 +834,9 @@ def api_system(check: bool = False):
     info["level"] = {"enabled": loudness.enabled() and bool(info.get("ffmpeg")),
                      "target_lufs": loudness.target_lufs()}
     info["settings"] = {**effective(), "New songs": f".{audio().format}"}      # on Balanced
-    info["problems"] = problems()
+    info["notices"] = [maintenance.notice(text) for text in (
+        *(h["message"] for h in info["health"]),
+        *(f"In .env: {text} Restart the app after changing it." for text in problems()))]
     return info
 
 

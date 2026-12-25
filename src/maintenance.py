@@ -42,6 +42,24 @@ def _package_version(python: str, package: str) -> str | None:
         return None
 
 
+def notice(message: str, action: str = "") -> dict[str, str]:
+    """A sentence for the page to show, and what it puts behind it: "system" is a link to
+    the System tab. Written here, so that no wording is taken apart in the browser (#213)."""
+    return {"message": message, "action": action}
+
+
+def missing_tools(spotdl: bool, deno: bool) -> list[dict[str, str]]:
+    """What a run would trip over, before it is started."""
+    found = []
+    if not spotdl:
+        found.append(notice("spotdl isn't installed, so Spotify links will fail. It has its own environment, "
+                            ".venv-spotdl: do that step of the set-up again, or set SPOTDL_BIN in .env."))
+    if not deno:
+        found.append(notice("Deno wasn't found, so YouTube downloads will fail with HTTP 403. It comes with the app: "
+                            "run `uv sync --extra web` in its folder, then restart it."))
+    return found
+
+
 @functools.lru_cache(maxsize=8)
 def _version_lately(python: str, package: str, _minute: int) -> str | None:
     """_package_version, asked once a minute: it starts a Python each time, and

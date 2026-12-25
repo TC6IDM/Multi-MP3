@@ -453,22 +453,27 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') keepPolling();
 });
 
-let envKey = '';
-function renderEnvWarnings(s) {
-  const warnings = [];
-  if (!s.spotdl) warnings.push('spotdl isn’t installed, so Spotify links will fail. It lives in its own environment: run setup again, or set SPOTDL_BIN.');
-  if (!s.deno) warnings.push('deno wasn’t found, so YouTube downloads will fail with HTTP 403. Install it with “pip install deno”.');
-  const key = warnings.join('|');
-  if (key === envKey) return;
-  envKey = key;
-  const root = $('env-warnings');
+// The server writes the sentence and says what goes with it (maintenance.notice).
+function showNotices(root, list) {
   root.textContent = '';
-  for (const w of warnings) {
+  for (const { message, action } of list || []) {
     const n = mk('p', 'notice');
-    n.appendChild(icon('alert'));
-    n.appendChild(mk('span', '', w));
+    const body = mk('span', '', message);
+    if (action === 'system') {
+      const go = mk('a', '', 'Open System');
+      go.href = '#system';
+      body.append(' ', go);
+    }
+    n.append(icon('alert'), body);
     root.appendChild(n);
   }
+}
+let envKey = '';
+function renderEnvWarnings(s) {
+  const key = JSON.stringify(s.notices);
+  if (key === envKey) return;
+  envKey = key;
+  showNotices($('env-warnings'), s.notices);
 }
 
 let queueKey = '';
@@ -1214,21 +1219,7 @@ function finishLive(d) {
 
 // Suggestions a run ends with (e.g. "update yt-dlp"), shown under the Live
 // heading with a way to act on them.
-function adviceNotice(text) {
-  const n = mk('p', 'notice');
-  n.appendChild(icon('alert'));
-  const body = mk('span', '', text + ' ');
-  const go = mk('a', '', 'Open System');
-  go.href = '#system';
-  body.appendChild(go);
-  n.appendChild(body);
-  return n;
-}
-function showAdvice(list) {
-  const root = $('run-advice');
-  root.textContent = '';
-  for (const text of list || []) root.appendChild(adviceNotice(text));
-}
+function showAdvice(list) { showNotices($('run-advice'), list); }
 
 $('btn-cancel').addEventListener('click', async () => {
   if (!lastStatus || !lastStatus.current_job_id) return;
@@ -1858,15 +1849,7 @@ async function loadSystem(check) {
     : 'Off');
   for (const [name, text] of Object.entries(v.settings || {})) fact(name, text);
   fact('Python', v.python);
-  const health = $('sys-health');
-  health.textContent = '';
-  const wrong = (v.problems || []).map(text => `In .env: ${text} Restart the app after changing it.`);
-  for (const text of [...(v.health || []).map(h => h.message), ...wrong]) {
-    const n = mk('p', 'notice');
-    n.appendChild(icon('alert'));
-    n.appendChild(mk('span', '', text));
-    health.appendChild(n);
-  }
+  showNotices($('sys-health'), v.notices);
   renderNotifyButton();
   loadLevelling();
 }

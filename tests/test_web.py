@@ -161,6 +161,13 @@ def test_reset_is_refused_while_a_job_runs(client):
     assert mgr.get_job(job.job_id).status == "completed"
 
 
+def test_a_missing_tool_is_told_about_before_a_run(client, monkeypatch):
+    monkeypatch.setattr(web_app, "deno_path", lambda: None)
+    monkeypatch.setattr(web_app, "_spotdl_found", lambda minute: False)
+    said = [n["message"] for n in client.get("/api/status").json()["notices"]]
+    assert ["spotdl" in said[0], "Deno" in said[1], len(said)] == [True, True, 2]
+
+
 def test_status_reports_tooling(client):
     s = client.get("/api/status").json()
     assert {"spotdl", "deno", "speeds", "queue"} <= set(s)
@@ -407,7 +414,10 @@ def test_system_reports_health_and_levelling(client, monkeypatch):
     info = client.get("/api/system").json()
     assert [h["provider"] for h in info["health"]] == ["youtube"]
     assert info["level"]["enabled"] is True
-    assert info["settings"]["New songs"] == ".m4a" and info["problems"] == []
+    assert info["settings"]["New songs"] == ".m4a"
+    assert [n["message"] for n in info["notices"]] == [info["health"][0]["message"]]
+    monkeypatch.setenv("SOUNDCLOUD_WORKERS", "300")
+    assert "In .env: SOUNDCLOUD_WORKERS=300" in client.get("/api/system").json()["notices"][-1]["message"]
 
 
 def test_failed_report_and_retry(client):
@@ -562,7 +572,8 @@ def test_a_run_starts_and_ends_with_its_job_events(client, monkeypatch):
     (first, *_, last, done), pings = _run(client, monkeypatch, CODE_PARTIAL,
                                           {"done": 1, "total": 2, "pending": 1}, ["Update yt-dlp."])
     assert first["type"] == "job.started" and first["links"]["youtube"] == [LINK]
-    assert (last["type"], last["status"], last["advice"]) == ("job.partial", "partial", ["Update yt-dlp."])
+    assert (last["type"], last["status"], last["advice"]) == (
+        "job.partial", "partial", [{"message": "Update yt-dlp.", "action": "system"}])
     assert last["summary"] == "1/2 tracks downloaded · 1 still to do"
     assert (done["type"], done["status"]) == ("done", "partial")
     # After the page has its result and the next run has started
