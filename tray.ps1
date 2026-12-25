@@ -68,11 +68,14 @@ if (-not $first -or (Test-Port)) {
     if (-not $Hidden) { Open-Page }
     exit 0
 }
-if (-not (Test-Path $python) -or -not (Test-Path "$root\.venv-spotdl\Scripts\python.exe")) {
+# Without spotdl the rest works, so that is only asked where setup.ps1 was cut short
+$half = (Test-Path "$root\.tools") -and -not (Test-Path "$root\.venv-spotdl\Scripts\spotdl.exe")
+if (-not (Test-Path $python) -or ($half -and -not $Hidden)) {
     $answer = Show-Message "Multi-MP3 needs a few things first: Python, spotdl and ffmpeg. Get them now? It takes a few minutes, and everything stays in the app's own folder." "YesNo" "Question"
-    if ($answer -ne "Yes") { exit 1 }
-    $setup = Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File `"$root\setup.ps1`" -Pause" -PassThru -Wait
-    if ($setup.ExitCode) { exit 1 }
+    if ($answer -eq "Yes") {
+        Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File `"$root\setup.ps1`" -Pause" -Wait
+    }
+    if (-not (Test-Path $python)) { exit 1 }
 }
 
 $start = New-Object Diagnostics.ProcessStartInfo $python, "-m src.desktop --port $Port"
