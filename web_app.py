@@ -41,12 +41,21 @@ from src.preview import Preview
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio, effective, problems
 from src.site_guard import SafeHeaders, SiteGuard
 from src.songfile import MEDIA_TYPES, is_song
-from src.state import FAILED, PENDING, UNAVAILABLE, StateStore
+from src.state import DONE, FAILED, IGNORED, PENDING, UNAVAILABLE, StateStore
 from src.tools import deno_path, spotdl_command, use_own_tools
 from src.unlevel import Unleveller, levelled
 from src.utils import get_spotify_creds, provider_for
 from src.web_handler import SSELogHandler
-from src.web_input import BodyLimit, EmptyRemoved, JobRequest, LinksSave, LinksText, Targets, say_what_is_wrong
+from src.web_input import (
+    BodyLimit,
+    EmptyRemoved,
+    JobRequest,
+    LinksSave,
+    LinksText,
+    SongChoice,
+    Targets,
+    say_what_is_wrong,
+)
 from src.web_progress import WebProgress
 
 load_dotenv()
@@ -391,7 +400,8 @@ def show_playlist(name: str):
         # Listed, not asked is_dir() first: Windows says no to a folder whose
         # name ends in a space, and lists it all the same.
         store = StateStore(DEFAULT_OUTPUT)
-        records = playlist_page.records_of(store, playlist_dir.relative_to(DEFAULT_OUTPUT).as_posix())
+        folder = playlist_dir.relative_to(DEFAULT_OUTPUT).as_posix()
+        records = playlist_page.records_of(store, folder)
         try:
             files = sorted(playlist_dir.iterdir())
         except OSError:
@@ -410,7 +420,7 @@ def show_playlist(name: str):
     top, _, left = name.partition("/")
     if top.casefold() == REMOVED_DIR.casefold():
         name = f"{left}: removed songs"
-    return render_template("playlist.html", name=name, songs=songs, total_mb=total_mb, counts=counts,
+    return render_template("playlist.html", name=name, folder=folder, songs=songs, total_mb=total_mb, counts=counts,
                            record=records[0].summary() if records else None,
                            cover=_cover_for(name, name))
 
@@ -818,6 +828,25 @@ def api_state_retry(data: Targets | None = None):
         st.look_again()
         st.save()
     return {"tracks": count, "playlists": len(states)}
+
+
+@app.post("/api/state/song")
+def api_state_song(data: SongChoice):
+    """Leave one missing song out for good, or give it another go on the next run (#40)."""
+    _refuse_while_running()
+    # In every record of that playlist: under two links it has two
+    found = [(st, t) for st in playlist_page.records_of(StateStore(DEFAULT_OUTPUT), data.folder)
+             if st.provider == data.provider and (t := st.track(data.key)) is not None
+             and not (t.get("status") == DONE and (path := st.file_path(t)) and path.is_file())]
+    if not found:
+        raise HTTPException(status_code=404, detail="That song isn’t missing any more. Reload the page.")
+    for st, t in found:
+        if data.do == "ignore":
+            st.mark(t["key"], IGNORED, save=False)
+        else:
+            st.mark(t["key"], PENDING, error="", save=False)
+        st.save()
+    return {"playlists": len(found)}
 
 
 def _report_track(t: dict[str, Any]) -> dict[str, Any]:

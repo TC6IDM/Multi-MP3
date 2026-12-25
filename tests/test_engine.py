@@ -23,7 +23,7 @@ from src.downloaders import ytdlp_engine
 from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine, classify
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_GONE, CODE_OK, CODE_PARTIAL
 from src.ratelimit import AdaptiveRateLimiter
-from src.state import DONE, FAILED, PENDING, UNAVAILABLE, StateStore, playlist_key
+from src.state import DONE, FAILED, IGNORED, PENDING, UNAVAILABLE, StateStore, playlist_key
 from src.tui import DownloadProgress
 
 LINK = "https://soundcloud.com/someone/sets/test-set"
@@ -326,6 +326,22 @@ def test_unavailable_is_recorded_and_not_retried(tmp_path):
     assert result.code == CODE_OK          # nothing left a re-run could fetch
     assert fake.calls.count("5") == 1
     assert store.open("soundcloud", LINK).track("5")["status"] == UNAVAILABLE
+
+
+def test_an_ignored_song_is_left_alone_and_ends_the_failing(tmp_path):
+    engine, store = make_engine(tmp_path, FakeYdl(tmp_path, {"5": [http_error(404)]}))
+    engine.run([LINK])
+    st = store.open("soundcloud", LINK)
+    st.mark("5", IGNORED)
+    with st._lock:                          # long enough ago for an unavailable one to be asked for again
+        st.data["tracks"]["5"]["updated_at"] = 1
+    st.save()
+    fake = FakeYdl(tmp_path, {})
+    engine, store = make_engine(tmp_path, fake)
+    [result] = engine.run([LINK])
+    s = store.open("soundcloud", LINK).summary()
+    assert result.code == CODE_OK and "5" not in fake.calls
+    assert s["ignored"] == 1 and s["total"] == s["done"] == 4
 
 
 def test_persistent_error_is_recorded_failed_after_max_attempts(tmp_path):

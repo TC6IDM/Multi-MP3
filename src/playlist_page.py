@@ -18,7 +18,7 @@ from src import loudness
 from src.models import NO_REASON, PROVIDER_LABELS
 from src.naming import known, song_for
 from src.songfile import NUMBER_PREFIX, is_song, read_tag
-from src.state import DONE, FAILED, PENDING, UNAVAILABLE, PlaylistState, StateStore
+from src.state import DONE, FAILED, IGNORED, PENDING, UNAVAILABLE, PlaylistState, StateStore
 
 
 @dataclass
@@ -32,6 +32,8 @@ class Row:
     why: str = ""                   # it isn't there
     video: dict[str, Any] | None = None         # the one our YouTube search took it from (#39)
     found: bool = False             # and the playlist's own service didn't have it
+    provider: str = ""              # and its key in the record: which song the buttons of a missing one mean
+    key: str = ""
 
 
 def records_of(store: StateStore, folder: str) -> list[PlaylistState]:
@@ -80,10 +82,11 @@ def _missing(records: list[PlaylistState], there: set[str]) -> list[Row]:
                 continue
             title = known(song_for(st.provider, t)[0]) or f"Track {t.get('index')}"
             number = t.get("file_index") if st.provider == "spotify" else t.get("index")
-            status = str(t.get("status")) if t.get("status") in (FAILED, UNAVAILABLE) else PENDING
+            status = str(t.get("status")) if t.get("status") in (FAILED, UNAVAILABLE, IGNORED) else PENDING
             found.setdefault((st.provider, t["key"]), Row(
                 title, int(number) if number is not None else None, status=status,
-                artist=", ".join(str(a) for a in t.get("artists") or [] if a), why=_why(st.provider, status, t)))
+                artist=", ".join(str(a) for a in t.get("artists") or [] if a),
+                why=_why(st.provider, status, t), provider=st.provider, key=t["key"]))
     return list(found.values())
 
 
@@ -111,6 +114,8 @@ def _volume(path: Path) -> str:
 def _why(provider: str, status: str, t: dict[str, Any]) -> str:
     if status == PENDING:
         return "Its file is gone, so the next run downloads it again" if t.get("status") == DONE else "Still to do"
+    if status == IGNORED:
+        return "Ignored, so runs leave it out"
     said = str(t.get("error") or "").strip().rstrip(".")
     if said == "This video is DRM protected":
         return f"{PROVIDER_LABELS[provider]} only streams it encrypted"

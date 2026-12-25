@@ -74,6 +74,14 @@ class Targets(BaseModel):
         return None if self.targets is None else [(t.provider, t.key) for t in self.targets]
 
 
+class SongChoice(BaseModel):
+    """What to do with one song that isn't there, from its row on the playlist's page (#40)."""
+    folder: str = Field(max_length=MAX_LINE)
+    provider: str
+    key: str
+    do: Literal["ignore", "again"]
+
+
 class EmptyRemoved(BaseModel):
     days: Literal[30, 90, 365]      # src/removed.py AGES: never "all" by a slip
 

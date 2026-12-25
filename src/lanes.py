@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.models import CODE_CANCELLED, CODE_OK, CODE_PARTIAL
-from src.state import DONE, FAILED, PENDING, UNAVAILABLE, PlaylistState, StateStore, playlist_key
+from src.state import DONE, FAILED, IGNORED, PENDING, UNAVAILABLE, PlaylistState, StateStore, playlist_key
 from src.tidy import TidyReport
 from src.tui import DownloadProgress
 
@@ -33,7 +33,7 @@ class Planned:
 def ui_tracks(st: PlaylistState, failed: str = "pending") -> list[dict[str, Any]]:
     """The track list the page shows. `failed` is what a song that failed counts
     as: "pending" at the start of a run that will try it again."""
-    shown = {DONE: "downloaded", UNAVAILABLE: "unavailable", FAILED: failed}
+    shown = {DONE: "downloaded", UNAVAILABLE: "unavailable", IGNORED: "ignored", FAILED: failed}
     rows = []
     for t in st.ordered():
         status = t.get("status", PENDING)
@@ -51,7 +51,7 @@ def ui_tracks(st: PlaylistState, failed: str = "pending") -> list[dict[str, Any]
 def known_playlist(store: StateStore, provider: str, link: str) -> PlaylistState | None:
     """The record an earlier run left, without making it part of this run's totals."""
     st = store.load(provider, playlist_key(provider, link))
-    return st if st is not None and st.summary()["total"] else None
+    return st if st is not None and st.ordered() else None
 
 
 def show_gone(logger: logging.Logger, progress: DownloadProgress, label: str, link: str, st: PlaylistState) -> str:

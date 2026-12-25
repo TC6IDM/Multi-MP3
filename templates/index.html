@@ -496,6 +496,7 @@ const STATES = {
   offline: { run: 'Disconnected' },
   failed: { icon: 'x', run: 'Run failed', playlist: 'Failed', track: 'Failed' },
   unavailable: { icon: 'ban', track: 'Unavailable' },
+  ignored: { icon: 'ban', track: 'Ignored' },
   gone: { icon: 'ban', playlist: 'Gone — files kept' },
 };
 function runWord(state) { return (STATES[state] || {}).run; }
@@ -1497,10 +1498,12 @@ function ensureTracks(info, n) {
   }
   if ((info.tracks_total || 0) < info.tracks.length) info.tracks_total = info.tracks.length;
 }
+// The songs a playlist should have: the ignored ones are listed, and not counted (#40).
+function wanted(info) { return Math.max(0, (info.tracks_total || 0) - ((info._counts && info._counts.ignored) || 0)); }
 function nextPending(info) {
   const tracks = info.tracks;
   let i = info._pendingCursor || 0;
-  while (i < tracks.length && tracks[i].status === 'downloaded') i++;
+  while (i < tracks.length && ['downloaded', 'ignored'].includes(tracks[i].status)) i++;
   info._pendingCursor = i;
   return i < tracks.length ? tracks[i] : null;
 }
@@ -1897,12 +1900,13 @@ function getTrackList(provider, linkId, info, id) {
 
 function renderTrackHeader(entry, info) {
   const n = info._counts;
-  const parts = [`${n.downloaded} of ${info.tracks.length} downloaded`];
+  const parts = [`${n.downloaded} of ${info.tracks.length - (n.ignored || 0)} downloaded`];
   if (n.archived) parts.push(`${n.archived} from earlier runs`);
   if (n.copied) parts.push(`${n.copied} copied from other playlists`);
   if (n.recovered) parts.push(`${n.recovered} found on YouTube`);
   if (n.failed) parts.push(`${n.failed} failed`);
   if (n.unavailable) parts.push(`${n.unavailable} unavailable`);
+  if (n.ignored) parts.push(`${n.ignored} ignored`);
   setText(entry.header, parts.join(' · '));
 }
 
@@ -2036,8 +2040,8 @@ function syncAccordion() {
     const count = s => links.filter(l => l.status === s).length;
     const running = count('running'), pending = count('pending'), done = count('completed');
     const failed = count('failed'), incomplete = count('partial') + count('cancelled'), gone = count('gone');
-    const totalTracks = links.reduce((s, l) => s + (l.tracks_total || 0), 0);
-    const doneTracks = links.reduce((s, l) => s + (l.status === 'completed' ? (l.tracks_total || l.tracks_done || 0) : (l.tracks_done || 0)), 0);
+    const totalTracks = links.reduce((s, l) => s + wanted(l), 0);
+    const doneTracks = links.reduce((s, l) => s + (l.status === 'completed' ? (wanted(l) || l.tracks_done || 0) : (l.tracks_done || 0)), 0);
 
     const expanded = data.expanded !== false;
     setAttr(pEntry.toggle, 'aria-expanded', String(expanded));
@@ -2070,20 +2074,21 @@ function syncAccordion() {
       setAttr(card.root, 'data-state', info.status);
       setText(card.name, info.name || linkId);
 
-      const left = hasTracks ? tracks.length - info._counts.downloaded - (info._counts.unavailable || 0) : 0;
+      const left = hasTracks ? tracks.length - info._counts.downloaded - (info._counts.unavailable || 0) - (info._counts.ignored || 0) : 0;
       const shown = STATES[info.status] || STATES.pending;
       setIcon(card.stateIcon, shown.icon);
       setText(card.stateText, info.status === 'partial' ? `${left ? `${left} to do` : 'Not finished'} — run again to finish`
         : info.status === 'cancelled' ? `Stopped — ${left} to do` : shown.playlist);
       setText(card.now, info.status === 'running' && info.current_title ? info.current_title : '');
 
-      const pct = info.tracks_total > 0
-        ? Math.min(100, Math.round((info.tracks_done || 0) / info.tracks_total * 100))
+      const total = wanted(info);
+      const pct = total > 0
+        ? Math.min(100, Math.round((info.tracks_done || 0) / total * 100))
         : (info.status === 'completed' ? 100 : 0);
       setWidth(card.fill, pct);
       setAttr(card.bar, 'aria-valuenow', String(pct));
-      setAttr(card.bar, 'aria-valuetext', `${info.tracks_done || 0} of ${info.tracks_total || 'an unknown number of'} tracks`);
-      setText(card.count, `${info.tracks_done || 0}/${info.tracks_total || '?'}`);
+      setAttr(card.bar, 'aria-valuetext', `${info.tracks_done || 0} of ${total || 'an unknown number of'} tracks`);
+      setText(card.count, `${info.tracks_done || 0}/${total || '?'}`);
 
       card.toggle.disabled = !hasTracks;
       const label2 = info.name || 'playlist';
@@ -2233,6 +2238,7 @@ function libraryRow(it) {
     if (it.pending) meta.appendChild(mk('span', 'left', `${it.pending} to do`));
     if (it.failed) meta.appendChild(mk('span', 'bad', `${it.failed} failed`));
     if (it.unavailable) meta.appendChild(mk('span', '', `${it.unavailable} unavailable`));
+    if (it.ignored) meta.appendChild(mk('span', '', `${it.ignored} ignored`));
     if (it.removed) {
       const rm = mk('span', '', `${it.removed} removed`);
       rm.title = 'No longer in the source playlist. The files were moved to _removed, not deleted, and come back if the songs are added again.';

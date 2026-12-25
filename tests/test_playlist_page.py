@@ -3,6 +3,7 @@
 import pytest
 
 import web_app
+from src.in_use import in_use
 from src.playlist_page import records_of, rows, tags
 from src.songfile import write_tags
 from src.state import DONE, StateStore
@@ -79,7 +80,7 @@ def test_the_page_says_how_much_is_there(client):  # noqa: F811
     library(web_app.DEFAULT_OUTPUT, ("One", "(0001) One.m4a", DONE), ("Two", "", "failed"),
             ("Three", "", "unavailable"))
     page = client.get("/playlist/Mix").text
-    said = page[page.index('<p class="meta">'):page.index("</p>")]
+    said = page[page.index('<p class="meta"'):page.index("</p>")]
     for word in ("1</span> of", "3</span> downloaded", "1</span> failed</a>", "1</span> gone at the source</a>"):
         assert word in said
     assert 'data-url="' + SET + '"' in page and "</svg>Resume</button>" in page
@@ -97,7 +98,7 @@ def test_a_playlist_with_no_folder_yet_has_a_page_too(client):  # noqa: F811
 def test_a_complete_one_only_offers_to_look_for_more(client):  # noqa: F811
     library(web_app.DEFAULT_OUTPUT, ("One", "(0001) One.m4a", DONE))
     page = client.get("/playlist/Mix").text
-    assert "</svg>Check for new</button>" in page and 'id="filters"' not in page
+    assert "</svg>Check for new</button>" in page and 'aria-label="Show" hidden>' in page
 
 
 def _song(path, tags, suffix=".mp3"):
@@ -162,3 +163,51 @@ def test_an_apple_music_playlist_isnt_all_marks(tmp_path):
     st.mark("1", DONE, file=tmp_path / "Mix" / "(0001) One.m4a", match=MATCH)
     [row] = shown(tmp_path)
     assert row.video and row.video["percent"] == 94 and not row.found
+
+
+def _say(http, do, key, folder="Mix", provider="soundcloud"):
+    return http.post("/api/state/song", json={"folder": folder, "provider": provider, "key": key, "do": do})
+
+
+def test_a_song_can_be_ignored_for_good(client):  # noqa: F811
+    root = web_app.DEFAULT_OUTPUT
+    library(root, ("One", "(0001) One.m4a", DONE), ("Two", "", "failed"), ("Three", "", "unavailable"))
+    assert _say(client, "ignore", "2").json() == {"playlists": 1}
+    page = client.get("/playlist/Mix").text
+    said = page[page.index('<p class="meta"'):page.index("</p>")]
+    assert "2</span> downloaded" in said and "failed" not in said and "1</span> ignored" in said
+    assert 'Missing <span class="num">1</span>' in page and ">Stop ignoring</button>" in page
+    # Nothing counts it, retries it, or brings it back with a reset
+    [s] = StateStore(root).summaries()
+    assert (s["total"], s["failed"], s["ignored"], s["left"]) == (2, 0, 1, 0)
+    assert [t["title"] for r in client.get("/api/report/failed").json() for t in r["tracks"]] == ["Three"]
+    assert client.post("/api/state/retry").json()["tracks"] == 1
+    client.post("/api/state/reset")
+    st = StateStore(root).all()[0]
+    assert st.track("2")["status"] == "ignored" and st.track("1")["status"] == "pending"
+
+    assert _say(client, "again", "2").status_code == 200
+    assert StateStore(root).all()[0].track("2")["status"] == "pending"
+
+
+def test_only_a_missing_song_can_be_ignored(client):  # noqa: F811
+    library(web_app.DEFAULT_OUTPUT, ("One", "(0001) One.m4a", DONE), ("Two", "(0002) Two.m4a", DONE))
+    assert _say(client, "ignore", "1").status_code == 404
+    assert _say(client, "ignore", "9").status_code == _say(client, "ignore", "2", folder="Nope").status_code == 404
+    assert _say(client, "delete", "1").status_code == 422
+    # Thrown away on purpose: the next run would have fetched it again
+    (web_app.DEFAULT_OUTPUT / "Mix" / "(0002) Two.m4a").unlink()
+    assert _say(client, "ignore", "2").status_code == 200
+
+
+def test_ignoring_counts_in_both_records_of_a_playlist(client):  # noqa: F811
+    for link in (SET, SET + "-2"):
+        library(web_app.DEFAULT_OUTPUT, ("One", "(0001) One.m4a", DONE), ("Two", "", "failed"), link=link)
+    assert _say(client, "ignore", "2").json() == {"playlists": 2}
+    assert "Missing <span" not in client.get("/playlist/Mix").text
+
+
+def test_nothing_is_ignored_while_a_run_writes_the_record(client):  # noqa: F811
+    library(web_app.DEFAULT_OUTPUT, ("One", "", "failed"))
+    with in_use(web_app.DEFAULT_OUTPUT):
+        assert _say(client, "ignore", "1").status_code == 409

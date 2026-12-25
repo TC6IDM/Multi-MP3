@@ -54,7 +54,7 @@ SoundCloud refused, so the app waits: carrying on would only make the block long
 Usually a site has changed. **System → Update yt-dlp**, then restart. With Docker that update lasts until the next build; a newer version of the app brings it for good.
 
 **A song is "unavailable"**
-It was removed, is private, or is blocked in your country. Or SoundCloud only streams it encrypted (DRM), which can't be downloaded. The app then looks for the same song on YouTube, and only takes a clear match. If there is none, the song is skipped from then on. **Retry failed** in the Library looks again, and **Failed tracks** has search links to find it yourself.
+It was removed, is private, or is blocked in your country. Or SoundCloud only streams it encrypted (DRM), which can't be downloaded. The app then looks for the same song on YouTube, and only takes a clear match. If there is none, the song is skipped from then on. **Retry failed** in the Library looks again, and **Failed tracks** has search links to find it yourself. Don't want it at all? Open the playlist, then the song: **Ignore this song**.
 
 **A YouTube video wants you to confirm your age**
 See [Age-restricted YouTube videos](../README.md#age-restricted-youtube-videos).

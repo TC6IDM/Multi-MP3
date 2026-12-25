@@ -117,6 +117,7 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 | `GET` | `/api/state`, `/api/state/{provider}/{key}` | Progress records |
 | `POST` | `/api/state/reset` | Forget progress: `{targets: [{provider, key}]}`, or `{}` for all |
 | `POST` | `/api/state/retry` | Give failed and unavailable tracks another go |
+| `POST` | `/api/state/song` | Ignore one missing song (`do: ignore`), or give it another go (`do: again`) |
 | `GET` | `/api/report/failed`, `/api/report/failed.txt` | Everything that couldn't be downloaded, with search links |
 | `GET` | `/api/system`, `/api/system/levelling` | Versions and tools / how far "Remove levelling" is |
 | `GET` | `/api/system/removed` | What is in `_removed/`, and how much of it left over 30, 90 or 365 days ago |
@@ -327,12 +328,13 @@ Where it says "about", the rate varies with the song. The setting only applies t
 
 ## Progress records, resume, reset
 
-Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` listing each track as **done**, **failed**, **still to do**, or **unavailable** (removed, private or region-locked). Each track is written to the record the moment it finishes, so a run that dies partway leaves an exact list of what's left.
+Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` listing each track as **done**, **failed**, **still to do**, **unavailable** (removed, private or region-locked) or **ignored** (you said not to bother). Each track is written to the record the moment it finishes, so a run that dies partway leaves an exact list of what's left.
 
 - **Resume** by running the same link again, or with **Resume** in the Library. Finished tracks cost nothing.
 - **Delete a song's file** and the next run fetches it again.
 - **The same song in two playlists** is downloaded once and copied into the second, re-tagged for that playlist. A song you have from Spotify is also copied into SoundCloud, YouTube and Apple Music playlists, when the title, the artist and the length (within 2 seconds) all fit. To get the upload itself, **Reset** that playlist.
 - **Retry failed** gives failed and unavailable tracks another go. Runs otherwise skip unavailable ones so they don't cost a request every time, and ask for each once more after a week: some are only private for a while.
+- **Ignore this song**, under a missing song on the playlist's page, ends that for good: runs leave it out, nothing counts it, and a reset doesn't bring it back. **Stop ignoring** does.
 - **Reset** (per playlist, or **Reset all**) makes the next run **re-download every track and replace the existing files**. Old files stay in place until each replacement has *completely* downloaded, so a reset run that's stopped or rate-limited never leaves you with fewer files.
 - **Upgrading:** the first time a playlist is seen, files already on disk (and the old `.archive/` files) count as done, so nothing you have is fetched again.
 

@@ -112,6 +112,13 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
     blank = page.evaluate("document.documentElement.scrollHeight - document.querySelector('main').offsetHeight")
     if blank > 200:
         problems.add(f"{blank}px of blank page under an opened playlist")
+    page.evaluate("""() => { for (const e of [
+        { type: 'link.started', provider: 'youtube', link: 'x', name: 'With one ignored', total_tracks: 3 },
+        { type: 'link.metadata', provider: 'youtube', link: 'x', tracks: ['downloaded', 'ignored', 'downloaded']
+            .map((status, i) => ({ num: i + 1, title: 'Song ' + i, artists: [], status })) },
+        { type: 'link.complete', provider: 'youtube', link: 'x', name: 'With one ignored', code: 0 }])
+            handleLiveEvent(e); }""")
+    page.locator('[role="progressbar"][aria-valuetext="2 of 2 tracks"]').wait_for()       # the ignored one isn't
     songs = page.locator(".track-list").first
     if songs.evaluate("e => { e.focus(); return document.activeElement !== e || !e.ariaLabel; }"):
         problems.add("the keyboard can't get to an opened playlist's songs")
@@ -437,6 +444,24 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
         problems.add(f"a song opened twice quickly lists its tags {n} times")
     big_enough(page, ".song button", 44, problems)
     fits(page, problems)
+    page.goto(f"{base}/playlist/Sunday%20Morning%20Coffee#missing")
+    row = page.locator(".song.missing:visible")
+    row.first.locator(".song-open").click()
+    fits(page, problems)
+    big_enough(page, ".song.missing button", 44, problems)
+    row.first.get_by_role("button", name="Ignore this song").click()
+    page.get_by_text("is ignored: runs leave it out").wait_for()
+    left, said = row.count(), page.locator("#meta").inner_text()
+    if left != 2 or "of 17 downloaded" not in said or "1 ignored" not in said:
+        problems.add(f"after ignoring one of 3 missing songs the page shows {left}, and says {said}")
+    if not page.evaluate("document.activeElement.matches('.song:not([hidden]) .song-open')"):
+        problems.add("the keyboard lost its place after ignoring a song")
+    page.get_by_role("button", name="All 18").click()
+    page.locator(".song.ignored .song-open").click()
+    page.get_by_role("button", name="Stop ignoring").click()
+    page.get_by_text("is back: the next run looks for it").wait_for()
+    if "of 18 downloaded" not in page.locator("#meta").inner_text():
+        problems.add("a song that is no longer ignored doesn't count again")
     asked = []
     page.route("**/api/jobs", lambda r: (asked.append(r.request.post_data_json),
                                          r.fulfill(json={"status": "queued", "position": 1})))

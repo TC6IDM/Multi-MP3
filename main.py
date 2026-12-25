@@ -117,7 +117,8 @@ def show_status(output: Path) -> int:
     for s in found:
         parts = [f"{s['done']}/{s['total']} done"]
         parts += [f"{s[k]} {word}" for k, word in (
-            ("failed", "failed"), ("pending", "still to do"), ("unavailable", "unavailable")) if s[k]]
+            ("failed", "failed"), ("pending", "still to do"), ("unavailable", "unavailable"),
+            ("ignored", "ignored")) if s[k]]
         if s["doubted"]:
             parts.append(f"{s['doubted']} may be the wrong song")
         if s["gone_at"]:

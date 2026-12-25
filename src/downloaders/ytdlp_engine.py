@@ -780,7 +780,7 @@ class YtDlpEngine:
             except Exception as e:
                 self.logger.debug(f"Title backfill failed: {e}")
 
-        if not tracks and st.summary()["total"]:
+        if not tracks and st.ordered():
             # A blank answer far more often than a playlist someone emptied. The
             # record and the files stay as they are; there are no entries to
             # download from, so the unfinished ones wait too (they used to end

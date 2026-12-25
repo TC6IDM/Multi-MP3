@@ -18,7 +18,7 @@ from src.finisher import Finisher
 from src.lanes import ui_tracks
 from src.match import Candidate, Scored
 from src.models import CODE_FAILED, CODE_OK, CODE_PARTIAL, LinkResult
-from src.state import DONE, FAILED, PENDING, StateStore
+from src.state import DONE, FAILED, IGNORED, PENDING, StateStore
 from src.tidy import tidy_playlist
 from src.tui import DownloadProgress
 
@@ -797,3 +797,16 @@ def test_spotdls_own_file_of_a_second_disc_is_found(tmp_path):
     assert {k: p.name for k, p in found.items()} == {
         "id1": "01 Song 1 - A.m4a", "id2": "02 Song 2 - A.m4a",
         "id3": "01 Song 3 - A.m4a", "id4": "02 Song 4 - A.m4a"}
+
+
+def test_spotdl_is_told_to_leave_an_ignored_song(tmp_path):
+    run_spotify(tmp_path, FakeSpotdl(tmp_path / "PL", songs(), fail={"id2"}))
+    st = StateStore(tmp_path).open("spotify", LINK)
+    [failed] = [t for t in st.ordered() if t["status"] != DONE]
+    st.mark(failed["key"], IGNORED)
+    st.save()
+    fake = FakeSpotdl(tmp_path / "PL", songs())
+    result, coord = run_spotify(tmp_path, fake)
+    s = coord.store.open("spotify", LINK).summary()
+    assert result.code == CODE_OK and not fake.downloaded
+    assert (s["done"], s["total"], s["ignored"]) == (2, 2, 1)

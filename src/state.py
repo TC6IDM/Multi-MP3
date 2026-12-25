@@ -38,10 +38,13 @@ FAILED = "failed"
 # retried on later runs — every retry would cost a request for nothing — until
 # the playlist is reset.
 UNAVAILABLE = "unavailable"
+# The person said not to bother (#40): a song that fails every time drowns out the new
+# failures. Not counted anywhere, and only the playlist's page takes it back.
+IGNORED = "ignored"
 # Nothing left to do: a run neither downloads these nor touches their files.
 # Whatever decides what to skip, set aside or record has to agree on this.
-SETTLED = (DONE, UNAVAILABLE)
-STATUSES = (PENDING, DONE, FAILED, UNAVAILABLE)
+SETTLED = (DONE, UNAVAILABLE, IGNORED)
+STATUSES = (PENDING, DONE, FAILED, UNAVAILABLE, IGNORED)
 
 _VERSION = 1
 # Seconds between two saves of one record while its tracks come in one after another.
@@ -288,13 +291,13 @@ class PlaylistState:
                 status = t.get("status", PENDING)
                 counts[status if status in counts else PENDING] += 1
                 doubted += status == DONE and bool(((t.get("match") or {}).get("heard") or {}).get("as"))
-            total = len(self.data["tracks"])
+            total = len(self.data["tracks"]) - counts[IGNORED]
             return {
                 "provider": self.provider, "key": self.key,
                 "url": self.data.get("url", ""), "name": self.data.get("name", ""),
                 "folder": self.folder, "total": total,
                 "done": counts[DONE], "failed": counts[FAILED],
-                "unavailable": counts[UNAVAILABLE], "pending": counts[PENDING],
+                "unavailable": counts[UNAVAILABLE], "pending": counts[PENDING], "ignored": counts[IGNORED],
                 # "left" is what a re-run would actually try to fetch.
                 "left": counts[PENDING] + counts[FAILED],
                 "doubted": doubted,         # may be another song (src/acoustid.py)
@@ -500,7 +503,8 @@ class PlaylistState:
         with self._lock:
             self.data.pop("gone_at", None)
             for t in self.data["tracks"].values():
-                t.update(status=PENDING, error="", attempts=0, updated_at=None, refresh=True)
+                if t.get("status") != IGNORED:
+                    t.update(status=PENDING, error="", attempts=0, updated_at=None, refresh=True)
             now = time.time()
             self.data["reset_at"] = now
             self.data["updated_at"] = now

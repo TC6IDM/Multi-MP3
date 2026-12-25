@@ -509,7 +509,7 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
 .trk[data-s="downloading"] .trk-title { color: var(--accent); font-weight: 600; }
 .trk[data-s="pending"] .trk-title { color: var(--text-2); }
 .trk[data-s="failed"] .icon, .trk[data-s="failed"] .trk-note { color: var(--bad); }
-.trk[data-s="unavailable"] .trk-title { color: var(--text-3); text-decoration: line-through; text-decoration-color: var(--line-strong); }
+.trk:is([data-s="unavailable"], [data-s="ignored"]) .trk-title { color: var(--text-3); text-decoration: line-through; text-decoration-color: var(--line-strong); }
 
 .run-log { margin-top: 32px; }
 .run-log summary { cursor: pointer; font: 600 0.9rem var(--font-ui); color: var(--text-2); padding: 6px 0; }
@@ -634,7 +634,9 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
   flex: none; border-radius: 999px; padding: 1px 8px; background: var(--raised); color: var(--text-2);
   font: 600 0.78rem var(--font-ui);
 }
-.song.missing .song-main { grid-column: 3 / -1; display: block; }
+.song.missing .song-main { grid-column: 3 / 6; display: block; }
+.song.ignored .song-title { color: var(--text-3); }
+.song-more .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .song.missing .song-title { display: block; color: var(--text-2); }
 .song .why { display: block; font-size: 0.82rem; color: var(--text-3); overflow-wrap: anywhere; }
 .song-state { display: grid; place-items: center; width: 32px; height: 32px; color: var(--text-3); }
@@ -692,6 +694,7 @@ main.has-player { padding-bottom: var(--player-room); }
   .song { grid-template-columns: 40px 30px minmax(0, 1fr) auto 40px; }
   .song-main { flex-wrap: wrap; }
   .song-main .song-title { flex: 0 1 auto; max-width: 100%; }
+  .song.missing .song-main { grid-column: 3 / 5; }
   .song .song-size { display: none; }         /* it is in the details, and the name needs the room */
   .link-row .link-run { grid-row: 2; grid-column: 4; }
   /* It was 237px, over a quarter of the screen (#257): the settings on one line,

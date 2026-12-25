@@ -28,11 +28,12 @@
       {% if missing %}
       <p class="meta">Its folder may have been renamed or removed. The Library has the ones that are here.</p>
       {% else %}
-      <p class="meta">
-        {%- if record %}<span class="num">{{ counts.done }}</span> of <span class="num">{{ songs|length }}</span> downloaded
+      <p class="meta" id="meta">
+        {%- if record %}<span class="num">{{ counts.done }}</span> of <span class="num">{{ songs|length - counts.ignored }}</span> downloaded
         {%- if counts.failed %} · <a class="failed" href="#missing"><span class="num">{{ counts.failed }}</span> failed</a>{% endif %}
         {%- if counts.unavailable %} · <a href="#missing"><span class="num">{{ counts.unavailable }}</span> gone at the source</a>{% endif %}
         {%- if counts.pending %} · <span class="num">{{ counts.pending }}</span> still to do{% endif %}
+        {%- if counts.ignored %} · <span class="num">{{ counts.ignored }}</span> ignored{% endif %}
         {%- if record.gone_at %} · the playlist itself is gone at the source{% endif %}
         {%- else %}<span class="num">{{ songs|length }}</span> song{{ "" if songs|length == 1 else "s" }}{% endif %} · <span class="num">{{ total_mb }}</span> MB</p>
       {% endif %}
@@ -51,22 +52,32 @@
   </div>
 
   {% if songs %}
-  {% set missing_n = songs|length - counts.done %}
-  {% if counts.done and (missing_n or counts.found) %}
-  <div id="filters" class="filters" role="group" aria-label="Show">
+  {% set missing_n = songs|length - counts.done - counts.ignored %}
+  <div id="filters" class="filters" role="group" aria-label="Show"{{ "" if counts.done and (missing_n or counts.found) else " hidden" }}>
     <button type="button" data-show="" aria-pressed="true">All <span class="num">{{ songs|length }}</span></button>
     {% if missing_n %}<button type="button" data-show="missing" aria-pressed="false">Missing <span class="num">{{ missing_n }}</span></button>{% endif %}
     {% if counts.found %}<button type="button" data-show="youtube" aria-pressed="false">From YouTube <span class="num">{{ counts.found }}</span></button>{% endif %}
   </div>
-  {% endif %}
   {# The role is for VoiceOver, which takes a list without its numbers for no list at all #}
-  <ol id="songs" role="list" style="list-style:none;margin:0;padding:0">
+  <ol id="songs" role="list" data-folder="{{ folder }}" style="list-style:none;margin:0;padding:0">
     {% for song in songs %}
     {% if not song.path %}
-    <li class="song missing" data-missing>
-      <span class="song-state {{ song.status }}"><svg class="icon" aria-hidden="true"><use href="#i-{{ {"failed": "alert", "unavailable": "ban"}.get(song.status, "clock") }}"/></svg></span>
+    {% set ignored = song.status == "ignored" %}
+    <li class="song missing{{ " ignored" if ignored }}"{{ "" if ignored else " data-missing" }} data-provider="{{ song.provider }}" data-key="{{ song.key }}">
+      <span class="song-state {{ song.status }}"><svg class="icon" aria-hidden="true"><use href="#i-{{ {"failed": "alert", "unavailable": "ban", "ignored": "ban"}.get(song.status, "clock") }}"/></svg></span>
       <span class="song-num num">{{ song.number if song.number is not none else "" }}</span>
       <span class="song-main"><span class="song-title" title="{{ song.title }}">{{ song.title }}</span><span class="why">{{ song.artist ~ " · " if song.artist }}{{ song.why }}</span></span>
+      <button class="icon-btn song-open" type="button" aria-label="What to do about {{ song.title }}" aria-expanded="false" aria-controls="more-{{ loop.index }}"><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+      <div class="song-more" id="more-{{ loop.index }}" hidden>
+        <div class="actions">
+          {% if ignored %}
+          <button class="btn btn-sm" type="button" data-do="again">Stop ignoring</button>
+          {% else %}
+          <button class="btn btn-sm" type="button" data-do="again" data-run><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Try again</button>
+          <button class="btn btn-sm btn-ghost" type="button" data-do="ignore">Ignore this song</button>
+          {% endif %}
+        </div>
+      </div>
     </li>
     {% else %}
     <li class="song" data-file="/api/files/{{ song.path|urlencode }}"{{ " data-youtube" if song.found }}>
@@ -168,8 +179,8 @@ document.getElementById('songs')?.addEventListener('click', async e => {
   const more = document.getElementById(open.getAttribute('aria-controls'));
   more.hidden = !more.hidden;
   open.setAttribute('aria-expanded', String(!more.hidden));
-  if (more.hidden) return;
   const song = open.closest('.song'), facts = more.querySelector('dl');
+  if (more.hidden || !facts) return;            // a missing song has no file to read
   const said = document.createDocumentFragment();
   const say = (tag, text) => { const el = document.createElement(tag); el.className = 'read'; el.textContent = text; said.append(el); };
   try {
@@ -187,32 +198,68 @@ document.getElementById('songs')?.addEventListener('click', async e => {
   facts.prepend(said);
 });
 // "9 failed" is a link to #missing, so it can be opened from elsewhere too.
-const filters = Array.from(document.querySelectorAll('#filters button'));
 function show(what) {
+  const filters = Array.from(document.querySelectorAll('#filters button'));
   if (!filters.some(b => b.dataset.show === what)) return;
   for (const b of filters) b.setAttribute('aria-pressed', String(b.dataset.show === what));
   for (const row of document.querySelectorAll('.song')) row.hidden = Boolean(what) && !(what in row.dataset);
 }
-for (const b of filters) b.addEventListener('click', () => { history.replaceState(null, '', b.dataset.show ? '#' + b.dataset.show : location.pathname); show(b.dataset.show); });
+document.getElementById('filters')?.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  history.replaceState(null, '', b.dataset.show ? '#' + b.dataset.show : location.pathname);
+  show(b.dataset.show);
+});
 window.addEventListener('hashchange', () => show(location.hash.slice(1)));
 show(location.hash.slice(1));
 
 // The same run as the Library's button, with the speed and format chosen in Links.
 const resume = document.getElementById('resume');
-if (resume) resume.addEventListener('click', async () => {
+if (resume) resume.addEventListener('click', run);
+async function post(path, body) {
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const answer = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof answer.detail === 'string' ? answer.detail : 'That didn’t work. Reload the page and try again.');
+  return answer;
+}
+const wentWrong = e => toast(e instanceof TypeError ? 'Can’t reach the server. Check that the app is still running.' : e.message);
+async function run() {
   const saved = name => { try { return localStorage.getItem('mm3-' + name) || undefined; } catch (_) { return undefined; } };
   resume.disabled = true;
   try {
-    const r = await fetch('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-      links: resume.dataset.url, providers: [resume.dataset.provider], speed: saved('speed'), format: saved('format'), quality: saved('quality') }) });
-    const job = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(typeof job.detail === 'string' ? job.detail : 'That didn’t work. Reload the page and try again.');
+    const job = await post('/api/jobs', { links: resume.dataset.url, providers: [resume.dataset.provider],
+      speed: saved('speed'), format: saved('format'), quality: saved('quality') });
     if (job.status === 'running') { location.href = '/#live'; return; }
     toast(`Queued: it starts after the current run (#${job.position} in line).`, '');
-  } catch (e) {
-    toast(e instanceof TypeError ? 'Can’t reach the server. Check that the app is still running.' : e.message);
-  }
+  } catch (e) { wentWrong(e); }
   resume.disabled = false;
+}
+
+// What to do about a song that isn't there. The server draws the page again and only what
+// changed is put in its place: a reload would stop the song that is playing.
+document.getElementById('songs')?.addEventListener('click', async e => {
+  const button = e.target.closest('[data-do]');
+  if (!button) return;
+  const row = button.closest('.song'), { provider, key } = row.dataset, title = titleOf(row);
+  button.disabled = true;
+  try {
+    await post('/api/state/song', { folder: document.getElementById('songs').dataset.folder, provider, key, do: button.dataset.do });
+    if ('run' in button.dataset) { await run(); button.disabled = false; return; }
+    const r = await fetch(location.pathname);
+    if (!r.ok) throw new Error('Reload the page to see the change.');
+    const now = new DOMParser().parseFromString(await r.text(), 'text/html');
+    const next = row.nextElementSibling;
+    const same = Array.from(now.querySelectorAll('.song[data-key]')).find(s => s.dataset.provider === provider && s.dataset.key === key);
+    if (same) row.replaceWith(same);
+    for (const id of ['meta', 'filters']) document.getElementById(id).replaceChildren(...now.getElementById(id).childNodes);
+    document.getElementById('filters').hidden = now.getElementById('filters').hidden;
+    if (resume) resume.lastChild.textContent = now.getElementById('resume').lastChild.textContent;
+    show(location.hash.slice(1));
+    const stay = same && !same.hidden ? same : [next, ...document.querySelectorAll('.song')].find(s => s && !s.hidden);
+    stay?.querySelector('.song-open')?.focus();
+    toast(button.dataset.do === 'ignore' ? `“${title}” is ignored: runs leave it out, and it no longer counts.`
+      : `“${title}” is back: the next run looks for it.`, '');
+  } catch (err) { wentWrong(err); button.disabled = false; }
 });
 shuffleBtn.addEventListener('click', () => setShuffle(shuffleBtn.getAttribute('aria-pressed') !== 'true'));
 document.getElementById('next').addEventListener('click', () => playAt(pos + 1));
