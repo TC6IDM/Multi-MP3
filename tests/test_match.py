@@ -122,6 +122,15 @@ def test_a_second_query_leaves_out_what_youtube_wont_search_for():
     assert Want("Darko", ["Ryan C."], 110).queries == ["Ryan C. Darko"]
 
 
+def test_a_later_query_names_all_the_artists():
+    want = Want("Just The Way You Are", ["Milky", "Mall Grab"], 160)
+    assert want.queries == ["Milky Just The Way You Are", "Milky Mall Grab Just The Way You Are"]
+    # Not when the title names them already, and never a whole festival
+    assert Want("Song (feat. Juno)", ["Mara Ellis", "Juno"]).queries == ["Mara Ellis Song (feat. Juno)"]
+    assert Want("Song", list("ABCDEF")).queries == ["A Song", "A B C D Song"]
+    assert Want("Fucking Song", ["Mara", "Juno"]).queries == ["Mara Fucking Song", "Mara Song", "Mara Juno Song"]
+
+
 def test_re_mastered_is_remastered_but_a_re_edit_is_not_the_song():
     # SoundCloud has "World On Fire (Re-Mastered)"; "re" and "mastered" each
     # counted as a missing word, and the right upload 10 s apart was refused.

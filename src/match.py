@@ -245,13 +245,17 @@ class Want:
     def queries(self) -> list[str]:
         """What to search for, in order. YouTube answers a query with a swear
         word in it with nothing at all ("Faceless 1-7 Phonk Fucker": 0 results,
-        "Faceless 1-7 Phonk": the song first), so a second try leaves them out."""
+        "Faceless 1-7 Phonk": the song first), so a second try leaves them out.
+        "Milky Just The Way You Are" gives only his own from 2002; the one with
+        Mall Grab comes first when both are named (#286)."""
         def clean(text: str) -> str:
             return " ".join(_SWEARING.sub(" ", text).split())
         first, title = self.query, clean(self.title)
         artist = first[:len(first) - len(self.title)].strip()
+        others = [a for a in self.artists if a and a != artist and not named_in(a, self.title)][:3]
+        everyone = " ".join([artist, *others, title]) if others else ""
         # The artist's name is left alone until there is nothing else to try
-        return [q for q in dict.fromkeys([first, f"{artist} {title}".strip(), clean(first)]) if q]
+        return [q for q in dict.fromkeys([first, f"{artist} {title}".strip(), everyone, clean(first)]) if q]
 
 
 def wanted(provider: str, t: dict[str, Any], duration: float | None = None) -> Want:

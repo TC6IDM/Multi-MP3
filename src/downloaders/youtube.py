@@ -165,7 +165,7 @@ class YouTubeMatcher:
 
     def find(self, want: Want, exclude: set[str] | None = None) -> tuple[Scored | None, Scored | None]:
         """(the match to download or None, the closest candidate). One search
-        request, or two when the first finds nothing close (Want.queries).
+        request, and a few more only while nothing close is found (Want.queries).
 
         `exclude`: video ids not to offer — a blocked YouTube video turns up in
         a search for its own title.
