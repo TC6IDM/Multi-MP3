@@ -1,0 +1,11 @@
+{
+  "about": "Third-party skill, brought by design-skills.mjs. Not edited here.",
+  "source": "blader/humanizer",
+  "commit": "772ddef05eaca885ea74a24eb3ff56c96a200a3b",
+  "path": ".",
+  "licence": "MIT",
+  "only": [
+    "SKILL.md",
+    "LICENSE"
+  ]
+}
