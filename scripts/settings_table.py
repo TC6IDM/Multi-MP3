@@ -30,7 +30,7 @@ ROWS = [
                                   "sends it unencrypted with every request, so use it on a network you trust, or "
                                   "behind a proxy that adds HTTPS"),
     ("WEB_BIND", "Docker only: who can open the web UI. By default only this computer; `0.0.0.0` lets in your whole "
-                 "network, a phone included. Without Docker, uvicorn's `--host` does the same"),
+                 "network, a phone included. Without Docker, `web.ps1 -Lan` does the same"),
     ("ALLOWED_HOSTS", "Extra names the page may be opened under, separated by commas (`music.example.com`). "
                       "`localhost`, IP addresses, plain computer names and `.local` names always work"),
     ("APP_UID", "Docker on Linux only: your own user id (`id -u`). Build again after changing it"),

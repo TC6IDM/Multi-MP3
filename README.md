@@ -52,7 +52,19 @@ The app and spotdl live in **two separate environments**. Every spotdl release p
 uv sync --extra web                                        # the app → .venv
 uv venv .venv-spotdl
 uv pip install --python .venv-spotdl -r requirements-spotdl.txt
-.venv\Scripts\uvicorn web_app:app --host 0.0.0.0 --port 8080 --timeout-graceful-shutdown 5
+./web.ps1                                                  # every time; on Mac and Linux: ./web.sh
+```
+
+`web.ps1` says what is missing, starts the page and opens it. Only this computer can open it, unless you add `-Lan` (`--lan`). `-Port 8081` uses another port. If Windows won't run scripts: `powershell -ExecutionPolicy Bypass -File web.ps1`.
+
+**Start it when you log in** (Windows): this puts a shortcut in your Startup folder. Delete the shortcut to stop it.
+
+```powershell
+$link = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Startup'))\Multi-MP3.lnk")
+$link.TargetPath = "powershell.exe"
+$link.Arguments = "-ExecutionPolicy Bypass -File `"$PWD\web.ps1`" -NoBrowser"
+$link.WindowStyle = 7        # minimized
+$link.Save()
 ```
 
 (No uv? Plain pip works too: `pip install -e ".[web]"` into one venv, and `pip install -r requirements-spotdl.txt` into `.venv-spotdl`.)
@@ -197,7 +209,7 @@ Everything is optional. Settings go in a file called `.env`: copy `.env-example`
 | `NOTIFY_URL` | — | ntfy topic or Discord webhook for "run finished" pings. Anyone who guesses the name of a topic on ntfy.sh can read it, so pick an odd one |
 | `NOTIFY_TOKEN` | — | Access token, if your ntfy server asks for one |
 | `WEB_USERNAME` / `WEB_PASSWORD` | — | Require a login. Set both or neither: with only one, it doesn't start. The browser sends it unencrypted with every request, so use it on a network you trust, or behind a proxy that adds HTTPS |
-| `WEB_BIND` | 127.0.0.1 | Docker only: who can open the web UI. By default only this computer; `0.0.0.0` lets in your whole network, a phone included. Without Docker, uvicorn's `--host` does the same |
+| `WEB_BIND` | 127.0.0.1 | Docker only: who can open the web UI. By default only this computer; `0.0.0.0` lets in your whole network, a phone included. Without Docker, `web.ps1 -Lan` does the same |
 | `ALLOWED_HOSTS` | — | Extra names the page may be opened under, separated by commas (`music.example.com`). `localhost`, IP addresses, plain computer names and `.local` names always work |
 | `APP_UID` | 1000 | Docker on Linux only: your own user id (`id -u`). Build again after changing it |
 | `AUDIO_FORMAT` | m4a | `m4a` or `mp3`, see [Apple Music](#apple-music-copytrans) |
@@ -220,7 +232,7 @@ Everything is optional. Settings go in a file called `.env`: copy `.env-example`
 | `SPOTDL_BIN` / `SPOTDL_PYTHON` | found by itself | Where spotdl and its environment's Python are |
 <!-- /settings -->
 
-A value that makes no sense, like `SOUNDCLOUD_WORKERS=300`, is replaced by the default. The start of the run's log and *System* say so, and show what is in use. The port is the `ports` line in `docker-compose.yml`, or uvicorn's `--port`.
+A value that makes no sense, like `SOUNDCLOUD_WORKERS=300`, is replaced by the default. The start of the run's log and *System* say so, and show what is in use. The port is the `ports` line in `docker-compose.yml`, or `web.ps1`'s `-Port`.
 
 ---
 
@@ -306,6 +318,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 ├── links.example.txt             # what your links.txt starts as
 ├── .env-example                  # every setting, to copy to .env
 ├── docker-compose.yml            # the web UI in Docker; run.ps1 and run.sh are the command line in it
+├── web.ps1 / web.sh              # the web UI without Docker
 ├── Dockerfile                    # Python 3.13 + uv images: web and cli
 ├── pyproject.toml / uv.lock      # app dependencies, pinned
 ├── requirements-spotdl.txt       # spotdl's environment, pinned

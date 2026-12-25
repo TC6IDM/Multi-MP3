@@ -28,10 +28,10 @@ On a Mac or Linux the first line is `cp links.example.txt links.txt`. On Linux, 
 uv sync --extra web
 uv venv .venv-spotdl
 uv pip install --python .venv-spotdl -r requirements-spotdl.txt
-.venv\Scripts\uvicorn web_app:app --host 127.0.0.1 --port 8080 --timeout-graceful-shutdown 5
+./web.ps1
 ```
 
-The last line is the one to use every time. The app runs until you press Ctrl+C or close the window.
+The last line is the one to use every time (on Mac and Linux: `./web.sh`). It opens the page in your browser. The app runs until you press Ctrl+C or close the window. If Windows won't run scripts, use `powershell -ExecutionPolicy Bypass -File web.ps1`.
 
 ## 3. Download a playlist
 
@@ -54,5 +54,5 @@ To see new names or tags on songs that are already on the phone, remove the play
 ## Next
 
 - Settings are in a file called `.env`: copy `.env-example` to `.env` and change what you need. The [README](../README.md#configuration) lists them all. Restart the app afterwards (with Docker: `docker compose up -d web`).
-- **Open the page on your phone:** set `WEB_USERNAME` and `WEB_PASSWORD` first, or anyone on your network can use it. Then set `WEB_BIND=0.0.0.0` (Docker) or start uvicorn with `--host 0.0.0.0`, and open `http://<your computer's name or IP address>:8080`.
+- **Open the page on your phone:** set `WEB_USERNAME` and `WEB_PASSWORD` first, or anyone on your network can use it. Then set `WEB_BIND=0.0.0.0` (Docker) or start it with `./web.ps1 -Lan`, and open `http://<your computer's name or IP address>:8080`.
 - Something doesn't work: [Troubleshooting](troubleshooting.md). A new version or a new computer: [Upgrading, backups and moving](upgrading.md).

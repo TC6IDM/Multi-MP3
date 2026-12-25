@@ -14,7 +14,7 @@ Install it (`winget install Gyan.FFmpeg`), open a new terminal and start the app
 yt-dlp needs Deno for YouTube. It is installed with the app's packages, so this usually means that the app was started from another environment, or that `uv sync --extra web` hasn't run since an update.
 
 **Port 8080 is already in use**
-Something else has it, often an earlier copy of this app. Close that, or use another port: `--port 8090` for uvicorn. With Docker, change the first `8080` in the `ports` line of `docker-compose.yml`, giving `:8090:8080`.
+Something else has it, often an earlier copy of this app. Close that, or use another port: `./web.ps1 -Port 8090` (`./web.sh --port 8090`). With Docker, change the first `8080` in the `ports` line of `docker-compose.yml`, giving `:8090:8080`.
 
 **Docker: "bind source path does not exist … links.txt"**
 There is no `links.txt` yet. Copy `links.example.txt` to `links.txt`.
