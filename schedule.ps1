@@ -21,8 +21,8 @@ a day when a download is already going on. Run it again to change the time.
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [datetime]$At = "04:00",
-    [string]$LinksFile = "links.txt",
-    [string]$Output = "downloads",
+    [string]$LinksFile,         # as set in .env for the web page, or links.txt
+    [string]$Output,            # the same: OUTPUT_DIR, or downloads
     [switch]$Remove
 )
 
@@ -41,14 +41,16 @@ if ($Remove) {
 
 $python = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $python)) {
-    Write-Host "The app isn't set up yet. In this folder, run: uv sync --extra web" -ForegroundColor Red
+    Write-Host "The app isn't set up yet. In this folder, run: ./setup.ps1" -ForegroundColor Red
     exit 1
 }
 
 # In a hidden PowerShell: python.exe by itself opens a window, and without any window
 # (pythonw.exe) spotdl and ffmpeg would each open one of their own
 function Get-Quoted([string]$text) { "'" + $text.Replace("'", "''") + "'" }
-$command = "& $(Get-Quoted $python) main.py $(Get-Quoted $LinksFile) $(Get-Quoted $Output) --skip-if-busy"
+$command = "& $(Get-Quoted $python) main.py --skip-if-busy"
+if ($LinksFile) { $command += " -i $(Get-Quoted $LinksFile)" }
+if ($Output) { $command += " -o $(Get-Quoted $Output)" }
 $arguments = "-NoProfile -WindowStyle Hidden -Command `"$command`""
 
 $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $arguments -WorkingDirectory $PSScriptRoot
@@ -58,7 +60,7 @@ $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAv
 
 if ($PSCmdlet.ShouldProcess("$name, every day at $($At.ToString('HH:mm'))", "powershell.exe $arguments")) {
     Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Force `
-        -Description "Downloads what is new in the playlists of $LinksFile. Set up by schedule.ps1 in $PSScriptRoot" | Out-Null
-    Write-Host "Every day at $($At.ToString('HH:mm')), as long as you are logged in. What it did is in $Output\multi-mp3.log."
+        -Description "Downloads what is new in your playlists. Set up by schedule.ps1 in $PSScriptRoot" | Out-Null
+    Write-Host "Every day at $($At.ToString('HH:mm')), as long as you are logged in. What it did is in multi-mp3.log, beside the songs."
     Write-Host "To stop it: ./schedule.ps1 -Remove"
 }

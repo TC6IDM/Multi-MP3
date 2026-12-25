@@ -215,8 +215,8 @@ Everything is optional. Settings go in a file called `.env`: copy `.env-example`
 <!-- settings: scripts/settings_table.py writes this table -->
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `OUTPUT_DIR` | downloads | Where the web UI writes songs |
-| `LINKS_FILE` | links.txt | The links file the Links tab edits |
+| `OUTPUT_DIR` | downloads | Where the songs go, for the web UI and for a command line that isn't told |
+| `LINKS_FILE` | links.txt | The links file the Links tab edits, and the command line reads |
 | `NOTIFY_URL` | — | ntfy topic or Discord webhook for "run finished" pings. Anyone who guesses the name of a topic on ntfy.sh can read it, so pick an odd one |
 | `NOTIFY_TOKEN` | — | Access token, if your ntfy server asks for one |
 | `WEB_USERNAME` / `WEB_PASSWORD` | — | Require a login. Set both or neither: with only one, it doesn't start. The browser sends it unencrypted with every request, so use it on a network you trust, or behind a proxy that adds HTTPS |
@@ -336,6 +336,8 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 ├── docker-compose.yml            # the web UI in Docker; run.ps1 and run.sh are the command line in it
 ├── web.ps1 / web.sh              # the web UI without Docker
 ├── Multi-MP3.cmd / tray.ps1      # the same with an icon by the clock (Windows)
+├── setup.ps1                     # fetches Python, spotdl and ffmpeg into this folder (Windows)
+├── installer/                    # the Windows installer, and its try-out in CI
 ├── schedule.ps1                  # a daily run, by Windows' Task Scheduler
 ├── Dockerfile                    # Python 3.13 + uv images: web and cli
 ├── pyproject.toml / uv.lock      # app dependencies, pinned

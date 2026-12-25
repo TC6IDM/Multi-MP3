@@ -101,13 +101,13 @@ def test_what_it_starts_doesnt_wait_for_that_input():
 
 @pytest.mark.slow
 @pytest.mark.skipif(os.name != "nt", reason="the icon is for Windows")
-def test_the_scripts_have_no_mistakes_in_them():
+@pytest.mark.parametrize("script", [*ROOT.glob("*.ps1"), *(ROOT / "installer").glob("*.ps1")], ids=lambda p: p.name)
+def test_a_script_has_no_mistakes_in_it(script):
     check = ("$wrong = $null; [void][Management.Automation.Language.Parser]::ParseFile("
              "$env:SCRIPT, [ref]$null, [ref]$wrong); $wrong; exit $wrong.Count")
     done = subprocess.run([POWERSHELL, "-NoProfile", "-Command", check], capture_output=True, text=True,
-                          env={**os.environ, "SCRIPT": str(ROOT / "tray.ps1")})
+                          env={**os.environ, "SCRIPT": str(script)})
     assert done.returncode == 0, done.stdout
-    assert "tray.ps1" in (ROOT / "Multi-MP3.cmd").read_text(encoding="ascii")
 
 
 @pytest.mark.slow

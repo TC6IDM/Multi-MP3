@@ -21,8 +21,8 @@ ELSEWHERE = {"OUTPUT_DIR": "downloads", "LINKS_FILE": "links.txt", "WEB_BIND": "
              "SPOTDL_BIN": "found by itself", "SPOTDL_PYTHON": "found by itself",
              "LEVEL_WORKERS": "half the processor's cores, 4 at most"}
 ROWS = [
-    ("OUTPUT_DIR", "Where the web UI writes songs"),
-    ("LINKS_FILE", "The links file the Links tab edits"),
+    ("OUTPUT_DIR", "Where the songs go, for the web UI and for a command line that isn't told"),
+    ("LINKS_FILE", "The links file the Links tab edits, and the command line reads"),
     ("NOTIFY_URL", "ntfy topic or Discord webhook for \"run finished\" pings. Anyone who guesses the name of a topic "
                    "on ntfy.sh can read it, so pick an odd one"),
     ("NOTIFY_TOKEN", "Access token, if your ntfy server asks for one"),

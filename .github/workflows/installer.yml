@@ -1,0 +1,38 @@
+# The Windows installer (#269): built, installed, opened and uninstalled whenever something
+# it depends on changes. Publishing it is done by hand (CONTRIBUTING.md): no workflow here may write.
+name: Installer
+
+on:
+  pull_request:
+    branches: [main]
+    paths: [installer/**, "*.ps1", Multi-MP3.cmd, src/desktop.py, src/tools.py, uv.lock, requirements-spotdl.txt, .github/workflows/installer.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Build
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $version = [regex]::Match((Get-Content src/__init__.py -Raw), '__version__ = "(.+?)"').Groups[1].Value
+          & $iscc "/DVersion=$version" installer/multi-mp3.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install it, open it, update it, uninstall it
+        shell: powershell
+        run: ./installer/try.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Multi-MP3-setup
+          path: dist/Multi-MP3-setup.exe
+          if-no-files-found: error

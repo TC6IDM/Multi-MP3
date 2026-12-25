@@ -226,7 +226,7 @@ def test_the_command_lines_paths_and_choices(monkeypatch):
 
     a = parsed()
     assert (a.input, a.output, a.speed, a.providers, a.max_workers) == (
-        Path("links.txt"), Path("downloads"), "balanced", ["all"], None)
+        None, None, "balanced", ["all"], None)      # .env decides: tests/test_main.py
     a = parsed("mine.txt", "music", "-s", "careful", "--providers", "youtube", "spotify", "--max-workers", "2")
     assert (a.input, a.output, a.speed, a.providers, a.max_workers) == (
         Path("mine.txt"), Path("music"), "careful", ["youtube", "spotify"], 2)

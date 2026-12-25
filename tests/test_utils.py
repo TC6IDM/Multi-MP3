@@ -22,6 +22,16 @@ def nothing_installed(tmp_path, monkeypatch):
     return tmp_path
 
 
+def test_what_the_set_up_fetched_is_found_after_what_is_there(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setenv("PATH", "mine")
+    tools.use_own_tools()
+    assert os.environ["PATH"] == "mine"
+    (tmp_path / ".tools").mkdir()
+    tools.use_own_tools()
+    assert os.environ["PATH"].split(os.pathsep) == ["mine", str(tmp_path / ".tools")]
+
+
 def _program(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"")

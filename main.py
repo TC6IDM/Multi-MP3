@@ -2,6 +2,7 @@
 
 import argparse
 import io
+import os
 import sys
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from src.models import PROVIDER_LABELS, PROVIDERS
 from src.notify import ping, run_end
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS
 from src.state import StateStore, playlist_key
+from src.tools import use_own_tools
 from src.utils import clean_url, get_spotify_creds, provider_for, setup_logging
 
 
@@ -24,12 +26,12 @@ def parse_args() -> argparse.Namespace:
         description="Multi-MP3 — Download playlists from Spotify, YouTube, and SoundCloud"
     )
     parser.add_argument(
-        "input", nargs="?", type=Path, default=Path("links.txt"),
-        help="Input file with links (default: links.txt)"
+        "input", nargs="?", type=Path, default=None,
+        help="Input file with links (default: LINKS_FILE, or links.txt)"
     )
     parser.add_argument(
-        "output", nargs="?", type=Path, default=Path("downloads"),
-        help="Output directory for downloads (default: downloads/)"
+        "output", nargs="?", type=Path, default=None,
+        help="Output directory for downloads (default: OUTPUT_DIR, or downloads/)"
     )
     parser.add_argument(
         "-i", "--input-file", dest="input_file_override", type=Path,
@@ -145,6 +147,11 @@ def main() -> None:
     args = parse_args()
 
     load_dotenv()
+    use_own_tools()
+    # Where the web page works: the daily sync went on in another folder (#269)
+    default_links = Path(os.getenv("LINKS_FILE") or "links.txt")
+    args.input = args.input or default_links
+    args.output = args.output or Path(os.getenv("OUTPUT_DIR") or "downloads")
 
     if args.status or args.reset:
         # Song names on a Windows pipe: see setup_logging
@@ -161,8 +168,8 @@ def main() -> None:
         logger.info("⏭️ A run is already going on in this folder, so this one is skipped")
         return
 
-    if args.input == Path("links.txt") and links.create_missing(args.input):
-        logger.error("📝 There was no links.txt, so here is an empty one. "
+    if args.input == default_links and links.create_missing(args.input):
+        logger.error(f"📝 There was no {args.input.name}, so here is an empty one. "
                      "Put your playlist links in it, then run this again.")
         sys.exit(1)
     if not args.input.is_file():

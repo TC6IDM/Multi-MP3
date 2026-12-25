@@ -107,6 +107,14 @@ def test_a_scheduled_run_steps_aside_for_another(tmp_path, monkeypatch):
         main.main()
 
 
+def test_without_paths_it_works_where_the_page_does(library, monkeypatch, capsys, tmp_path):
+    # The daily sync would have gone on in downloads/ while the page showed another folder (#269)
+    monkeypatch.setenv("OUTPUT_DIR", str(library))
+    assert _main(monkeypatch, "--status") == 0 and "Góa" in capsys.readouterr().out
+    monkeypatch.setenv("LINKS_FILE", str(tmp_path / "mine.txt"))
+    assert _main(monkeypatch) == 1 and (tmp_path / "mine.txt").exists()
+
+
 def test_the_bars_say_what_each_provider_is_doing():
     p = DownloadProgress()
     p.add_task("soundcloud (2 playlists)", total=2)

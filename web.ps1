@@ -22,10 +22,10 @@ $python = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
 $page = "http://localhost:$Port"
 
 if (-not (Test-Path $python)) {
-    Write-Host "The app isn't set up yet. In this folder, run: uv sync --extra web" -ForegroundColor Red
+    Write-Host "The app isn't set up yet. In this folder, run: ./setup.ps1" -ForegroundColor Red
     exit 1
 }
-if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $PSScriptRoot ".tools\ffmpeg.exe"))) {
     Write-Host "ffmpeg isn't installed, or this window was open before it was, so downloads will fail. See docs/getting-started.md." -ForegroundColor Yellow
 }
 if (-not (Test-Path (Join-Path $PSScriptRoot ".venv-spotdl"))) {

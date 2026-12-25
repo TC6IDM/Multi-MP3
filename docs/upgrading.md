@@ -4,6 +4,8 @@
 
 Wait for a running download to finish, or press **Stop run**. Nothing you have is downloaded again: the progress records and files stay as they are.
 
+**With the Windows installer:** quit the app (right-click its icon by the clock) and run the new installer.
+
 **With Docker:**
 
 ```powershell

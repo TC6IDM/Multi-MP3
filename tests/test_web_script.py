@@ -62,4 +62,4 @@ def test_without_the_set_up_it_says_what_to_run(tmp_path, port):
     shutil.copy(ROOT / ("web.ps1" if WINDOWS else "web.sh"), tmp_path)
     done = subprocess.run(_command(tmp_path, port), stdin=subprocess.DEVNULL,
                           capture_output=True, text=True, timeout=30)
-    assert done.returncode == 1 and "uv sync --extra web" in done.stdout + done.stderr
+    assert done.returncode == 1 and ("setup.ps1" if WINDOWS else "uv sync --extra web") in done.stdout + done.stderr

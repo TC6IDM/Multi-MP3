@@ -8,6 +8,9 @@ downloads/
 examplecmd.py
 .venv
 .venv-spotdl
+# What setup.ps1 fetches, and the installer made from installer/
+.tools/
+/dist/
 .vscode
 __pycache__/
 *.pyc

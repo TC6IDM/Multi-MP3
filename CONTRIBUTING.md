@@ -27,4 +27,16 @@ That is the linter, the types, the tests and a look for design slips in the page
 - `CLAUDE.md` also has how it all fits together, and what each music service does that you wouldn't expect. It is written for Claude Code and just as useful to people.
 - Changed the page? Look at it at phone width too, in dark and light.
 
+## Publishing a version
+
+For the owner. Raise `version` in `pyproject.toml` and `__version__` in `src/__init__.py`, merge that, then have GitHub build and try the Windows installer, and put it on a release:
+
+```bash
+gh workflow run installer.yml                            # about 10 minutes; its run number is in: gh run list
+gh run download <run number> -n Multi-MP3-setup
+gh release create v2.2.0 Multi-MP3-setup.exe --generate-notes
+```
+
+`setup.ps1` names the versions of uv and ffmpeg it fetches, each with its checksum. Dependabot doesn't see those: change them by hand, uv together with `UV_VERSION` in `ci.yml`.
+
 What you send is published under the project's [MIT License](LICENSE).

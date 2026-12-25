@@ -130,6 +130,7 @@ main.py / web_app.py
 | `src/web_progress.py` / `src/tui.py` | What a run reports as it goes (`DownloadProgress`): to the EventBus for the page, or the CLI's `--tui` bars. |
 | `src/web_handler.py` | A run's log lines, to its EventBus. |
 | `src/job_manager.py` | Singleton: current job, FIFO queue, cancel event, history. |
+| `setup.ps1` / `installer/` | Everything the app needs into its own folder (`.tools/`, both environments), and Inno Setup's wrapper around it for people without a terminal (#269). `installer.yml` builds, installs, updates and uninstalls it on a throwaway Windows. A new top-level file the app needs goes in `multi-mp3.iss` too (a test compares). |
 | `src/desktop.py` | The server behind `tray.ps1`'s icon by the clock (#28). Stops when its standard input closes: Windows can't send Ctrl-C to a program without a window. That input is kept from the programs it starts, which would hang on it. |
 | `src/site_guard.py` | Refuses requests from other websites (Origin) and under names that aren't ours (Host), and puts the security headers on every answer. A page's own `<script>` needs `nonce="{{ nonce }}"`, and inline `on…=` handlers don't run. |
 | `src/web_input.py` | The size of a request (1 MB) and the shape of each JSON body; a wrong one gets a 422 in a sentence. |
@@ -388,7 +389,7 @@ README's table is written by `scripts/settings_table.py`: a new variable goes th
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `OUTPUT_DIR` / `LINKS_FILE` | `downloads` / `links.txt` | Web UI paths |
+| `OUTPUT_DIR` / `LINKS_FILE` | `downloads` / `links.txt` | The page's paths, and the command line's when it isn't told (the daily sync, #269) |
 | `NOTIFY_URL` / `NOTIFY_TOKEN` | — | ntfy topic or Discord webhook / access token for an ntfy server that asks for one |
 | `WEB_USERNAME` / `WEB_PASSWORD` | — | Optional login |
 | `WEB_BIND` | 127.0.0.1 | Compose only: the address the web UI's port is published on; `0.0.0.0` = the network (#169) |

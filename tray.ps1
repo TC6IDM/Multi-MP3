@@ -68,9 +68,11 @@ if (-not $first -or (Test-Port)) {
     if (-not $Hidden) { Open-Page }
     exit 0
 }
-if (-not (Test-Path $python)) {
-    Show-Message "The app isn't set up yet. In its folder, run: uv sync --extra web`n`ndocs\getting-started.md has all the steps." "OK" "Error" | Out-Null
-    exit 1
+if (-not (Test-Path $python) -or -not (Test-Path "$root\.venv-spotdl\Scripts\python.exe")) {
+    $answer = Show-Message "Multi-MP3 needs a few things first: Python, spotdl and ffmpeg. Get them now? It takes a few minutes, and everything stays in the app's own folder." "YesNo" "Question"
+    if ($answer -ne "Yes") { exit 1 }
+    $setup = Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File `"$root\setup.ps1`" -Pause" -PassThru -Wait
+    if ($setup.ExitCode) { exit 1 }
 }
 
 $start = New-Object Diagnostics.ProcessStartInfo $python, "-m src.desktop --port $Port"

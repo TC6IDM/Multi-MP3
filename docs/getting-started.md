@@ -2,6 +2,17 @@
 
 From nothing to songs on your iPhone. It takes about 15 minutes, most of it waiting for the first build.
 
+## The easy way, on Windows
+
+No terminal, no Docker. The first start fetches what the app needs (Python, spotdl, ffmpeg), which takes a few minutes and about half a gigabyte. All of it stays in the app's own folder.
+
+1. Download **Multi-MP3-setup.exe** from the [Releases page](https://github.com/TC6IDM/Multi-MP3/releases) and open it. Windows doesn't know the program yet and warns about it: **More info → Run anyway**. It asks where the music should go, and then opens the app.
+2. No installer on that page? On the [front page](https://github.com/TC6IDM/Multi-MP3) choose **Code → Download ZIP**, unpack it into a folder that can stay, and double-click **Multi-MP3.cmd** in it. The songs then go to `downloads` in that folder.
+
+The app is the small icon by the clock: click it to open the page, right-click it to quit. Go on with [step 3](#3-download-a-playlist).
+
+A newer version is installed over the old one the same way; your playlists and settings stay. Uninstalling it (Windows Settings → Apps) never touches the music.
+
 ## 1. Get the app
 
 ```powershell
@@ -30,6 +41,8 @@ uv venv .venv-spotdl
 uv pip install --python .venv-spotdl -r requirements-spotdl.txt
 ./web.ps1
 ```
+
+(`./setup.ps1` does all of it at once on Windows, uv and ffmpeg included, without installing anything outside this folder.)
 
 The last line is the one to use every time (on Mac and Linux: `./web.sh`). On Windows you can double-click `Multi-MP3.cmd` instead: it opens the page in a window of its own and puts an icon by the clock, which also closes the app and can start it when you log in.
 

@@ -40,7 +40,7 @@ from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio, effective, pro
 from src.site_guard import SafeHeaders, SiteGuard
 from src.songfile import MEDIA_TYPES, is_song
 from src.state import FAILED, PENDING, UNAVAILABLE, StateStore
-from src.tools import deno_path, spotdl_command
+from src.tools import deno_path, spotdl_command, use_own_tools
 from src.unlevel import Unleveller, levelled
 from src.utils import get_spotify_creds, provider_for
 from src.web_handler import SSELogHandler
@@ -48,6 +48,7 @@ from src.web_input import BodyLimit, EmptyRemoved, JobRequest, LinksSave, LinksT
 from src.web_progress import WebProgress
 
 load_dotenv()
+use_own_tools()
 
 DEFAULT_OUTPUT = Path(os.getenv("OUTPUT_DIR", "downloads")).resolve()
 DEFAULT_LINKS = Path(os.getenv("LINKS_FILE", "links.txt"))

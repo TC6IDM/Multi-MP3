@@ -34,7 +34,7 @@ def _run(folder, *args):
 
 def test_without_the_set_up_it_says_what_to_run(app):
     code, said = _run(app, "-WhatIf")
-    assert code == 1 and "uv sync --extra web" in said
+    assert code == 1 and "setup.ps1" in said
 
 
 @pytest.mark.skipif(not (VENV / "Scripts" / "python.exe").exists(), reason="needs .venv")
@@ -48,7 +48,7 @@ def test_what_it_would_set_up_works(app):
     command = re.search(r'powershell\.exe (-NoProfile .*? -Command ".*?")', said)
     assert command, said
     subprocess.run(f"powershell.exe {command[1]}", cwd=app, check=True, timeout=60)
-    assert json.loads((app / "asked.json").read_text()) == ["my list.txt", "downloads", "--skip-if-busy"]
+    assert json.loads((app / "asked.json").read_text()) == ["--skip-if-busy", "-i", "my list.txt"]
 
 
 @pytest.mark.skipif(not os.environ.get("CI"), reason="registers a real task: only on a computer that is thrown away")

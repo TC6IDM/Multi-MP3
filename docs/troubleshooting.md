@@ -4,11 +4,14 @@ The **System** tab shows which tools the app found and their versions. **Failed 
 
 ## Starting
 
+**The installer says "Multi-MP3 isn't complete yet"**
+Something couldn't be downloaded. Open Multi-MP3 from the Start menu: it offers to try again, and says in its window what went wrong.
+
 **"spotdl not found"**
 Without Docker, spotdl needs its own environment. Run the two `.venv-spotdl` lines from [Getting started](getting-started.md#2-start-it). YouTube and SoundCloud work without it.
 
 **ffmpeg is "not found" on the System tab**
-Install it (`winget install Gyan.FFmpeg`), open a new terminal and start the app from there. Without it most downloads fail, and the volume isn't evened out.
+Install it (`./setup.ps1` in the app's folder, or `winget install Gyan.FFmpeg`), open a new terminal and start the app from there. Without it most downloads fail, and the volume isn't evened out.
 
 **deno is "not found", or YouTube fails with HTTP 403**
 yt-dlp needs Deno for YouTube. It is installed with the app's packages, so this usually means that the app was started from another environment, or that `uv sync --extra web` hasn't run since an update.

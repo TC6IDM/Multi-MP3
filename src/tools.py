@@ -8,6 +8,14 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
+def use_own_tools() -> None:
+    """Find the ffmpeg and uv that setup.ps1 put in the app's own folder (#269).
+    Last on PATH: somebody who has their own chose it."""
+    own = PROJECT_ROOT / ".tools"
+    if own.is_dir():
+        os.environ["PATH"] += os.pathsep + str(own)
+
+
 @functools.lru_cache(maxsize=1)
 def deno_path() -> str | None:
     """The deno binary yt-dlp needs for YouTube's JS challenge.
