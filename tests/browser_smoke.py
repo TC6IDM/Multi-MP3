@@ -176,9 +176,17 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.locator("#announcer", has_text="Added “soundcloud.com/demo-user/sets/added-").wait_for(state="attached")
     page.locator("#add-url").fill("https://example.com/music")
     page.locator("#add-link button").click()
-    page.get_by_role("alert").get_by_text("doesn’t look like").wait_for()
+    page.get_by_role("alert").get_by_text("That isn’t a").wait_for()
     if page.locator("#add-url").input_value() != "https://example.com/music":
         problems.add("a link it didn't take is gone from the box")
+    rows = page.locator("#link-list > *").count()
+    page.locator("#add-url").fill(f"https://soundcloud.com/demo-user/sets/one-{view[:3]}\n"
+                                  f"https://youtub.com/playlist?list=PLx\nhttps://soundcloud.com/demo-user/sets/two-{view[:3]}")
+    page.locator("#add-url").press("Enter")
+    page.get_by_role("alert").get_by_text("Added 2 playlists. That isn’t a").get_by_text("youtube.com?").wait_for()
+    if page.locator("#link-list > *").count() != rows + 2 or "youtub.com" not in page.locator("#add-url").input_value():
+        problems.add("a pasted list of links isn't added line by line")
+    fits(page, problems)
 
     problems.where = f"{view}, running one playlist"
     asked: list[dict] = []

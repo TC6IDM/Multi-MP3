@@ -62,3 +62,4 @@ rules, after the A · Tidy build (#257), which they sit on. The mock's code is a
 | 1 | Q5, the first run | #32 | As drawn, with Apple Music and the real songs folder. The text editor stays under the steps: it is how you paste many links. The Library card only comes to who began with an empty list |
 | 2 | Q7, Run on link rows | #35 | As drawn. It also works on a playlist that is switched off |
 | 3 | Q7, the speed in the Library | #212 | As drawn. One setting with the run bar; the buttons' tooltips and the message after a press name the speed |
+| 4 | Q4, the field and its reason | #198 | As drawn: no label field, you name it in the list. It takes one link per line, with a label after it as in links.txt, and says "Did you mean youtube.com?" |

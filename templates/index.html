@@ -38,10 +38,9 @@
 
   <form id="add-link" class="add-link" autocomplete="off">
     <label for="add-url" class="sr-only">Playlist link</label>
-    <input id="add-url" type="url" placeholder="Paste a playlist link" required>
-    <label for="add-label" class="sr-only">Label (optional)</label>
-    <input id="add-label" type="text" placeholder="Label (optional)">
+    <textarea id="add-url" rows="1" inputmode="url" spellcheck="false" autocapitalize="off" placeholder="Paste a playlist link" aria-describedby="add-error" required></textarea>
     <button class="btn" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add</button>
+    <p id="add-error" class="add-error" role="alert"></p>
   </form>
 
   <div id="link-list" class="link-list" role="list" aria-label="Playlists"></div>
@@ -766,12 +765,41 @@ function renderLinks() {
   });
 }
 
+// The field: one link, or a list of them with one on each line. What isn't a link
+// stays in it, with the reason under it: it used to be wiped (#198).
+function setAddField(text, why) {
+  const f = $('add-url');
+  f.value = text;
+  sizeAddField();
+  setAttr(f, 'aria-invalid', String(!!why));
+  $('add-error').replaceChildren(...(why ? [icon('alert'), mk('span', '', why)] : []));
+}
+function sizeAddField() {
+  const f = $('add-url');
+  f.style.height = 'auto';
+  f.style.height = Math.min(f.scrollHeight + 2, 160) + 'px';
+}
+$('add-url').addEventListener('input', () => {
+  sizeAddField();
+  if ($('add-error').firstChild) setAddField($('add-url').value, '');
+});
+$('add-url').addEventListener('keydown', ev => {
+  if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return;
+  ev.preventDefault();
+  $('add-link').requestSubmit();
+});
+
 $('add-link').addEventListener('submit', async ev => {
   ev.preventDefault();
-  const urls = $('add-url').value.split(/\s+/).filter(Boolean);
-  const label = $('add-label').value.trim();
+  let read;
+  try { read = await api('/api/links/parse', { method: 'POST', body: { text: $('add-url').value } }); }
+  catch (e) { toast(e.message, 'bad'); return; }
+  const { links: urls, rejected } = read;
+  const sorry = n => !rejected.length ? '' : (n ? `Added ${plural(n, 'playlist')}. ` : '') + (rejected.length === 1 ? rejected[0].why
+    : `${n ? 'The' : 'These'} ${rejected.length} lines${n ? ' left' : ''} aren’t Spotify, Apple Music, YouTube or SoundCloud links.`);
+  if (!urls.length) { setAddField($('add-url').value, sorry(0)); $('add-url').focus(); return; }
   const before = linkEntries.length;
-  const fresh = urls.map(url => ({ url, label: urls.length === 1 ? label : '', enabled: true, markdown: false }));
+  const fresh = urls.map(e => ({ url: e.url, label: e.label, enabled: e.enabled, markdown: e.markdown }));
   linkEntries.push(...fresh);
   saveEntries({ rerender: true });
   // A switch clicked meanwhile makes that save the one that counts
@@ -784,13 +812,9 @@ $('add-link').addEventListener('submit', async ev => {
     return;
   }
   const added = linkEntries.length - before;           // at the end of the list, like in the file
-  if (added < urls.length) {
-    toast(added > 0 ? `Only ${added} of the ${urls.length} are Spotify, Apple Music, YouTube or SoundCloud links.`
-      : 'That doesn’t look like a Spotify, Apple Music, YouTube or SoundCloud link.', 'bad');
-  }
   if (added <= 0) return;
-  $('add-url').value = '';
-  $('add-label').value = '';
+  setAddField(rejected.map(r => r.text).join('\n'), sorry(added));
+  if (rejected.length) { $('add-url').focus(); return; }
   // It lands under the run bar, out of sight: go there, ready to name it (#199).
   const first = linkEntries[before];
   const name = $('link-list').children[before].querySelector('.link-label');

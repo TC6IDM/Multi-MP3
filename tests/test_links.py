@@ -196,3 +196,27 @@ def test_a_links_file_that_cant_be_swapped(tmp_path, monkeypatch, code, saved):
             links.save(path, "# new\n", web)
     assert path.read_text() == ("# new\n" if saved else "# old\n")
     assert (web / "links.txt.bak1").read_text() == "# old\n" and not list(tmp_path.glob("*.tmp"))
+
+
+def test_what_is_pasted_in_the_field():
+    # The field for one address joined a list into one long one, and a wrong link was wiped (#198).
+    found, rejected = links.pasted(
+        "https://soundcloud.com/me/sets/a Gym mix\r\n"
+        "\n# my lists\n"
+        "https://youtu.be/x, https://open.spotify.com/album/2\n"
+        "#https://soundcloud.com/me/sets/off\n"
+        "music.apple.com/us/playlist/x/pl.1\n"
+        "https://www.youtub.com/playlist?list=PL1\n"
+        "https://on.soundcloud.com/abc\n"
+        "hello there")
+    assert [(e.url, e.label, e.enabled) for e in found] == [
+        ("https://soundcloud.com/me/sets/a", "Gym mix", True),
+        ("https://youtu.be/x", "", True),
+        ("https://open.spotify.com/album/2", "", True),
+        ("https://soundcloud.com/me/sets/off", "", False),
+        ("https://music.apple.com/us/playlist/x/pl.1", "", True)]
+    assert [r["text"].split("/")[-1] for r in rejected] == ["playlist?list=PL1", "abc", "hello there"]
+    assert rejected[0]["why"].endswith("Did you mean youtube.com?")
+    answer = web_app.api_parse_links(web_app.LinksText(text="https://youtu.be/x\nno"))
+    assert answer["links"][0]["provider"] == "youtube" and answer["rejected"][0]["text"] == "no"
+    assert "short link" in rejected[1]["why"] and "Did you mean" not in rejected[2]["why"]

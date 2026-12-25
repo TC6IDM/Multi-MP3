@@ -13,6 +13,7 @@ playlist the tab showed as switched off was downloaded all the same (#115).
 
 from __future__ import annotations
 
+import difflib
 import errno
 import logging
 import os
@@ -77,6 +78,43 @@ def parse(text: str) -> list[LinkEntry | str]:
 
 def entries(text: str) -> list[LinkEntry]:
     return [e for e in parse(text) if isinstance(e, LinkEntry)]
+
+
+_SITES = ("spotify.com", "music.apple.com", "youtube.com", "youtu.be", "soundcloud.com")
+_SHORT = ("on.soundcloud.com", "spotify.link", "spoti.fi", "apple.co")
+
+
+def pasted(text: str) -> tuple[list[LinkEntry], list[dict[str, str]]]:
+    """What was put in the Links tab's field: its links, and each line that is none, with the reason.
+
+    A line is read as in links.txt, so its label comes along. Links copied one per
+    line became one long address, and a rejected one was wiped (#198).
+    """
+    lines: list[str] = []
+    for line in text.splitlines():
+        words = line.split()
+        lines += words if sum("://" in w for w in words) > 1 else [" ".join(words)]
+    found: list[LinkEntry] = []
+    rejected: list[dict[str, str]] = []
+    for line in lines:
+        # Typed over from somewhere, or copied from a browser that leaves the https:// off
+        links = entries(line) or ([] if "://" in line else entries(f"https://{line}"))
+        for e in links:
+            e.label = e.label.strip(" ,;")
+        found += links
+        if not links and line and not (line.startswith("#") and "://" not in line):
+            rejected.append({"text": line, "why": _why_not(line)})
+    return found, rejected
+
+
+def _why_not(line: str) -> str:
+    m = re.match(r"(?:https?://)?(?:www\.|m\.)?([^/\s]+)", line, re.IGNORECASE)
+    host = m.group(1).lower() if m else ""
+    if host in _SHORT:
+        return "That’s a short link. Open it in your browser, and paste the address it leads to."
+    why = "That isn’t a Spotify, Apple Music, YouTube or SoundCloud link."
+    near = difflib.get_close_matches(host, _SITES, 1, 0.8)
+    return f"{why} Did you mean {near[0]}?" if near and near[0] != host else why
 
 
 def to_run(text: str) -> list[LinkEntry]:

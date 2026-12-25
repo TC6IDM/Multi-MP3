@@ -480,9 +480,11 @@ def api_parse_links(data: LinksText):
     """Count links in text the dashboard hasn't saved yet.
 
     The preview re-counts as the box is typed in, so it works on the posted
-    text rather than the file on disk.
+    text rather than the file on disk. `links` and `rejected` are for the field
+    that adds a playlist.
     """
-    return {"parsed": parse_link_counts(data.text)}
+    found, rejected = links_file.pasted(data.text)
+    return {"parsed": parse_link_counts(data.text), "links": [e.to_dict() for e in found], "rejected": rejected}
 
 
 @app.put("/api/links")
