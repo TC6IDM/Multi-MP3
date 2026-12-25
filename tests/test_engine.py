@@ -131,6 +131,7 @@ def test_downloads_everything_and_records_it(tmp_path):
     assert result.code == CODE_OK
     s = store.open("soundcloud", LINK).summary()
     assert (s["done"], s["total"]) == (5, 5)
+    assert len(store.open("soundcloud", LINK).new_songs()) == 5
     assert (tmp_path / "Test Set" / "(0003) T3.mp3").is_file()
 
 
@@ -350,6 +351,7 @@ def test_second_run_only_fetches_what_is_left(tmp_path):
     assert second.calls == ["2"]            # done tracks cost nothing
     assert result.code == CODE_OK
     assert store2.open("soundcloud", LINK).summary()["done"] == 5
+    assert [t["title"] for t in store2.open("soundcloud", LINK).new_songs()] == ["T2"]
 
 
 def test_a_playlist_with_a_name_already_taken_downloads_into_its_own_folder(tmp_path):

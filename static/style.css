@@ -380,6 +380,17 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 .queue-item .icon-btn { margin-left: auto; }
 .queue-paused { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding-bottom: 6px; font-size: 0.9rem; }
 
+/* How the last run ended */
+.run-end { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 14px; align-items: center; margin-bottom: 24px; padding: 16px; border-radius: var(--r); background: var(--surface); }
+.run-end > .icon { width: 22px; height: 22px; justify-self: center; color: var(--warn); }
+.run-end[data-state="completed"] > .icon { color: var(--ok); }
+.run-end[data-state="failed"] > .icon { color: var(--bad); }
+.run-end:is([data-state="cancelled"], [data-state="interrupted"]) > .icon { color: var(--text-2); }
+.run-end h2 { margin-bottom: 2px; }
+.run-end p { font-size: 0.92rem; color: var(--text-2); text-wrap: pretty; }
+.run-end .muted { font-size: 0.85rem; color: var(--text-3); }
+.run-end-actions { display: flex; gap: 8px; }
+
 .lane + .lane { margin-top: 28px; }
 .lane-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding-bottom: 10px; border-bottom: 1px solid var(--line-strong); }
 .lane-toggle {
@@ -611,6 +622,9 @@ main.has-player { padding-bottom: var(--player-room); }
   .offline > div { flex-wrap: wrap; }
   .offline .muted { flex: 1 1 100%; order: 3; }
   .steps { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .run-end { grid-template-columns: 24px minmax(0, 1fr); }
+  .run-end-actions { grid-column: 1 / -1; }
+  .run-end-actions .btn { flex: 1; }
   .link-row { grid-template-columns: auto 18px minmax(0, 1fr) auto; row-gap: 2px; padding: 8px 0; }
   .link-row .sync { grid-column: 3; justify-self: start; }
   .link-row .icon-btn { grid-row: 1; grid-column: 4; justify-self: end; }

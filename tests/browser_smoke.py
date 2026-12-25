@@ -118,6 +118,21 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
     page.unroute("**/api/status")
     page.unroute("**/api/jobs/demo-live/events")
 
+    problems.where = problems.where.replace("a run", "the end of a run")
+    page.evaluate("""() => handleLiveEvent({ type: 'job.partial', status: 'partial', title: 'T', summary: 's',
+        counts: { done: 300, failed: 12, pending: 31, unavailable: 9, total: 352, new: 24 },
+        started_at: Date.now() / 1000 - 1440, finished_at: Date.now() / 1000 - 180 })""")
+    said = page.locator("#run-end").inner_text()
+    for words in ("Finished, with 12 songs failed", "24 new songs. 300 of 352", "3 minutes ago, took 21 minutes"):
+        if words not in said:
+            problems.add(f"the result doesn't say “{words}”: {said!r}")
+    fits(page, problems)
+    big_enough(page, "#run-end button", 44, problems)
+    page.locator("#btn-show-failed").click()
+    page.locator("#failed-report a").first.wait_for()
+    if page.locator("#panel-library").is_hidden():
+        problems.add("Show failed doesn't open the Library")
+
 
 def first_run(page: Page, base: str, problems: Problems) -> None:
     """Nothing in Links: what to do, and in the Library once more, until it is closed."""

@@ -147,6 +147,20 @@ def test_heal_sends_deleted_files_back_to_pending(tmp_path):
     assert [st.track(k)["status"] for k in "12"] == [DONE, PENDING]
 
 
+def test_new_songs_are_the_ones_a_run_added(tmp_path):
+    st = StateStore(tmp_path).open("youtube", "https://www.youtube.com/playlist?list=PL1")
+    st.sync_tracks(_tracks(4))
+    keys = [t["key"] for t in st.ordered()]
+    st.mark(keys[0], DONE)                  # on disk already, found on first sight
+    assert st.new_songs() == []             # nobody has looked at the files yet
+    st.heal()
+    st.mark(keys[1], DONE)
+    st.mark(keys[2], FAILED)
+    st.heal()                               # the same playlist under a second link
+    st.mark(keys[3], DONE)
+    assert [t["key"] for t in st.new_songs()] == [keys[1], keys[3]]
+
+
 def test_concurrent_marks_all_land(tmp_path):
     st = StateStore(tmp_path).open("soundcloud", SC_LINK)
     st.sync_tracks(_tracks(40))

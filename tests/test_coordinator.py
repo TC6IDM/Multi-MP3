@@ -118,7 +118,7 @@ def test_a_run_ends_with_its_totals_and_any_advice(tmp_path, monkeypatch, caplog
     st.mark("b", FAILED, save=False)            # the run saves it at the end
     monkeypatch.setattr(health, "assess", lambda *args: [{"message": "Update yt-dlp."}])
     process()
-    assert coord.totals() == {"done": 1, "failed": 1, "pending": 1, "unavailable": 0, "total": 3}
+    assert coord.totals() == {"done": 1, "failed": 1, "pending": 1, "unavailable": 0, "total": 3, "new": 0}
     assert "1/3 tracks done · 1 failed · 1 still to do" in caplog.text and coord.advice == ["Update yt-dlp."]
     assert StateStore(tmp_path).open("youtube", LINKS["youtube"]).track("b")["status"] == FAILED
 

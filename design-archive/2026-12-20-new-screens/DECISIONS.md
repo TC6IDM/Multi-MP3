@@ -66,3 +66,4 @@ rules, after the A · Tidy build (#257), which they sit on. The mock's code is a
 | 5 | Q6, the settings in one line | #210 | As drawn, without what #31 (format), #37 (old yt-dlp) and #34 (Preview) add. The services you switch off are remembered: "Without SoundCloud" |
 | 6 | Q6, an old yt-dlp | #37 | As drawn, from 30 days. "Update it" updates right there and says what came of it. System says the age too |
 | 7 | Q8, a lost server | #152 | As drawn, inside the top bar, so it stays in sight on every tab. A login that ended gets "Reload" |
+| 8 | Q8, how the run ended | #195 | As drawn. Every other ending has its own words: all done, stopped, a playlist that failed. "Stop run" is only there while there is something to stop |

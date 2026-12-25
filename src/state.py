@@ -223,6 +223,7 @@ class PlaylistState:
         # first time is seeded from whatever is already downloaded; a reset one
         # deliberately is not (see reset()).
         self.is_new = True
+        self._had: set[str] | None = None       # what was downloaded when this run read the playlist
         loaded = _read_record(path, logger)
         if loaded is not None:
             self.data.update(loaded)
@@ -267,6 +268,12 @@ class PlaylistState:
                 if t.get("file") == rel:
                     return str(k)
         return None
+
+    def new_songs(self) -> list[dict[str, Any]]:
+        """The songs this run added, in playlist order. None before heal() has looked at the files."""
+        if self._had is None:
+            return []
+        return [t for t in self.ordered() if t.get("status") == DONE and t["key"] not in self._had]
 
     def removed(self) -> dict[str, dict[str, Any]]:
         """Tracks that left the source playlist, with where their file went."""
@@ -456,6 +463,10 @@ class PlaylistState:
 
         Replaces the old advice to delete an .archive/ file by hand: deleting
         the file is now enough to have it fetched again. The caller saves.
+
+        A run calls this once it has read the playlist, before it fetches anything.
+        So what is downloaded here is what it had, and the rest is new (#195). A
+        playlist under two links comes by twice: the first time counts.
         """
         healed = 0
         with self._lock:
@@ -467,6 +478,8 @@ class PlaylistState:
                     t["status"] = PENDING
                     t["file"] = ""
                     healed += 1
+            if self._had is None:
+                self._had = {k for k, t in self.data["tracks"].items() if t.get("status") == DONE}
         return healed
 
     def reset(self) -> None:

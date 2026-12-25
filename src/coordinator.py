@@ -233,9 +233,9 @@ class Coordinator:
 
     def totals(self) -> dict[str, int]:
         """Track counts across every playlist this run touched."""
-        totals = {"done": 0, "failed": 0, "pending": 0, "unavailable": 0, "total": 0}
+        totals = {"done": 0, "failed": 0, "pending": 0, "unavailable": 0, "total": 0, "new": 0}
         for st in self.store.opened():
-            s = st.summary()
+            s = {**st.summary(), "new": len(st.new_songs())}
             for k in totals:
                 totals[k] += int(s.get(k, 0))
         return totals

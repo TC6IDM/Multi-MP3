@@ -101,10 +101,22 @@
   <div class="panel-head">
     <h1 id="live-heading" tabindex="-1">Live</h1>
     <div class="actions">
-      <button id="btn-cancel" class="btn btn-ghost-danger" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>Stop run</button>
+      <button id="btn-cancel" class="btn btn-ghost-danger" type="button" disabled hidden><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>Stop run</button>
     </div>
   </div>
   <div id="queue" class="queue" hidden></div>
+  <div id="run-end" class="run-end" hidden>
+    <svg id="run-end-icon" class="icon" aria-hidden="true"><use href="#i-check"/></svg>
+    <div>
+      <h2 id="run-end-title"></h2>
+      <p id="run-end-text"></p>
+      <p id="run-end-when" class="muted"></p>
+    </div>
+    <div id="run-end-actions" class="run-end-actions">
+      <button id="btn-show-failed" class="btn btn-ghost" type="button">Show failed</button>
+      <button id="btn-retry-run" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Retry failed</button>
+    </div>
+  </div>
   <div id="run-advice"></div>
   <div id="provider-accordion"><p class="empty">Nothing running. Start a download from Links.</p></div>
   <details class="run-log">
@@ -469,6 +481,7 @@ function setRunStatus(state) {
   setAttr(el, 'data-state', state);
   setText($('run-status-label'), runWord(state) || state);
   $('btn-cancel').disabled = state !== 'running';
+  $('btn-cancel').hidden = !isBusy();         // with nothing to stop it only took the place of the result
   $('btn-reset-all').disabled = isBusy();
   renderStartButton();
 }
@@ -515,6 +528,7 @@ async function pollStatus() {
   renderNoLinks();
   renderOldYtdlp();
   renderQueue(s.queue || [], s.queue_paused);
+  renderRunEndTime();
   // Opened on System, that tab draws before the first poll has answered.
   if (!$('panel-system').hidden) renderNotifyButton();
   if (s.running) {
@@ -1107,6 +1121,7 @@ function attachToJob(jobId, { switchTab = false, links = null } = {}) {
   attachedJobId = jobId;
   resetLiveDOM();
   showAdvice([]);
+  showRunEnd(null);
   liveState = { providers: {}, currentJobId: jobId };
   if (links) prepopulate(links);
   globalLog = [];
@@ -1449,8 +1464,9 @@ function finishLive(d) {
   syncAccordion();
   setRunStatus(runWord(status) ? status : 'idle');
   if (d.advice) showAdvice(d.advice);
+  showRunEnd({ ...d, status });
+  if (!$('run-end').hidden) announce($('run-end-title').textContent + '. ' + $('run-end-text').textContent);
   if (d.title) {
-    announce(d.title + '. ' + (d.summary || ''));
     if ('Notification' in window && Notification.permission === 'granted' && document.visibilityState !== 'visible') {
       try { new Notification(d.title, { body: d.summary || '' }); } catch (_) { /* unsupported */ }
     }
@@ -1461,6 +1477,76 @@ function finishLive(d) {
   // label is mid-edit.
   if (!rawDirty && !$('link-list').contains(document.activeElement)) loadLinks();
 }
+
+// How the run ended, on top of Live until the next one starts (#195). The counts went
+// to a notification and to screen readers; the page itself had a word in the top bar.
+let runEnd = null;
+function showRunEnd(d) {
+  runEnd = d && runWord(d.status) ? d : null;
+  $('run-end').hidden = !runEnd;
+  if (!runEnd) return;
+  const [title, text] = runEndWords(runEnd);
+  setAttr($('run-end'), 'data-state', runEnd.status);
+  setIcon($('run-end-icon'), STATES[runEnd.status].icon || 'stop');
+  setText($('run-end-title'), title);
+  setText($('run-end-text'), text);
+  $('run-end-actions').hidden = !(runEnd.counts || {}).failed;
+  renderRunEndTime();
+}
+function runEndWords({ status, counts }) {
+  const c = counts || {};
+  const n = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`;
+  const are = count => `${count.toLocaleString()} ${count === 1 ? 'is' : 'are'}`;
+  if (status === 'interrupted') return [runWord(status), 'What it had downloaded is kept. Start it again for the rest.'];
+  // A playlist that couldn't be read has no songs in the counts
+  const lists = Object.values(liveState.providers).flatMap(p => Object.values(p.links)).filter(l => l.code === 1).length;
+  if (!c.total) {
+    return status === 'failed'
+      ? [lists ? `Finished, with ${n(lists, 'playlist')} failed` : 'The run failed', 'The run log at the bottom says why.']
+      : [runWord(status), 'No songs were counted.'];
+  }
+  let title = runWord(status);
+  let said = '';
+  if (status === 'failed') { said = 'lists'; title = lists ? `Finished, with ${n(lists, 'playlist')} failed` : 'The run failed'; }
+  else if (status === 'partial' && c.failed) { said = 'failed'; title = `Finished, with ${n(c.failed, 'song')} failed`; }
+  else if (status === 'partial' && c.pending) { said = 'pending'; title = `Finished, with ${n(c.pending, 'song')} still to do`; }
+  else if (status === 'partial') title = 'Finished';
+  const parts = [c.done === c.total ? `All ${c.total.toLocaleString()} are downloaded`
+    : `${c.done.toLocaleString()} of ${c.total.toLocaleString()} are downloaded`];
+  if (c.failed && said !== 'failed') parts.push(`${c.failed.toLocaleString()} failed`);
+  if (c.pending && said !== 'pending') parts.push(`${are(c.pending)} still to do`);
+  if (c.unavailable) parts.push(`${are(c.unavailable)} gone at the source`);
+  const more = lists && said !== 'lists' ? ` ${n(lists, 'playlist')} failed.` : '';
+  return [title, `${c.new ? n(c.new, 'new song') : 'No new songs'}. ${parts.join(', ')}.${more}`];
+}
+function inWords(sec) {
+  if (sec < 60) return plural(Math.max(1, Math.round(sec)), 'second');
+  const min = Math.round(sec / 60), h = Math.floor(min / 60);
+  if (!h) return plural(min, 'minute');
+  return h < 24 ? plural(h, 'hour') + (min % 60 ? ' ' + plural(min % 60, 'minute') : '') : plural(Math.floor(h / 24), 'day');
+}
+function renderRunEndTime() {
+  if (!runEnd) return;
+  const { status, started_at: from, finished_at: to } = runEnd;
+  const past = to ? Date.now() / 1000 - to : 0;
+  setText($('run-end-when'), !to ? '' : `${status === 'cancelled' ? 'Stopped' : 'Finished'} `
+    + (past < 60 ? 'just now' : `${inWords(past)} ago`) + (from ? `, took ${inWords(to - from)}` : ''));
+}
+$('btn-show-failed').addEventListener('click', async () => {
+  try { renderReport(await api('/api/report/failed')); } catch (e) { toast(e.message, 'bad'); return; }
+  selectTab('library');
+  showReport(true);
+  $('btn-report').focus();        // the button that was pressed is on a hidden tab now
+});
+// This run's playlists only. The Library has a button for each of the others.
+$('btn-retry-run').addEventListener('click', () => launchOnce($('btn-retry-run'), async () => {
+  let report;
+  try { report = await api('/api/report/failed'); } catch (e) { toast(e.message, 'bad'); return; }
+  const ran = liveState.providers;
+  const again = report.filter(g => ((ran[g.provider] || {}).links || {})[g.url] && g.tracks.some(t => t.status === 'failed'));
+  if (again.length) await retryAndRun(again);
+  else toast('None of these playlists has failed songs any more.');
+}));
 
 // Suggestions a run ends with (e.g. "update yt-dlp"), shown under the Live
 // heading with a way to act on them.

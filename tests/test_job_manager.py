@@ -102,12 +102,12 @@ def test_jobs_a_dead_server_left_are_in_the_history(tmp_path):
 
 
 def test_unavailable_tracks_are_kept_and_said():
-    counts = {"done": 130, "unavailable": 7, "total": 137}
+    counts = {"done": 130, "unavailable": 7, "total": 137, "new": 4}
     mgr = JobManager()
     job = mgr.create_job(["a"], ["soundcloud"])
     mgr.complete_job(mgr.current_job_id, 0, counts)
     assert (job.status, job.unavailable) == ("completed", 7)
-    assert job.to_dict()["unavailable"] == 7          # what History is sent
+    assert (job.to_dict()["unavailable"], job.to_dict()["new"]) == (7, 4)     # what History is sent
     assert run_summary("completed", counts) == ("Multi-MP3: all done", "130/137 tracks downloaded · 7 unavailable")
     assert run_summary("partial", {"done": 1, "failed": 1, "total": 2})[1] == "1/2 tracks downloaded · 1 failed"
 

@@ -177,7 +177,8 @@ connection replays from 0 (that's how a refreshed page rebuilds the Live tab),
 - `track.log {provider, link, line}` — per-playlist output. Sheddable.
 - `provider.cooldown {provider, seconds, rate, reason}` / `provider.rate`.
 - `log {message}` — global log.
-- `job.completed|partial|failed|cancelled {status, title, summary, advice}`, then `done`.
+- `job.completed|partial|failed|cancelled {status, title, summary, counts, started_at, finished_at, advice}`,
+  then `done`.
 
 The types are listed once, in `src/events.py`: `EventBus` keeps every state event and
 caps the log lines. Add a new type there and to `handleLiveEvent`; the tests check both.

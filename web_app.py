@@ -350,7 +350,8 @@ def _end_job(job: Job, exit_code: int, totals: dict[str, int], advice: list[str]
     finished = mgr.complete_job(job_id, exit_code, totals)
     end = run_end(finished.status if finished else job_status(exit_code), totals, advice)
     bus.push(events.JOB_ENDED[end.status], job_id=job_id, exit_code=exit_code, status=end.status,
-             summary=end.summary, title=end.title,
+             summary=end.summary, title=end.title, counts=totals,
+             started_at=job.started_at, finished_at=job.finished_at,
              advice=[maintenance.notice(text, "system") for text in end.advice])
     bus.close()
     timer = threading.Timer(BUS_GRACE_SECONDS, lambda: _buses.pop(job_id, None))

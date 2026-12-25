@@ -61,6 +61,7 @@ class Job:
     pending: int = 0
     unavailable: int = 0    # gone or blocked at the source: in the total, never fetched
     total: int = 0
+    new: int = 0            # downloaded by this run
 
     def to_dict(self) -> dict[str, Any]:
         return {f.name: getattr(self, f.name) for f in fields(self)}
@@ -322,6 +323,7 @@ class JobManager:
                 job.pending = int(counts.get("pending", 0))
                 job.unavailable = int(counts.get("unavailable", 0))
                 job.total = int(counts.get("total", 0))
+                job.new = int(counts.get("new", 0))
                 job.finished_at = time.time()
                 self._current_job_id = None
                 finished = job

@@ -601,6 +601,8 @@ def test_a_run_starts_and_ends_with_its_job_events(client, monkeypatch):
     assert (last["type"], last["status"], last["advice"]) == (
         "job.partial", "partial", [{"message": "Update yt-dlp.", "action": "system"}])
     assert last["summary"] == "1/2 tracks downloaded · 1 still to do"
+    # What the panel on Live says it from (#195)
+    assert last["counts"] == {"done": 1, "total": 2, "pending": 1} and last["started_at"] <= last["finished_at"]
     assert (done["type"], done["status"]) == ("done", "partial")
     # After the page has its result and the next run has started
     assert pings == [("Multi-MP3: finished, with tracks to do", "1/2 tracks downloaded · 1 still to do\n"
