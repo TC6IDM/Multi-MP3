@@ -122,7 +122,7 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 | `GET` | `/api/system/removed` | What is in `_removed/`, and how much of it left over 30, 90 or 365 days ago |
 | `POST` | `/api/system/empty-removed` | Delete those: `{days: 30, 90 or 365}` |
 | `POST` | `/api/system/update-ytdlp`, `/api/system/cleanup`, `/api/system/remove-levelling`, `/api/system/test-notification` | Maintenance |
-| `GET` | `/api/files`, `/api/files/{path}/download`, `/api/covers/{name}` | File browser, song streaming, cover art |
+| `GET` | `/api/files`, `/api/files/{path}/download`, `/api/files/{path}/tags`, `/api/covers/{name}` | File browser, song streaming, a song's tags in words, cover art |
 
 A request with something wrong in it gets an error status and `{"detail": "what is wrong"}`. A body can be 1 MB at most. Interactive docs are served at `/docs`.
 

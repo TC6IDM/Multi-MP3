@@ -8,14 +8,16 @@ counted the files, and a playlist with a gap looked complete.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from src import loudness
 from src.models import NO_REASON, PROVIDER_LABELS
 from src.naming import known, song_for
-from src.songfile import NUMBER_PREFIX, is_song
+from src.songfile import NUMBER_PREFIX, is_song, read_tag
 from src.state import DONE, FAILED, PENDING, UNAVAILABLE, PlaylistState, StateStore
 
 
@@ -69,6 +71,27 @@ def _missing(records: list[PlaylistState], there: set[str]) -> list[Row]:
                 title, int(number) if number is not None else None, status=status,
                 artist=", ".join(str(a) for a in t.get("artists") or [] if a), why=_why(st.provider, status, t)))
     return list(found.values())
+
+
+def tags(path: Path) -> list[tuple[str, str]]:
+    """What a song's file says about itself, in words (#43). Read from the file and not
+    from the record: this is what Apple Music gets, also when tagging it went wrong."""
+    number, _, total = read_tag(path, "TRCK").partition("/")
+    return [("Title", read_tag(path, "TIT2") or "Not set"),
+            ("Sorts as", read_tag(path, "TSOT") or "Not set, so by its title"),
+            ("Album", read_tag(path, "TALB") or "Not set"),
+            ("Track", (f"{number} of {total}" if total else number) or "Not set"),
+            ("Volume", _volume(path))]
+
+
+def _volume(path: Path) -> str:
+    steps = loudness.read_gain(path)
+    if steps is None:
+        return "Not levelled"
+    if steps:
+        return f"Turned {'up' if steps > 0 else 'down'} {abs(steps) * loudness.STEP_DB:.1f} dB"
+    kept = re.search(r"left as is: ([^;]+)", read_tag(path, f"TXXX:{loudness.GAIN_TAG}"))
+    return f"Left as it is: {kept.group(1)}" if kept else "Already right"
 
 
 def _why(provider: str, status: str, t: dict[str, Any]) -> str:

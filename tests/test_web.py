@@ -71,7 +71,7 @@ def test_playlist_page_renders(client):
     r = client.get("/playlist/My%20Playlist")
     assert r.status_code == 200
     assert 'aria-label="Play A - Song"' in r.text and "</span> song · <span" in r.text
-    assert "/api/files/My%20Playlist/01%20A%20-%20Song.mp3/download" in r.text
+    assert 'data-file="/api/files/My%20Playlist/01%20A%20-%20Song.mp3"' in r.text
 
 
 def test_legitimate_download_still_works(client):

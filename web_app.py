@@ -1011,6 +1011,15 @@ def api_list_files(path: str = ""):
     return items
 
 
+@app.get("/api/files/{path:path}/tags")
+def api_song_tags(path: str):
+    """What the song's file says about itself, for its row on the playlist page (#43)."""
+    file_path = _library_path(path)
+    if not is_song(file_path) or not file_path.is_file():
+        raise HTTPException(status_code=404, detail="That song’s file isn’t there any more. Reload the page.")
+    return {"tags": playlist_page.tags(file_path)}
+
+
 @app.get("/api/files/{path:path}/download")
 def api_download_file(path: str):
     """Stream a song for playback/download."""

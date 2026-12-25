@@ -68,12 +68,14 @@
       <span class="song-main"><span class="song-title" title="{{ song.title }}">{{ song.title }}</span><span class="why">{{ song.artist ~ " · " if song.artist }}{{ song.why }}</span></span>
     </li>
     {% else %}
-    <li class="song" data-src="/api/files/{{ song.path|urlencode }}/download">
+    <li class="song" data-file="/api/files/{{ song.path|urlencode }}">
       <button class="icon-btn" type="button" aria-label="Play {{ song.title }}"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button>
       <span class="song-num num">{{ song.number if song.number is not none else "" }}</span>
       <span class="song-title" title="{{ song.title }}">{{ song.title }}</span>
       <span class="song-note" hidden>Won’t play</span>
       <span class="song-size num">{{ "%.1f"|format(song.size / 1048576) }} MB</span>
+      <button class="icon-btn song-open" type="button" aria-label="Details of {{ song.title }}" aria-expanded="false" aria-controls="more-{{ loop.index }}"><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+      <div class="song-more" id="more-{{ loop.index }}" hidden></div>
     </li>
     {% endif %}
     {% endfor %}
@@ -99,7 +101,7 @@
 'use strict';
 // One player for the whole page: 120+ <audio> elements used to sit in the
 // table, each a separate control with its own buffering.
-const songs = Array.from(document.querySelectorAll('.song[data-src]'));      // a missing one can't be played
+const songs = Array.from(document.querySelectorAll('.song[data-file]'));      // a missing one can't be played
 const audio = document.getElementById('audio');
 const player = document.getElementById('player');
 const nowPlaying = document.getElementById('now-playing');
@@ -129,7 +131,7 @@ function playAt(p) {
     if (s === song) s.setAttribute('aria-current', 'true'); else s.removeAttribute('aria-current');
   });
   player.hidden = false;
-  audio.src = song.dataset.src;
+  audio.src = song.dataset.file + '/download';
   nowPlaying.textContent = titleOf(song);
   if ('mediaSession' in navigator) {
     const cover = document.querySelector('.pl-page-head img.cover');
@@ -151,6 +153,36 @@ if (songs.length) {
   document.getElementById('play-all').addEventListener('click', () => { setShuffle(false); playAt(0); });
   document.getElementById('shuffle-all').addEventListener('click', () => { setShuffle(true); playAt(0); });
 }
+// A row's details are read from its file when it is opened, each time: a run may have changed them.
+document.getElementById('songs')?.addEventListener('click', async e => {
+  const open = e.target.closest('.song-open');
+  if (!open) return;
+  const more = document.getElementById(open.getAttribute('aria-controls'));
+  more.hidden = !more.hidden;
+  open.setAttribute('aria-expanded', String(!more.hidden));
+  if (more.hidden) return;
+  const song = open.closest('.song');
+  let said;
+  try {
+    const r = await fetch(song.dataset.file + '/tags');
+    const answer = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(answer.detail || 'Its tags can’t be read.');
+    said = document.createElement('dl');
+    said.className = 'facts';
+    const size = song.querySelector('.song-size');
+    if (getComputedStyle(size).display === 'none') answer.tags.push(['Size', size.textContent]);     // on a phone
+    for (const [name, value] of answer.tags) {
+      const dt = document.createElement('dt'), dd = document.createElement('dd');
+      dt.textContent = name; dd.textContent = value;
+      said.append(dt, dd);
+    }
+  } catch (err) {
+    said = document.createElement('p');
+    said.className = 'why';
+    said.textContent = err instanceof TypeError ? 'Can’t reach the server. Check that the app is still running.' : err.message;
+  }
+  more.replaceChildren(said);
+});
 // "9 failed" is a link to #missing, so it can be opened from elsewhere too.
 const filters = Array.from(document.querySelectorAll('#filters button'));
 function show(what) {

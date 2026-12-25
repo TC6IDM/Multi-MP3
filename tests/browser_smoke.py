@@ -428,6 +428,10 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.get_by_role("button", name="All 18").click()
     if page.locator(".song:visible").count() != 18:
         problems.add("All doesn't show every song")
+    page.get_by_role("button", name=re.compile("^Details of ")).first.click()
+    page.locator(".song-more dt", has_text="Sorts as").wait_for()
+    big_enough(page, ".song button", 44, problems)
+    fits(page, problems)
     asked = []
     page.route("**/api/jobs", lambda r: (asked.append(r.request.post_data_json),
                                          r.fulfill(json={"status": "queued", "position": 1})))

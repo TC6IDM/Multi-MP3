@@ -1,7 +1,10 @@
-"""A playlist's page: its songs by name, in the playlist's order (#206), and what is missing (#207)."""
+"""A playlist's page: its songs by name and in order (#206), what is missing (#207), and their tags (#43)."""
+
+import pytest
 
 import web_app
-from src.playlist_page import records_of, rows
+from src.playlist_page import records_of, rows, tags
+from src.songfile import write_tags
 from src.state import DONE, StateStore
 from tests.test_web import client  # noqa: F401
 
@@ -95,3 +98,37 @@ def test_a_complete_one_only_offers_to_look_for_more(client):  # noqa: F811
     library(web_app.DEFAULT_OUTPUT, ("One", "(0001) One.m4a", DONE))
     page = client.get("/playlist/Mix").text
     assert "</svg>Check for new</button>" in page and 'id="filters"' not in page
+
+
+def _song(path, tags, suffix=".mp3"):
+    """A file with real tags and no sound: only its tags are read here."""
+    from mutagen.id3 import ID3
+    ID3().save(path)
+    write_tags(path, tags)
+    return path
+
+
+@pytest.mark.parametrize("gain, said", [
+    ("", "Not levelled"), ("-3 (-4.5 dB; was -9.5 LUFS, peak -0.1 dBFS; target -14)", "Turned down 4.5 dB"),
+    ("+2 (+3.0 dB; was -17.1 LUFS, peak -6.0 dBFS; target -14)", "Turned up 3.0 dB"),
+    ("+0 (+0.0 dB; was -14.1 LUFS, peak -1.0 dBFS; target -14)", "Already right"),
+    ("+0 (left as is: HE-AAC; target -14)", "Left as it is: HE-AAC")])
+def test_a_song_says_what_the_phone_will_read(tmp_path, gain, said):
+    song = _song(tmp_path / "(0005) One.mp3", {
+        "TIT2": "One", "TSOT": "(0005) One", "TALB": "Mix", "TRCK": "5", "TXXX:MULTIMP3_GAIN": gain})
+    assert tags(song) == [("Title", "One"), ("Sorts as", "(0005) One"), ("Album", "Mix"), ("Track", "5"),
+                          ("Volume", said)]
+
+
+def test_a_song_without_tags_says_so(tmp_path):
+    song = _song(tmp_path / "x.mp3", {"TRCK": "5/12"})
+    assert tags(song) == [("Title", "Not set"), ("Sorts as", "Not set, so by its title"), ("Album", "Not set"),
+                          ("Track", "5 of 12"), ("Volume", "Not levelled")]
+
+
+def test_only_songs_have_tags_to_ask_for(client):  # noqa: F811
+    library(web_app.DEFAULT_OUTPUT, ("One", "(0001) One.m4a", DONE))
+    (web_app.DEFAULT_OUTPUT / "Mix" / "cover.jpg").write_bytes(b"x")
+    assert client.get("/api/files/Mix/%280001%29%20One.m4a/tags").json()["tags"][0] == ["Title", "Not set"]
+    for path in ("Mix/cover.jpg", "Mix/gone.m4a", ".state/x.mp3", "../x.mp3"):
+        assert client.get(f"/api/files/{path.replace('/', '%2F')}/tags").status_code == 404, path
