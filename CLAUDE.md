@@ -128,6 +128,7 @@ main.py / web_app.py
 | `src/health.py` | Per-provider failure history in `.cache/health.json` → "update yt-dlp" advice. |
 | `src/links.py` | links.txt ⇄ entries (label, on/off, markdown) preserving raw lines. |
 | `src/link_check.py` | The Links tab's Check (#33): name, songs and cover of a pasted link, one request each through `YtDlpEngine.peek`. Never asks Spotify, nor SoundCloud during a run. |
+| `src/playlist_page.py` | The rows of a playlist's page (#206): the files in its folder, with the names and places its record has for them. |
 | `src/preview.py` | What a run would do (#34): Preview and `--dry-run`. The lanes' own `plan()`, in a temporary copy of `downloads/` with empty files for songs, so the real folder is only read. |
 | `src/event_bus.py` | Replayable log: every event has a seq; readers keep cursors. |
 | `src/events.py` | Every event type, and which ones may be shed. |

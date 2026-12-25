@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from src import __version__, acoustid, events, health, link_check, loudness, maintenance, removed
+from src import __version__, acoustid, events, health, link_check, loudness, maintenance, playlist_page, removed
 from src import links as links_file
 from src.coordinator import Coordinator
 from src.event_bus import EventBus
@@ -382,7 +382,7 @@ def index():
 
 
 @app.get("/playlist/{name:path}", response_class=HTMLResponse)
-def playlist_page(name: str):
+def show_playlist(name: str):
     try:
         playlist_dir = _library_path(name)
         if playlist_dir == DEFAULT_OUTPUT:
@@ -392,22 +392,17 @@ def playlist_page(name: str):
         files = sorted(playlist_dir.iterdir())
     except (HTTPException, OSError):
         # It used to be an empty playlist by whatever name the address had (#162)
-        page = render_template("playlist.html", missing=True, name="Playlist not found", tracks=[])
+        page = render_template("playlist.html", missing=True, name="Playlist not found", songs=[])
         page.status_code = 404
         return page
-    tracks: list[dict[str, Any]] = []
-    for f in files:
-        if is_song(f):
-            tracks.append({
-                "name": f.stem,
-                "path": f.relative_to(DEFAULT_OUTPUT).as_posix(),
-                "size_mb": round(f.stat().st_size / (1024 * 1024), 1),
-            })
-    total_mb = round(sum(t["size_mb"] for t in tracks), 1)
+    store = StateStore(DEFAULT_OUTPUT)
+    records = playlist_page.records_of(store, playlist_dir.relative_to(DEFAULT_OUTPUT).as_posix())
+    songs = playlist_page.rows(DEFAULT_OUTPUT, files, records)
+    total_mb = round(sum(s.size for s in songs) / (1024 * 1024))
     top, _, left = name.partition("/")
     if top.casefold() == REMOVED_DIR.casefold():
         name = f"{left}: removed songs"
-    return render_template("playlist.html", name=name, tracks=tracks, total_mb=total_mb,
+    return render_template("playlist.html", name=name, songs=songs, total_mb=total_mb,
                            cover=_cover_for(name, name))
 
 

@@ -376,6 +376,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── health.py                 # failure trends → "update yt-dlp" advice
 │   ├── links.py                  # links.txt ↔ the Links tab, keeping its shape
 │   ├── link_check.py             # What a link leads to, before it is added
+│   ├── playlist_page.py          # The songs a playlist's page lists
 │   ├── preview.py                # What a run would do, worked out in a copy (--dry-run)
 │   ├── settings.py               # speed presets + environment overrides
 │   ├── event_bus.py              # replayable event log behind the live stream

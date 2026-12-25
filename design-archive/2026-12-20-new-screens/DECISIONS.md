@@ -72,3 +72,4 @@ rules, after the A · Tidy build (#257), which they sit on. The mock's code is a
 | 11 | Q4, Check before adding | #33 | As drawn. A link with nothing behind it says so and offers "Add anyway"; in a list it stays in the field. The name found becomes the label. SoundCloud isn't asked during a run, and of a long list the first 8 are |
 | 12 | Q6, the format | #31 | As drawn. MP3 brings a line more, Quality: Small, Standard or Best. The size of what a run would fetch comes with the Preview (#34) |
 | 13 | Q6, the Preview | #34 | As drawn. A line opens to name the first 10 songs and what would go to _removed. Playlists that can't be read or are gone get a line too, and it fills in while the playlists are read |
+| 14 | Q1, names and places | #206 | As drawn. The number is the one in the file's name, the song's place in the playlist, so a missing song leaves a gap |

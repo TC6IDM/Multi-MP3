@@ -28,9 +28,9 @@
       {% if missing %}
       <p class="meta">Its folder may have been renamed or removed. The Library has the ones that are here.</p>
       {% else %}
-      <p class="meta"><span class="num">{{ tracks|length }}</span> tracks · <span class="num">{{ total_mb }}</span> MB</p>
+      <p class="meta"><span class="num">{{ songs|length }}</span> song{{ "" if songs|length == 1 else "s" }} · <span class="num">{{ total_mb }}</span> MB</p>
       {% endif %}
-      {% if tracks %}
+      {% if songs %}
       <div class="actions">
         <button class="btn btn-primary" type="button" id="play-all"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Play all</button>
         <button class="btn" type="button" id="shuffle-all"><svg class="icon" aria-hidden="true"><use href="#i-shuffle"/></svg>Shuffle</button>
@@ -39,24 +39,25 @@
     </div>
   </div>
 
-  {% if tracks %}
-  <ol id="songs" style="list-style:none;margin:0;padding:0">
-    {% for track in tracks %}
-    <li class="song" data-index="{{ loop.index0 }}" data-src="/api/files/{{ track.path|urlencode }}/download">
-      <button class="icon-btn" type="button" aria-label="Play {{ track.name }}"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button>
-      <span class="song-num num">{{ loop.index }}</span>
-      <span class="song-title">{{ track.name }}</span>
+  {% if songs %}
+  {# The role is for VoiceOver, which takes a list without its numbers for no list at all #}
+  <ol id="songs" role="list" style="list-style:none;margin:0;padding:0">
+    {% for song in songs %}
+    <li class="song" data-src="/api/files/{{ song.path|urlencode }}/download">
+      <button class="icon-btn" type="button" aria-label="Play {{ song.title }}"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button>
+      <span class="song-num num">{{ song.number if song.number is not none else "" }}</span>
+      <span class="song-title" title="{{ song.title }}">{{ song.title }}</span>
       <span class="song-note" hidden>Won’t play</span>
-      <span class="song-size num">{{ track.size_mb }} MB</span>
+      <span class="song-size num">{{ "%.1f"|format(song.size / 1048576) }} MB</span>
     </li>
     {% endfor %}
   </ol>
   {% elif not missing %}
-  <p class="empty">No tracks in this folder yet.</p>
+  <p class="empty">No songs in this folder yet.</p>
   {% endif %}
 </main>
 
-{% if tracks %}
+{% if songs %}
 <div id="toasts" class="toasts" aria-live="polite"></div>
 <div class="player" id="player" hidden>
   <div class="player-inner">
@@ -107,7 +108,7 @@ function playAt(p) {
   if ('mediaSession' in navigator) {
     const cover = document.querySelector('.pl-page-head img.cover');
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: titleOf(song).replace(/^\(\d+\)\s*/, ''),
+      title: titleOf(song),
       album: document.querySelector('h1').textContent,
       artwork: cover ? [{ src: cover.src }] : [],
     });

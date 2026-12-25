@@ -415,6 +415,10 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.goto(f"{base}{link}")
     page.locator("main button, main a").first.wait_for()
     fits(page, problems)
+    page.goto(f"{base}/playlist/GYM%20ROTATION")
+    names = page.locator(".song-title").all_text_contents()
+    if not names or any(re.match(r"\(\d+\)", name) for name in names):
+        problems.add(f"the songs are listed by their files' names: {names[:3]}")
 
 
 def serve(folder: Path) -> tuple[subprocess.Popen[bytes], str]:

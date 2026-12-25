@@ -70,7 +70,7 @@ def test_playlist_page_renders(client):
     # collided with the page's `name=` context variable.
     r = client.get("/playlist/My%20Playlist")
     assert r.status_code == 200
-    assert "01 A - Song" in r.text
+    assert 'aria-label="Play A - Song"' in r.text and "</span> song · <span" in r.text
     assert "/api/files/My%20Playlist/01%20A%20-%20Song.mp3/download" in r.text
 
 
@@ -102,7 +102,7 @@ def test_songs_in_playlists_still_are(client):
     r = client.get("/api/files/My%20Playlist/02%20B.m4a/download")
     assert (r.status_code, r.content, r.headers["content-type"]) == (200, b"m4a", "audio/mp4")
     assert client.get("/api/files/My%20Playlist/01%20A%20-%20Song.mp3/download").status_code == 200
-    assert "02 B" in client.get("/playlist/My%20Playlist").text
+    assert "Play B" in client.get("/playlist/My%20Playlist").text
 
 
 def test_nothing_starts_beside_the_daily_sync(client, monkeypatch):
