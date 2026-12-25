@@ -229,6 +229,7 @@ Everything is optional. Settings go in a file called `.env`: copy `.env-example`
 | `LEVEL_TARGET_LUFS` | -14 | How loud, in LUFS, from -30 to -5 |
 | `LEVEL_WORKERS` | half the processor's cores, 4 at most | Songs levelled at once, 1 to 16 |
 | `LYRICS` | 1 | Look up each song's [lyrics](#lyrics) and put them in its file. `0` turns it off |
+| `ACOUSTID_KEY` / `ACOUSTID_USER_KEY` | — | Check that a song [found on YouTube](#is-it-the-right-song) is the right one |
 | `SOUNDCLOUD_WORKERS` / `YOUTUBE_WORKERS` | 3 | Songs downloading at once, 1 to 16 |
 | `SOUNDCLOUD_RATE` / `YOUTUBE_RATE` | 20 / 30 | Songs a minute to start with (instead of the learned rate) |
 | `SOUNDCLOUD_MIN_RATE` / `YOUTUBE_MIN_RATE` | 4 / 6 | The slowest it backs off to, songs a minute |
@@ -275,6 +276,16 @@ The `_WORKERS`, `_THREADS` and `_RATE` [settings](#configuration) tune the balan
 ### Lyrics
 
 Every song's lyrics are looked up on [LRCLIB](https://lrclib.net), a free and open collection, and put in its file, where Apple Music shows them. LRCLIB is sent the title and the artist. Lyrics are only used when the name, the artist and the length all fit, so remixes and lesser-known uploads often have none. Songs you already have get theirs in the background, some more on every run. `LYRICS=0` turns it off; lyrics already in your files stay.
+
+### Is it the right song?
+
+A song that SoundCloud or spotdl can't deliver is searched on YouTube, by title, length and artist. That can still be a wrong version. [AcoustID](https://acoustid.org), a free and open collection, recognises recordings by their sound and can check those songs. It is off until you set it up:
+
+1. Sign in on acoustid.org. Register an application there (any name) and put its key in `.env` as `ACOUSTID_KEY`. Your own key is on the *API key* page: that is `ACOUSTID_USER_KEY`. AcoustID wants both.
+2. Get `fpcalc`: `./setup.ps1 -ToolsOnly` on Windows, `brew install chromaprint` on a Mac, `apt install libchromaprint-tools` on Linux. Docker's image has it.
+3. Restart the app.
+
+A song that sounds like another one is named in the log and on *Live*, and `main.py --status` counts them. Nothing is deleted: listen to it and decide. AcoustID gets a fingerprint and the length, never the music. Many remixes and small uploads aren't in its collection, and nothing is said about those.
 
 ### The parts of a music video that aren't music
 
@@ -353,6 +364,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── tidy.py                   # each folder matches its playlist; _removed/
 │   ├── finisher.py               # writes tags, lyrics and volume, in the background
 │   ├── lyrics.py                 # each song's lyrics, from LRCLIB
+│   ├── acoustid.py               # is a song found on YouTube the right one? by its sound
 │   ├── loudness.py               # lossless volume levelling (global gain); aac.py does .m4a, unlevel.py undoes it
 │   ├── health.py                 # failure trends → "update yt-dlp" advice
 │   ├── links.py                  # links.txt ↔ the Links tab, keeping its shape

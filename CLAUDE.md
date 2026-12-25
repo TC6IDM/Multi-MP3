@@ -122,6 +122,7 @@ main.py / web_app.py
 | `src/unlevel.py` | System's "Remove levelling": every song on record back to its own volume, exactly. |
 | `src/aac.py` / `src/aac_tables.py` | The same for .m4a: walks the AAC bitstream to find each global gain (aacgain's method). |
 | `src/lyrics.py` | Lyrics from LRCLIB for every song (#51), asked by the Finisher once per file (`lyrics` on the track: true, false = none). spotdl's own search is off (`--lyrics` with nothing after it): its sites answer nothing, at 5 s a song, and `synced` puts timestamps in an .m4a. |
+| `src/acoustid.py` | Is a song our own YouTube search found really that song (#46)? `fpcalc` makes a fingerprint, AcoustID names it, `verdict` compares; asked by the Finisher once per file, noted as `match.heard` on the track. Only a doubt (`as`) is told, and the file stays. The list to go through is #42. |
 | `src/match.py` | Pure scoring of YouTube search results against a wanted song (title, length, artist, version words); `ACCEPT` threshold. |
 | `src/health.py` | Per-provider failure history in `.cache/health.json` → "update yt-dlp" advice. |
 | `src/links.py` | links.txt ⇄ entries (label, on/off, markdown) preserving raw lines. |
@@ -407,6 +408,7 @@ README's table is written by `scripts/settings_table.py`: a new variable goes th
 | `YOUTUBE_COOKIES` | — | A cookies.txt for age-restricted videos (#52), relative to the cwd or `downloads/`. Each yt-dlp instance gets a copy in memory: given the file, yt-dlp rewrites it |
 | `AUDIO_QUALITY` / `AUDIO_FORMAT` | standard / m4a | `small`, `standard`, `best` (MP3 only); the map is `_QUALITY` in `src/settings.py`. Format: `mp3` or `m4a`, see below |
 | `LYRICS` | 1 | Look up lyrics on/off (`src/lyrics.py`) |
+| `ACOUSTID_KEY` / `ACOUSTID_USER_KEY` | — | The application's key and the person's (`src/acoustid.py`). From 2027 AcoustID refuses a lookup without the second |
 | `LEVEL_VOLUME` / `LEVEL_TARGET_LUFS` / `LEVEL_WORKERS` | 1 / −14 / half the cores, ≤4 | Lossless volume levelling on/off, target (−30 to −5), parallel ffmpeg (1 to 16) |
 
 Numbers, choices and switches go through `settings.read_env`, whose tables hold each one's default and range:

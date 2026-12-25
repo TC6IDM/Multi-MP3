@@ -16,6 +16,7 @@ from src.downloaders.spotdl_output import SONGS_MARKER, read_errors
 from src.downloaders.spotify import SpotifyDownloader, link_kind, spotdl_folder_name
 from src.finisher import Finisher
 from src.lanes import ui_tracks
+from src.match import Candidate, Scored
 from src.models import CODE_FAILED, CODE_OK, CODE_PARTIAL, LinkResult
 from src.state import DONE, FAILED, PENDING, StateStore
 from src.tidy import tidy_playlist
@@ -640,6 +641,29 @@ def test_recovery_stops_when_youtube_stops_answering(tmp_path, caplog, answers, 
     lane._recover(ln)
     assert asked == tried
     assert ("leaving the other 3 failed track(s)" in caplog.text) is (len(tried) == 3)
+
+
+def test_a_recovered_song_is_recorded_with_where_it_came_from(tmp_path):
+    # Only SoundCloud's were, so nothing could ask later whether it is the right song (#46)
+    lane = make_coord(tmp_path)._spotify_lane()
+    tracks = SpotifyDownloader.tracks_from_songs(songs(), "playlist")
+    lane.downloader.prepare_state(lane.store, LINK, "PL", "PL", tracks)
+    found = Scored(Candidate("https://youtu.be/x", "A - Song 1", "A"), 0.9)
+
+    def search(title, playlist_dir, **kwargs):
+        path = tmp_path / playlist_dir / "1 Song 1 - A.mp3"
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"x")
+        return found, ""
+    lane.downloader.search_and_download = search            # type: ignore[method-assign]
+    st = lane.store.open("spotify", LINK)
+    ln = spotify_lane._Link(LINK, "playlist", "PL", st=st, folder="PL", errors_file=tmp_path / "errors.txt",
+                            tracks=st.ordered(), exit_code=0, ended=time.time())
+    ln.errors_file.write_text("https://open.spotify.com/track/id1 - AudioProviderError: x\n", encoding="utf-8")
+    lane._recover(ln)
+    lane._settle(ln)
+    assert st.track("id1")["status"] == DONE and st.track("id1")["match"] == found.record()
+    assert not any(t.get("match") for t in st.ordered() if t["key"] != "id1")
 
 
 def _cut(path, tracks, tmp_path, **kwargs):

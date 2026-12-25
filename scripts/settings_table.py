@@ -40,6 +40,7 @@ ROWS = [
     ("LEVEL_TARGET_LUFS", "How loud, in LUFS, from -30 to -5"),
     ("LEVEL_WORKERS", "Songs levelled at once, 1 to 16"),
     ("LYRICS", "Look up each song's [lyrics](#lyrics) and put them in its file. `0` turns it off"),
+    ("ACOUSTID_KEY ACOUSTID_USER_KEY", "Check that a song [found on YouTube](#is-it-the-right-song) is the right one"),
     ("SOUNDCLOUD_WORKERS YOUTUBE_WORKERS", "Songs downloading at once, 1 to 16"),
     ("SOUNDCLOUD_RATE YOUTUBE_RATE", "Songs a minute to start with (instead of the learned rate)"),
     ("SOUNDCLOUD_MIN_RATE YOUTUBE_MIN_RATE", "The slowest it backs off to, songs a minute"),

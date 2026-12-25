@@ -111,6 +111,8 @@ def show_status(output: Path) -> int:
         parts = [f"{s['done']}/{s['total']} done"]
         parts += [f"{s[k]} {word}" for k, word in (
             ("failed", "failed"), ("pending", "still to do"), ("unavailable", "unavailable")) if s[k]]
+        if s["doubted"]:
+            parts.append(f"{s['doubted']} may be the wrong song")
         if s["gone_at"]:
             parts.append("gone at the source")
         print(f"{PROVIDER_LABELS[s['provider']]}: {s['name'] or s['url']} — {' · '.join(parts)}  [{s['key']}]")

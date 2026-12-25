@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from src import __version__, events, health, loudness, maintenance, removed
+from src import __version__, acoustid, events, health, loudness, maintenance, removed
 from src import links as links_file
 from src.coordinator import Coordinator
 from src.event_bus import EventBus
@@ -848,7 +848,8 @@ def api_system(check: bool = False):
     info["settings"] = {**effective(), "New songs": f".{audio().format}"}      # on Balanced
     info["notices"] = [maintenance.notice(text) for text in (
         *(h["message"] for h in info["health"]),
-        *(f"In .env: {text} Restart the app after changing it." for text in problems()))]
+        *(f"In .env: {text} Restart the app after changing it." for text in problems()),
+        *filter(None, [acoustid.trouble()]))]
     return info
 
 

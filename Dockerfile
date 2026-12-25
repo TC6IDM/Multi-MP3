@@ -5,7 +5,7 @@
 FROM python:3.13-slim AS base
 
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends ffmpeg && \
+    apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools && \
     rm -rf /var/lib/apt/lists/*
 
 # Not root: on Linux everything it downloads would belong to root, and it reads files

@@ -84,6 +84,15 @@ def test_reset_takes_a_link_or_a_key(library, monkeypatch, capsys, what):
     assert left == {"soundcloud": 3, "spotify": 2}
 
 
+def test_status_counts_songs_that_may_be_the_wrong_one(library, monkeypatch, capsys):
+    st = StateStore(library).open("soundcloud", SET)
+    st.note("a", match={"title": "x", "heard": {"verdict": "other", "as": "A - B"}})
+    st.save()
+    _main(monkeypatch, "--status", "-o", str(library))
+    first, second = capsys.readouterr().out.splitlines()
+    assert "1 may be the wrong song" in first and "wrong" not in second
+
+
 def test_reset_changes_nothing_when_it_cant(library, monkeypatch, capsys):
     assert _main(monkeypatch, "--reset", SET, "--reset", "nonsense", "-o", str(library)) == 1
     assert "no playlist on record for nonsense" in capsys.readouterr().err

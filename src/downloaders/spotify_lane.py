@@ -75,6 +75,7 @@ class _Link:
     exit_code: int = 1
     ended: float = 0
     errors_file: Path | None = None
+    matches: dict[str, dict[str, Any]] = field(default_factory=dict)    # by track: what our own search found
 
 
 class SpotifyLane:
@@ -301,6 +302,7 @@ class SpotifyLane:
                 found, why = None, f"the retry crashed ({e})"
             if found is not None:
                 recovered += 1
+                ln.matches[t["key"]] = found.record()
                 emit("track_complete", {"title": title, "recovered": True, "match": found.record()})
             else:
                 emit("track_failed", {
@@ -336,7 +338,7 @@ class SpotifyLane:
         self.downloader.reconcile(st, ln.folder, ln.tracks, ln.started, ln.errors_file,
                                   completed=not stopped and ln.exit_code != 130,
                                   check_truncation=stopped or ln.exit_code != 0, stuck=ln.stuck,
-                                  written_since=ln.ended - 30 if stopped else 0)
+                                  written_since=ln.ended - 30 if stopped else 0, matches=ln.matches)
         restored = self.downloader.restore_stale(st, ln.folder, ln.tracks)
         if restored:
             self.logger.info(f"📦 Put back {restored} old cop{'y' if restored == 1 else 'ies'} "

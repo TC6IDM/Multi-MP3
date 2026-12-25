@@ -269,9 +269,11 @@ class PlaylistState:
     def summary(self) -> dict[str, Any]:
         with self._lock:
             counts = {s: 0 for s in STATUSES}
+            doubted = 0
             for t in self.data["tracks"].values():
                 status = t.get("status", PENDING)
                 counts[status if status in counts else PENDING] += 1
+                doubted += status == DONE and bool(((t.get("match") or {}).get("heard") or {}).get("as"))
             total = len(self.data["tracks"])
             return {
                 "provider": self.provider, "key": self.key,
@@ -281,6 +283,7 @@ class PlaylistState:
                 "unavailable": counts[UNAVAILABLE], "pending": counts[PENDING],
                 # "left" is what a re-run would actually try to fetch.
                 "left": counts[PENDING] + counts[FAILED],
+                "doubted": doubted,         # may be another song (src/acoustid.py)
                 "removed": len(self.data.get("removed") or {}),
                 "updated_at": self.data.get("updated_at"),
                 "reset_at": self.data.get("reset_at"),

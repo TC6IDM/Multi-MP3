@@ -149,7 +149,9 @@ def default_workers() -> int:
 MAX_TRIES = 3
 # Asks for a song's lyrics (src/lyrics.py): provider, track, file
 Lyrics = Callable[[str, dict[str, Any], Path], str | None]
-_LYRICS_WAIT = 60.0
+# Asks whether a file is the song it should be (src/acoustid.py): the same
+Listen = Callable[[str, dict[str, Any], Path], dict[str, str] | None]
+_LOOKUP_WAIT = 60.0
 _WARNINGS = 5                   # failures told one by one; a full disk would tell thousands
 
 
@@ -168,9 +170,11 @@ class Finisher:
     """
 
     def __init__(self, logger: logging.Logger, cancel: threading.Event | None = None,
-                 level: bool | None = None, workers: int | None = None, lyrics: Lyrics | None = None) -> None:
+                 level: bool | None = None, workers: int | None = None, lyrics: Lyrics | None = None,
+                 listen: Listen | None = None) -> None:
         self.logger = logger
         self.lyrics = lyrics
+        self.listen = listen
         self._closing: float | None = None      # since when the run waits for nothing but this
         self.cancel = cancel or threading.Event()
         wanted = loudness.enabled() if level is None else level
@@ -187,6 +191,7 @@ class Finisher:
         self.done = 0
         self.levelled = 0
         self.sung = 0           # got their lyrics
+        self.doubted = 0        # another song than the one we wanted, it seems
         self.failed = 0
         self.unmeasured = 0
         self._skipped = 0       # queued, but gone or no longer done when its turn came
@@ -200,10 +205,15 @@ class Finisher:
         unlevelled = self.level and (t.get("gain") is None or self.target != (
             loudness.DEFAULT_TARGET_LUFS if t.get("target") is None else t["target"]))
         wordless = self.lyrics is not None and t.get("lyrics") is None
-        if not unlevelled and not wordless and t.get("tagged") == plan_for_file(st, t, titles).sig:
+        lacking = unlevelled or wordless or self._unheard(t)
+        if not lacking and t.get("tagged") == plan_for_file(st, t, titles).sig:
             return False
         stuck = t.get("stuck")
         return not (stuck and stuck["tries"] >= MAX_TRIES and stuck["on"] == self._attempt(st, t, titles))
+
+    def _unheard(self, t: dict[str, Any]) -> bool:
+        """Found by searching YouTube, and nobody has listened whether it is the song."""
+        return self.listen is not None and bool(t.get("match")) and not t["match"].get("heard")
 
     def _attempt(self, st: PlaylistState, t: dict[str, Any], titles: Counter[str] | None) -> str:
         """What a try was about: this file, as it is now, with these tags and this volume."""
@@ -284,6 +294,8 @@ class Finisher:
             self._trouble(st, t, titles, f"Couldn't measure the volume of {path.name}", result.problem)
         elif t.get("stuck"):
             st.note(key, stuck=None)
+        with suppress(Exception):       # the song itself is done, whatever happens here
+            self._hear(st, t, path)
         with self._lock:
             self.done += 1
             if result.gain:
@@ -310,9 +322,24 @@ class Finisher:
         own = read_tag(path, "USLT")
         if own:
             return own                  # a copy of a song that has them, or spotdl's from before
-        if self._closing is not None and time.monotonic() - self._closing > _LYRICS_WAIT:
-            return None
-        return self.lyrics(st.provider, t, path)
+        return None if self._late() else self.lyrics(st.provider, t, path)
+
+    def _late(self) -> bool:
+        return self._closing is not None and time.monotonic() - self._closing > _LOOKUP_WAIT
+
+    def _hear(self, st: PlaylistState, t: dict[str, Any], path: Path) -> None:
+        """Note on the match whether it is the song. A doubt is all it is, so the file stays."""
+        if self.listen is None or not self._unheard(t) or self._late() or self.cancel.is_set():
+            return
+        heard = self.listen(st.provider, t, path)
+        if heard is None:
+            return
+        st.note(t["key"], match={**t["match"], "heard": heard})
+        if heard.get("as"):
+            with self._lock:
+                self.doubted += 1
+            self.logger.warning(f"🔎 {path.name} in {st.folder} may be the wrong song: it sounds like "
+                                f"“{heard['as']}”. The file stays. Listen to it to be sure")
 
     def close(self) -> None:
         """Wait for everything queued (or, after Stop, only what's running)."""
@@ -334,6 +361,8 @@ class Finisher:
                 msg += f" ({self.levelled} turned up or down)"
             if self.sung:
                 msg += f" · {self.sung} with lyrics"
+            if self.doubted:
+                msg += f" · {self.doubted} may be the wrong song"
             if self.unmeasured:
                 msg += f" · {self.unmeasured} couldn't be measured"
             if self.failed:

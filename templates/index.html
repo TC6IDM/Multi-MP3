@@ -1304,7 +1304,11 @@ function reason(t) {
 }
 function trackNote(t) {
   if (t.status === 'failed' || t.status === 'unavailable') return reason(t);
-  if (t.recovered && t.match) return `From YouTube: “${t.match.title}” · ${Math.round(t.match.score * 100)}% match`;
+  if (t.recovered && t.match) {
+    const heard = t.match.heard && t.match.heard.as;       // src/acoustid.py
+    return `From YouTube: “${t.match.title}” · ` + (heard ? `may be the wrong song, it sounds like “${heard}”`
+      : `${Math.round(t.match.score * 100)}% match`);
+  }
   if (t.recovered) return 'Recovered by searching YouTube after spotdl’s match failed';
   if (t.copied) return 'Copied from another playlist that already had it';
   return '';

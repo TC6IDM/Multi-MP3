@@ -21,8 +21,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from src.match import ACCEPT, Candidate, Want, bare_title, score
-from src.naming import known, song_for
+from src.match import ACCEPT, Candidate, Want, bare_title, score, wanted
 from src.settings import read_env
 from src.songfile import seconds
 
@@ -53,11 +52,8 @@ class LyricsFinder:
 
     def for_track(self, provider: str, t: dict[str, Any], path: Path) -> str | None:
         """For the Finisher: a track on record, and its file."""
-        title, artist = song_for(provider, t)
-        names = [artist, *(t.get("artists") or [])]
         # The file's own length: one cut by SponsorBlock is nearer to the album's than the video was
-        return self.find(Want(known(title), [str(a) for a in names if a and known(str(a))], seconds(path),
-                              by_uploader=artist is None and provider != "spotify"))
+        return self.find(wanted(provider, t, seconds(path)))
 
     def find(self, want: Want) -> str | None:
         """The song's lyrics, "" if there are none, or None if nobody could say."""

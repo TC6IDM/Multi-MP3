@@ -412,7 +412,7 @@ class SpotifyDownloader(BaseDownloader):
     def reconcile(self, st: PlaylistState, folder: str, tracks: list[dict[str, Any]],
                   run_started: float, errors_file: Path | None, completed: bool,
                   check_truncation: bool = False, stuck: Collection[str] = (),
-                  written_since: float = 0) -> None:
+                  written_since: float = 0, matches: dict[str, dict[str, Any]] | None = None) -> None:
         """Record what this run actually produced.
 
         The files on disk are the truth: a file written during this run means
@@ -422,6 +422,7 @@ class SpotifyDownloader(BaseDownloader):
         so it's removed and the track stays to do. `written_since` leaves out
         the files that were finished before spotdl was killed: a radio edit is
         also shorter than Spotify's song, and Stop deleted those too (#104).
+        `matches`: by track, what a YouTube search found where spotdl's own pick failed.
         """
         files = self.match_files(folder, tracks)
         errors = read_errors(errors_file)
@@ -444,7 +445,8 @@ class SpotifyDownloader(BaseDownloader):
                 path.unlink(missing_ok=True)
                 fresh = False
             if fresh:
-                st.mark(t["key"], DONE, file=path, save=False)
+                found: dict[str, Any] = {"match": matches[t["key"]]} if matches and t["key"] in matches else {}
+                st.mark(t["key"], DONE, file=path, save=False, **found)
             elif t.get("id") in errors:
                 st.mark(t["key"], FAILED, error=errors[t["id"]] or "spotdl couldn't download this track",
                         save=False)

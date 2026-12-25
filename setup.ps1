@@ -15,6 +15,7 @@ after an update, or when it was interrupted: what is there already is kept.
 #>
 param(
     [string]$Music,
+    [switch]$ToolsOnly,         # only what is missing of uv, ffmpeg and fpcalc: the app is installed another way
     [switch]$Pause              # keep the window open when it fails, so that it can be read
 )
 
@@ -32,6 +33,12 @@ $ffmpeg = @{
     Name = "ffmpeg"; Files = @("ffmpeg.exe", "ffprobe.exe"); Size = "114 MB"
     Url = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip"
     Sha256 = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
+}
+# AcoustID's own, which makes the fingerprints for src/acoustid.py
+$fpcalc = @{
+    Name = "fpcalc"; Files = @("fpcalc.exe"); Size = "2 MB"
+    Url = "https://github.com/acoustid/chromaprint/releases/download/v1.6.2/chromaprint-fpcalc-1.6.2-windows-x86_64.zip"
+    Sha256 = "b74369726676670af3ab0eadff45f960cf969fdf4a87a971ba37eaf8d530e874"
 }
 
 function Get-Tool($tool) {
@@ -67,12 +74,16 @@ function Invoke-Uv([string]$what) {
 Push-Location $root
 try {
     $running = Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith("$root\.", "OrdinalIgnoreCase") }
-    if ($running) { throw "Multi-MP3 is running. Quit it first: right-click its icon by the clock." }
+    if ($running -and -not $ToolsOnly) { throw "Multi-MP3 is running. Quit it first: right-click its icon by the clock." }
 
     New-Item -ItemType Directory -Force $tools | Out-Null
     [Net.ServicePointManager]::SecurityProtocol = "Tls12"
-    Get-Tool $uv
-    Get-Tool $ffmpeg
+    foreach ($tool in $uv, $ffmpeg, $fpcalc) {
+        # An app set up by hand mostly has them already
+        if ($ToolsOnly -and (Get-Command $tool.Files[0] -ErrorAction SilentlyContinue)) { continue }
+        Get-Tool $tool
+    }
+    if ($ToolsOnly) { Write-Host "The app has its tools now. Restart it if it runs." -ForegroundColor Green; exit 0 }
 
     # Python too comes into this folder, and leaves with it
     $env:UV_PYTHON_INSTALL_DIR = Join-Path $tools "python"

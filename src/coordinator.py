@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-from src import aac, health, lyrics, removed
+from src import aac, acoustid, health, lyrics, removed
 from src.dedupe import DoneIndex
 from src.downloaders.soundcloud import SoundCloudDownloader
 from src.downloaders.spotify import SpotifyDownloader
@@ -61,7 +61,8 @@ class Coordinator:
         self.done_index = DoneIndex(self.store)
         # Tags and volume, in the background while the lanes download.
         self.finisher = Finisher(logger, self.cancel,
-                                 lyrics=lyrics.LyricsFinder(logger).for_track if lyrics.enabled() else None)
+                                 lyrics=lyrics.LyricsFinder(logger).for_track if lyrics.enabled() else None,
+                                 listen=acoustid.Recogniser(logger).for_track if acoustid.enabled() else None)
         # One per provider, made when first needed: a song SoundCloud or Spotify
         # can't deliver is fetched from YouTube, on top of YouTube's own lane.
         self._limiters: dict[str, AdaptiveRateLimiter] = {}
@@ -161,7 +162,7 @@ class Coordinator:
         # or on the command line: then it's looked for even if it was gone.
         self._look_again = sum(len(links) for _, links in active) == 1
         youtube_cookies(self.output_dir, self.logger)       # says so, once, if the file is no use
-        for problem in problems():
+        for problem in filter(None, [*problems(), acoustid.trouble()]):
             self.logger.warning(f"⚠️ {problem}")
         self.logger.info(f"⚙️ Speed: {self.speed} · Quality: {self.audio.quality} · "
                          f"{len(self.done_index)} tracks already on disk")

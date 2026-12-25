@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
 
-from src.naming import clean_title, uploader_name
+from src.naming import clean_title, known, song_for, uploader_name
 
 # Good enough to download. Tuned on real searches: right songs land at 0.8+,
 # a same-titled song by someone else at 0.5–0.65 (its length gives it away).
@@ -178,6 +178,12 @@ def _hits(want: list[str], have: list[str]) -> int:
     return sum(1 for w in want if any(_same(w, h) for h in have))
 
 
+def named_in(title: str, text: str) -> bool:
+    """Is every word of this title in the text? An uploader writes a lot around a song's name."""
+    words = [w for w in tokens(title) if w not in _STOP]
+    return bool(words) and _hits(words, tokens(text)) == len(words)
+
+
 @dataclass(frozen=True)
 class Candidate:
     url: str
@@ -208,6 +214,7 @@ class Scored:
     candidate: Candidate
     score: float
     why: str = ""
+    differs: str = ""       # what makes it another song: title, artist or version
 
     def describe(self) -> str:
         return f"“{self.candidate.title}” ({round(self.score * 100)}%)"
@@ -245,6 +252,14 @@ class Want:
         artist = first[:len(first) - len(self.title)].strip()
         # The artist's name is left alone until there is nothing else to try
         return [q for q in dict.fromkeys([first, f"{artist} {title}".strip(), clean(first)]) if q]
+
+
+def wanted(provider: str, t: dict[str, Any], duration: float | None = None) -> Want:
+    """The song a track on record is meant to be."""
+    title, artist = song_for(provider, t)
+    names = [artist, *(t.get("artists") or [])]
+    return Want(known(title), [str(a) for a in names if a and known(str(a))], duration,
+                by_uploader=artist is None and provider != "spotify")
 
 
 def _title_score(want: list[str], side: str, explained: set[str]) -> tuple[float, list[str]]:
@@ -292,7 +307,7 @@ def score(want: Want, cand: Candidate) -> Scored:
             if whole > title:
                 title, by = whole, ""
     if title < 0.5:
-        return Scored(cand, title * 0.5, "title differs")
+        return Scored(cand, title * 0.5, "title differs", "title")
 
     parts: list[tuple[float, float]] = [(title, 0.55)]
     why = [f"title {title:.2f}"]
@@ -315,6 +330,7 @@ def score(want: Want, cand: Candidate) -> Scored:
         why.append("artist" if artist_hit else "artist not named")
 
     total = sum(s * w for s, w in parts) / sum(w for _, w in parts)
+    differs = ""
 
     # The same title by someone else.
     others = {w for w in tokens(by) if w not in _STOP and w not in _NOISE and w not in _VERSIONS}
@@ -324,6 +340,7 @@ def score(want: Want, cand: Candidate) -> Scored:
     if named and not artist_hit and others and comparable and not any(_same(w, k) for w in others for k in known_as):
         total -= _OTHER_ARTIST
         why.append(f"by {by}")
+        differs = "artist"
 
     # A different recording of the same song.
     song_words = set(tokens(want.title))
@@ -331,6 +348,7 @@ def score(want: Want, cand: Candidate) -> Scored:
     if version:
         total -= 0.4        # more than everything else together can make up for
         why.append(f"version: {version}")
+        differs = "version"
 
     if want.explicit:
         censored = _CENSORED.search(fold(cand.title))
@@ -349,7 +367,7 @@ def score(want: Want, cand: Candidate) -> Scored:
     if not (want.duration and cand.duration) and not artist_hit and len(required) < 3:
         total = min(total, ACCEPT - 0.01)
         why.append("unconfirmed")
-    return Scored(cand, max(0.0, min(1.0, total)), ", ".join(why))
+    return Scored(cand, max(0.0, min(1.0, total)), ", ".join(why), differs)
 
 
 def best(want: Want, candidates: list[Candidate]) -> tuple[Scored | None, Scored | None]:

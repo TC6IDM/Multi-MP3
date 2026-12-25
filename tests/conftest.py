@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 # The developer's own settings stay out of it: web_app reads .env when it is imported,
 # and with a login in there every web test was answered "401" (#181). Before any import.
 dotenv.load_dotenv = lambda *a, **kw: False
-_OURS = re.compile(r"(WEB|NOTIFY|LEVEL|AUDIO|SPOTDL|SPOTIFY|YOUTUBE|SOUNDCLOUD)_|CLIENT(ID|SECRET)$"
+_OURS = re.compile(r"(WEB|NOTIFY|ACOUSTID|LEVEL|AUDIO|SPOTDL|SPOTIFY|YOUTUBE|SOUNDCLOUD)_|CLIENT(ID|SECRET)$"
                    r"|(ALLOWED_HOSTS|OUTPUT_DIR|LINKS_FILE)$")
 for _name in [n for n in os.environ if _OURS.match(n)]:
     del os.environ[_name]
