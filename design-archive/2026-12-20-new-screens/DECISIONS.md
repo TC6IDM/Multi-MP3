@@ -65,3 +65,4 @@ rules, after the A · Tidy build (#257), which they sit on. The mock's code is a
 | 4 | Q4, the field and its reason | #198 | As drawn: no label field, you name it in the list. It takes one link per line, with a label after it as in links.txt, and says "Did you mean youtube.com?" |
 | 5 | Q6, the settings in one line | #210 | As drawn, without what #31 (format), #37 (old yt-dlp) and #34 (Preview) add. The services you switch off are remembered: "Without SoundCloud" |
 | 6 | Q6, an old yt-dlp | #37 | As drawn, from 30 days. "Update it" updates right there and says what came of it. System says the age too |
+| 7 | Q8, a lost server | #152 | As drawn, inside the top bar, so it stays in sight on every tab. A login that ended gets "Reload" |

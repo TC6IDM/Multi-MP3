@@ -161,6 +161,7 @@ input, button, select, textarea { font: inherit; color: inherit; }
 .run-status[data-state="running"] .dot { background: var(--accent); }
 .run-status[data-state="running"] { color: var(--text); }
 .run-status[data-state="stopping"] .dot,
+.run-status[data-state="offline"] .dot,
 .run-status[data-state="partial"] .dot { background: var(--warn); }
 .run-status[data-state="completed"] .dot { background: var(--ok); }
 .run-status[data-state="failed"] .dot { background: var(--bad); }
@@ -223,6 +224,13 @@ input[type="text"], input[type="search"], textarea {
 }
 input::placeholder, textarea::placeholder { color: var(--text-3); }
 input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+
+/* The server is gone: on every tab, under the tabs */
+.offline { background: var(--raised); border-top: 1px solid var(--line); }
+.offline > div { max-width: var(--measure); margin: 0 auto; padding: 10px var(--gutter); display: flex; align-items: center; gap: 4px 12px; font-size: 0.92rem; }
+.offline .icon { color: var(--warn); }
+.offline .muted { color: var(--text-2); }
+.offline .btn { margin-left: auto; }
 
 /* ── Links ── */
 
@@ -600,6 +608,8 @@ main.has-player { padding-bottom: var(--player-room); }
   .tabs { gap: 0; justify-content: space-between; scroll-snap-type: x mandatory; }   /* five tabs and a number fit 390px */
   .tab { padding: 12px 8px; scroll-snap-align: start; }
   main { padding-top: 24px; }
+  .offline > div { flex-wrap: wrap; }
+  .offline .muted { flex: 1 1 100%; order: 3; }
   .steps { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .link-row { grid-template-columns: auto 18px minmax(0, 1fr) auto; row-gap: 2px; padding: 8px 0; }
   .link-row .sync { grid-column: 3; justify-self: start; }

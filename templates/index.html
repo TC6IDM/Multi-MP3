@@ -23,6 +23,13 @@
       <button class="tab" role="tab" id="tab-system" aria-controls="panel-system" aria-selected="false" tabindex="-1">System</button>
     </nav>
   </div>
+  <div id="offline" class="offline" role="status" hidden>
+    <div>
+      <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
+      <strong id="offline-what"></strong> <span id="offline-more" class="muted"></span>
+      <button id="btn-offline" class="btn btn-sm" type="button">Try now</button>
+    </div>
+  </div>
 </header>
 
 <div id="announcer" class="sr-only" role="status" aria-live="polite"></div>
@@ -259,11 +266,15 @@ async function api(path, opts = {}) {
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(opts.body);
   }
-  const r = await fetch(path, init);
+  let r;
+  try { r = await fetch(path, init); } catch (_) {     // the browser's own words: "Failed to fetch"
+    throw new Error('Can’t reach the server. Check that the app is still running.');
+  }
   let data = null;
   try { data = await r.json(); } catch (_) { /* empty body */ }
   if (!r.ok) {
-    const err = new Error((data && data.detail) || `Something went wrong in the app (error ${r.status}). If it keeps happening, the window it runs in says why.`);
+    const err = new Error(r.status === 401 ? 'You’re signed out. Reload the page to sign in again.'
+      : (data && typeof data.detail === 'string' && data.detail) || `Something went wrong in the app (error ${r.status}). If it keeps happening, the window it runs in says why.`);
     err.status = r.status;
     err.data = data;
     throw err;
@@ -442,6 +453,7 @@ const STATES = {
   partial: { icon: 'alert', run: 'Finished — tracks to do', playlist: '' },
   cancelled: { icon: 'stop', run: 'Stopped', playlist: '' },
   interrupted: { run: 'Stopped when the server restarted' },
+  offline: { run: 'Disconnected' },
   failed: { icon: 'x', run: 'Run failed', playlist: 'Failed', track: 'Failed' },
   unavailable: { icon: 'ban', track: 'Unavailable' },
   gone: { icon: 'ban', playlist: 'Gone — files kept' },
@@ -465,9 +477,37 @@ let lastStatus = null;
 let attachedJobId = null;
 let firstPoll = true;
 
+// The server stopped, or the login is over. The page went on saying "Downloading",
+// with nothing moving on it (#152). One miss is nothing: a phone changing networks.
+let missed = 0;
+let seenAt = null;
+function lostServer(e) {
+  missed += 1;
+  if (missed < 2 && e.status !== 401) return;
+  const signedOut = e.status === 401;
+  const from = seenAt ? ` What you see is from ${seenAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : '';
+  setText($('offline-what'), signedOut ? 'You’re signed out.' : e.status ? 'The server answers with an error.' : 'Can’t reach the server.');
+  setText($('offline-more'), (signedOut ? 'Reload the page to sign in again.' : 'Trying again every few seconds.') + from);
+  setText($('btn-offline'), signedOut ? 'Reload' : 'Try now');
+  $('offline').hidden = false;
+  if (runState !== 'offline') setRunStatus('offline');
+}
+$('btn-offline').addEventListener('click', async () => {
+  if ($('btn-offline').textContent === 'Reload') { location.reload(); return; }
+  $('btn-offline').disabled = true;
+  await keepPolling();
+  $('btn-offline').disabled = false;
+  if ($('offline').hidden) document.querySelector('.tab[aria-selected="true"]').focus();     // it went away under the keyboard
+});
+
 async function pollStatus() {
   let s;
-  try { s = await api('/api/status'); } catch (_) { return; }
+  try { s = await api('/api/status'); } catch (e) { lostServer(e); return; }
+  missed = 0;
+  seenAt = new Date();
+  $('offline').hidden = true;
+  // A stream that got an answer it didn't like (a login that ended) never tries again
+  if (es && es.readyState === EventSource.CLOSED && runState === 'offline') attachedJobId = null;
   lastStatus = s;
   renderEnvWarnings(s);
   setText($('songs-folder'), s.songs_folder);
@@ -483,7 +523,7 @@ async function pollStatus() {
       // A refreshed page, or the next queued job starting: replay its events.
       attachToJob(s.current_job_id, { switchTab: firstPoll && !START_TAB });
     }
-  } else if (isBusy()) {
+  } else if (isBusy() || runState === 'offline') {
     // Finished while the stream was down; the History tab has the outcome.
     setRunStatus('idle');
   }

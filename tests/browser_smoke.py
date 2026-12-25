@@ -198,6 +198,17 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
         problems.add(f"Run asked for something else than that playlist: {asked}")
     page.unroute("**/api/jobs")
 
+    problems.where = f"{view}, a server that is gone"
+    page.evaluate("() => { window.realFetch = fetch; window.fetch = () => Promise.reject(new TypeError('no')); }")
+    page.locator("#offline", has_text="Can’t reach the server.").filter(has_text="What you see is from").wait_for()
+    page.locator("#run-status", has_text="Disconnected").wait_for()
+    fits(page, problems)
+    big_enough(page, "#offline button", 44, problems)
+    page.evaluate("() => { window.fetch = window.realFetch; }")
+    page.get_by_role("button", name="Try now").click()
+    page.locator("#offline").wait_for(state="hidden")
+    page.locator("#run-status", has_text="Idle").wait_for()
+
     problems.where = f"{view}, an old yt-dlp"
     page.route("**/api/status", lambda r: r.fulfill(json={**r.fetch().json(), "ytdlp_days": 43}))
     page.route("**/api/system/update-ytdlp", lambda r: r.fulfill(
