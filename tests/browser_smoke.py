@@ -636,6 +636,36 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.unroute("**/api/jobs")
 
 
+def high_contrast(p: Playwright, channel: str, base: str, problems: Problems) -> None:
+    """In Windows' contrast themes, what is on or chosen still looks different from what isn't (#323)."""
+    print("high contrast")
+    browser = p.chromium.launch(channel=channel)
+    for theme in ("dark", "light"):
+        page = browser.new_page(viewport={"width": 1280, "height": 900}, forced_colors="active",
+                                color_scheme="dark" if theme == "dark" else "light")
+        problems.where = f"high contrast, {theme}"
+        visit(page, f"{base}/#links", TABS["links"], problems)
+        page.locator("#run-settings").click()
+        page.locator("#chip-soundcloud").click()
+        page.wait_for_timeout(400)              # the colours fade in
+        for what, on, off, paint in (
+                ("tab", "#tab-links", "#tab-live", "borderBottomColor"),
+                ("switch", ".switch input:checked + span", ".switch input:not(:checked) + span", "backgroundColor"),
+                ("speed", ".segmented input:checked + span", ".segmented input:not(:checked) + span",
+                 "backgroundColor"),
+                ("service", ".chip:has(input:checked)", ".chip:has(input:not(:checked))", "backgroundColor")):
+            same = page.evaluate("([on, off, paint]) => getComputedStyle(document.querySelector(on))[paint]"
+                                 " === getComputedStyle(document.querySelector(off))[paint]", [on, off, paint])
+            if same:
+                problems.add(f"the chosen {what} looks like the others")
+        visit(page, f"{base}/#library", TABS["library"], problems)
+        if page.locator(".bar").first.evaluate(
+                "b => getComputedStyle(b).backgroundColor === getComputedStyle(b.firstChild).backgroundColor"):
+            problems.add("a progress bar doesn't show how far it is")
+        page.close()
+    browser.close()
+
+
 def large_text(p: Playwright, channel: str, base: str, problems: Problems) -> None:
     """The browser's own text size at 200%, on a phone: all of it grows, and nothing goes off the side (#320)."""
     print("text at 200%")
@@ -705,6 +735,7 @@ def main() -> int:
                     page.close()
                 browser.close()
                 large_text(p, args.channel, base, problems)
+                high_contrast(p, args.channel, base, problems)
         finally:
             server.terminate()
             server.wait(20)

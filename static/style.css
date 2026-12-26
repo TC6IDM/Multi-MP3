@@ -851,3 +851,21 @@ main.has-player { padding-bottom: var(--player-room); --bar-room: var(--player-r
   /* The spinner stops, but the row's colour and "Downloading" label still say
      which track is in flight. */
 }
+
+/* Windows' contrast themes replace every background, and with it what is on, chosen or done (#323).
+   These are the theme's own colours. */
+@media (forced-colors: active) {
+  .tab:not([aria-selected="true"]) { border-bottom-color: Canvas; }
+  .tab[aria-selected="true"] { border-bottom-color: Highlight; }
+  .switch span { border: 1px solid ButtonText; background: Canvas; }
+  .switch span::after { top: 2px; left: 2px; background: ButtonText; }
+  .switch input:checked + span { background: Highlight; }
+  .switch input:checked + span::after { background: HighlightText; }
+  .segmented input:checked + span, .chip:has(input:checked), .filters button[aria-pressed="true"] {
+    forced-color-adjust: none; background: Highlight; color: HighlightText;
+  }
+  .chip:has(input:checked) .num { color: inherit; }
+  .bar { height: 8px; border: 1px solid CanvasText; }
+  :is(.bar, [data-state] .bar) .fill { background: Highlight; }
+  .run-status .dot { background: CanvasText; }
+}
