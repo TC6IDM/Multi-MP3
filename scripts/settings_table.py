@@ -57,6 +57,8 @@ ROWS = [
     ("YOUTUBE_YTDLP_OPTS SOUNDCLOUD_YTDLP_OPTS", "Your own yt-dlp options, see "
                                                  "[Speed and rate limiting](#speed-and-rate-limiting)"),
     ("CLIENTID CLIENTSECRET", "Optional Spotify developer app, passed to spotdl (its owner needs Premium)"),
+    ("UPDATE_CHECK", "Ask GitHub, at most once a day, whether a newer Multi-MP3 is out. Only System shows it. "
+                     "`0` turns it off"),
     ("SPOTDL_BIN SPOTDL_PYTHON", "Where spotdl and its environment's Python are"),
 ]
 

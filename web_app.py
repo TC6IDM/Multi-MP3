@@ -35,6 +35,7 @@ from src import (
     link_check,
     loudness,
     maintenance,
+    new_version,
     playlist_page,
     removed,
     to_check,
@@ -1079,6 +1080,12 @@ def api_system(check: bool = False):
         *(f"In .env: {text} Restart the app after changing it." for text in problems()),
         *filter(None, [acoustid.trouble()]))]
     return info
+
+
+@app.get("/api/system/app")
+def api_app():
+    """Is a newer Multi-MP3 out? Apart from the rest of System, which doesn't wait for GitHub."""
+    return new_version.look(DEFAULT_OUTPUT)
 
 
 @app.post("/api/system/update-ytdlp")

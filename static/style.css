@@ -616,6 +616,10 @@ p + .run-playlist:not(:first-child) { padding-top: 12px; }
 .sys-block:first-of-type { border-top: 0; padding-top: 0; }
 .sys-block p { color: var(--text-2); max-width: 64ch; margin: 6px 0 12px; }
 .sys-actions fieldset { display: flex; margin: 0; min-width: 0; }
+#app-new { margin-bottom: 12px; }
+#app-new ul { margin: 8px 0 0; padding-left: 1.2em; color: var(--text-2); max-width: 64ch; }
+#app-new li { padding: 2px 0; overflow-wrap: anywhere; }
+#app-how code { display: block; width: fit-content; margin-top: 6px; }
 .removed-folders { list-style: none; margin: 8px 0 0; padding: 0; }
 .removed-folders li { display: flex; gap: 8px 16px; flex-wrap: wrap; justify-content: space-between; max-width: 64ch; padding: 6px 0; }
 .sys-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }

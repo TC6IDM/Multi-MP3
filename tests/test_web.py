@@ -877,3 +877,11 @@ def test_a_removed_link_is_put_back(client):
     for raw in ("no link", "https://soundcloud.com/me/sets/c\nhttps://soundcloud.com/me/sets/d", ""):
         assert client.post("/api/links/restore", json={"raw": raw, "line": 0}).status_code == 422
     assert web_app.DEFAULT_LINKS.read_bytes() == before
+
+
+def test_every_icon_on_the_pages_exists():
+    # One that doesn't is an empty square, and nothing says so
+    pages = {p.name: p.read_text(encoding="utf-8") for p in web_app.templates_dir.glob("*.html")}
+    there = set(re.findall(r'<symbol id="i-([a-z]+)"', pages["_icons.html"]))
+    used = {name for text in pages.values() for name in re.findall(r"""#i-([a-z]+)["']|\bicon\('([a-z]+)'""", text)}
+    assert there and {a or b for a, b in used} <= there

@@ -31,6 +31,9 @@ Assert ($null -ne $system) "the page answers"
 Write-Host ($system | ConvertTo-Json -Depth 4)
 Assert ([bool]$system.ffmpeg) "it finds ffmpeg"
 Assert ([bool]$system.spotdl) "it finds spotdl"
+$own = Invoke-RestMethod "http://localhost:8080/api/system/app" -TimeoutSec 60
+$given = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Multi-MP3_is1").DisplayVersion
+Assert ($own.kind -eq "installer" -and $own.version -eq $given) "it knows that it is $given"
 Assert (Test-Path -LiteralPath (Join-Path $music ".web")) "it works in the music folder"
 Set-Content "$app\links.txt" "# mine"
 Set-Content -LiteralPath (Join-Path $music "song.m4a") "a song"

@@ -20,6 +20,7 @@ _OURS = re.compile(r"(WEB|NOTIFY|ACOUSTID|LEVEL|AUDIO|SPOTDL|SPOTIFY|YOUTUBE|SOU
                    r"|(ALLOWED_HOSTS|OUTPUT_DIR|LINKS_FILE)$")
 for _name in [n for n in os.environ if _OURS.match(n)]:
     del os.environ[_name]
+os.environ["UPDATE_CHECK"] = "0"    # asks GitHub; tests/test_new_version.py has its own
 os.environ["LYRICS"] = "0"          # a lookup online for every song a test finishes; tests/test_lyrics.py has its own
 
 

@@ -65,6 +65,14 @@ Edge and Chrome can also install the page itself, from Docker too: the install i
 
 The app finds `.venv-spotdl` by itself; set `SPOTDL_BIN` if spotdl lives elsewhere. `ffmpeg` must be on your PATH. **Deno**, which yt-dlp needs for YouTube's JavaScript challenge, comes as a pip package, so there's nothing else to install.
 
+### Updating
+
+*System → This app* says when a newer version is out and what is new in it. It asks GitHub for the list of releases, at most once a day and only when you open System, and sends nothing about you or your music. `UPDATE_CHECK=0` turns it off. Updating is up to you, and keeps your playlists, settings and music:
+
+- **Windows installer:** download the new one from the [Releases page](https://github.com/TC6IDM/Multi-MP3/releases) and open it.
+- **A git checkout:** close the app, `git pull`, then `uv sync --extra web`.
+- **Docker:** `git pull`, then `docker compose up -d --build web`.
+
 ### Every day by itself
 
 Windows can download what is new in your playlists once a day, without the page being open:
@@ -86,7 +94,7 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 | **Live** | The run in progress: one section per provider with its download rate or rate-limit countdown, one row per playlist, and every track's state (downloaded, downloading, to do, failed with the reason, unavailable). **Refreshing the page mid-run rebuilds all of it**, and other tabs or devices can watch the same run. The browser's own tab shows how far it is (`42% · Multi-MP3`, with a ring for an icon), and how it ended until you look. |
 | **Library** | Every playlist with its cover, progress, size and failures. **Resume**, **Retry failed**, **Reset**, search, sort (name, size, last change, failures), show one service or only those with failures, and **Failed tracks**: everything that couldn't be downloaded, why, and YouTube/SoundCloud search links to find it by hand. Click a playlist to play it in the browser. |
 | **History** | Past runs: result, tracks done/failed/left, speed, and how long they took. Open one to see, for each playlist, which songs were new, came from YouTube, failed, or left the playlist, with a **Retry failed** of its own. |
-| **System** | Versions, a one-click **yt-dlp update**, light or dark (automatic follows the device), notifications, songs that left their playlists, and leftover cleanup. |
+| **System** | Whether a newer Multi-MP3 is out and what is new in it, versions, a one-click **yt-dlp update**, light or dark (automatic follows the device), notifications, songs that left their playlists, and leftover cleanup. |
 
 **Starting a run while one is going queues it.** It starts automatically when the current one finishes, and you can drop it from *Up next* on the Live tab. Starting the same run twice gives you the one that is already there. Only one run downloads at a time on purpose: two at once would double the request rate the limiters manage.
 
@@ -125,6 +133,7 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 | `GET` | `/api/matches` | Missing songs YouTube has something close for, with up to three videos each. The answer goes to `/api/state/song/link`, or to `/api/state/song` (`do: none`) |
 | `GET` | `/api/report/failed`, `/api/report/failed.txt` | Everything that couldn't be downloaded, with search links |
 | `GET` | `/api/system`, `/api/system/levelling` | Versions and tools / how far "Remove levelling" is |
+| `GET` | `/api/system/app` | Whether a newer Multi-MP3 is out, what is new in it, and how this copy is updated |
 | `GET` | `/api/system/removed` | What is in `_removed/`, and how much of it left over 30, 90 or 365 days ago |
 | `POST` | `/api/system/empty-removed` | Delete those: `{days: 30, 90 or 365}` |
 | `POST` | `/api/system/update-ytdlp`, `/api/system/cleanup`, `/api/system/remove-levelling`, `/api/system/test-notification` | Maintenance |
@@ -253,6 +262,7 @@ Everything is optional. Settings go in a file called `.env`: copy `.env-example`
 | `YOUTUBE_SPONSORBLOCK` | 1 | Leave out [what isn't music](#the-parts-of-a-music-video-that-arent-music) in a music video. `0` turns it off |
 | `YOUTUBE_YTDLP_OPTS` / `SOUNDCLOUD_YTDLP_OPTS` | — | Your own yt-dlp options, see [Speed and rate limiting](#speed-and-rate-limiting) |
 | `CLIENTID` / `CLIENTSECRET` | — | Optional Spotify developer app, passed to spotdl (its owner needs Premium) |
+| `UPDATE_CHECK` | 1 | Ask GitHub, at most once a day, whether a newer Multi-MP3 is out. Only System shows it. `0` turns it off |
 | `SPOTDL_BIN` / `SPOTDL_PYTHON` | found by itself | Where spotdl and its environment's Python are |
 <!-- /settings -->
 
@@ -398,6 +408,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── job_manager.py            # job lifecycle, queue, history
 │   ├── notify.py                 # ntfy / Discord notifications
 │   ├── maintenance.py            # versions, yt-dlp update, cleanup
+│   ├── new_version.py            # is a newer Multi-MP3 out, and what is new in it
 │   ├── removed.py                # what is in _removed/, and emptying it
 │   ├── match.py                  # is this YouTube upload the song? (scoring)
 │   └── downloaders/

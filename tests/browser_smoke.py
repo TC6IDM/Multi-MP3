@@ -347,6 +347,20 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     problems.where = f"{view}, a run"
     pretend_run(page, base, problems)
 
+    problems.where = f"{view}, a newer version"
+    newer = {"version": "2.1.0", "kind": "installer", "state": "newer", "newest": "2.1.4", "asked": 1798300000,
+             "new": ["Sprint: a new look, AAC songs and Apple Music", "W" * 90],
+             "url": "https://github.com/TC6IDM/Multi-MP3/releases/tag/v2.1.4"}
+    page.route("**/api/system/app", lambda r: r.fulfill(json=newer))
+    visit(page, f"{base}/#system", TABS["system"], problems)
+    page.get_by_text("Version 2.1.4 is out. You have 2.1.0.").wait_for()
+    page.get_by_text("What’s new").click()
+    page.get_by_text("Sprint: a new look").wait_for()
+    fits(page, problems)
+    if page.get_by_role("link", name="Get 2.1.4").get_attribute("href") != newer["url"]:
+        problems.add("the button doesn't lead to that version")
+    page.unroute("**/api/system/app")
+
     problems.where = f"{view}, removed songs"
     visit(page, f"{base}/#system", TABS["system"], problems)
     page.locator("#removed-text", has_text="left their playlists").wait_for()
@@ -865,7 +879,8 @@ def serve(folder: Path) -> tuple[subprocess.Popen[bytes], str]:
         port = s.getsockname()[1]
     # Set, not left out: web_app reads .env for whatever is missing.
     env = {**os.environ, "OUTPUT_DIR": str(folder / "downloads"), "LINKS_FILE": str(folder / "links.txt"),
-           "NOTIFY_URL": "", "WEB_USERNAME": "", "WEB_PASSWORD": "", "ALLOWED_HOSTS": ""}
+           "NOTIFY_URL": "", "WEB_USERNAME": "", "WEB_PASSWORD": "", "ALLOWED_HOSTS": "",
+           "UPDATE_CHECK": "0"}
     server = subprocess.Popen([sys.executable, "-X", "utf8", "-m", "uvicorn", "web_app:app", "--host", "127.0.0.1",
                                "--port", str(port), "--log-level", "warning"], cwd=ROOT, env=env)
     base = f"http://127.0.0.1:{port}"

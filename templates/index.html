@@ -201,6 +201,16 @@
   <div class="panel-head"><h1>System</h1></div>
 
   <div class="sys-block">
+    <h2>This app</h2>
+    <p id="app-text">Loading…</p>
+    <div id="app-newer" hidden>
+      <details id="app-new"><summary>What’s new</summary><ul></ul></details>
+      <p>Your playlists, settings and music stay as they are when you update. <span id="app-how"></span></p>
+      <div class="sys-actions"><a id="app-get" class="btn" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><span></span></a></div>
+    </div>
+  </div>
+
+  <div class="sys-block">
     <h2>Tools</h2>
     <p>yt-dlp breaks whenever YouTube or SoundCloud change their sites, and fixes usually ship within days — so it can be updated here without waiting for a new version of this app.</p>
     <div id="sys-health"></div>
@@ -2828,6 +2838,7 @@ function runPlaylist(p) {
 // ── System ──────────────────────────────────────────────────────────────
 
 async function loadSystem(check) {
+  loadApp();
   let v;
   try { v = await api('/api/system' + (check ? '?check=1' : '')); } catch (e) { toast(e.message, 'bad'); return; }
   const dl = $('sys-facts');
@@ -2851,6 +2862,34 @@ async function loadSystem(check) {
   renderNotifyButton();
   loadLevelling();
   loadRemoved();
+}
+// Is a newer Multi-MP3 out (#308)? It only tells: updating is up to the person
+async function loadApp() {
+  let a;
+  try { a = await api('/api/system/app'); } catch (e) { setText($('app-text'), e.message); return; }
+  const looked = a.asked ? ` Last looked ${fmtWhen(a.asked)}.` : '';
+  // Only the installer writes its number into the app; another copy has the number of the code it is from
+  const mine = a.kind === 'installer' ? `Version ${a.version}` : a.state === 'latest' ? `Version ${a.newest}, or later` : `Version ${a.version}, or a little later`;
+  setText($('app-text'), {
+    newer: a.kind === 'installer' ? `Version ${a.newest} is out. You have ${a.version}.` : `Version ${a.newest} is out, and this copy is older.`,
+    latest: `${mine}. There is nothing newer.${looked}`,
+    none: `${mine}. No version has been released on GitHub yet.${looked}`,
+    unknown: `${mine}. GitHub couldn’t be asked if there is a newer one. Is the internet working?`,
+    off: `${mine}. It doesn’t look for a newer one, because UPDATE_CHECK=0 is in .env.`,
+  }[a.state]);
+  $('app-newer').hidden = a.state !== 'newer';
+  if (a.state !== 'newer') return;
+  $('app-new').hidden = !a.new.length;
+  $('app-new').querySelector('ul').replaceChildren(...a.new.map(line => mk('li', '', line)));
+  const [how, ...commands] = {
+    installer: ['Get Multi-MP3-setup.exe from its page and open it.'],
+    git: ['Close the app and run these in its folder:', 'git pull', 'uv sync --extra web'],
+    docker: ['Run these in the app’s folder:', 'git pull', 'docker compose up -d --build web'],
+    copy: ['Download the code from its page and put it over this copy.'],
+  }[a.kind];
+  $('app-how').replaceChildren(how, ...commands.map(c => mk('code', '', c)));
+  $('app-get').href = a.url;
+  setText($('app-get').lastElementChild, a.kind === 'installer' ? `Get ${a.newest}` : `See ${a.newest} on GitHub`);
 }
 // Songs that left their playlists: how many, where, and which can go (#141)
 let removedSongs = null;

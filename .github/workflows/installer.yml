@@ -40,6 +40,10 @@ jobs:
           while ($out -match "refs/tags/v$([regex]::Escape($version))$") {
             $version = [version]::new($version.Major, $version.Minor, $version.Build + 1)
           }
+          # The app itself has to know which release it is, or System says for ever that there is a newer one (#308)
+          (Get-Content src/__init__.py -Raw) -replace '__version__ = ".+?"', "__version__ = `"$version`"" |
+            Set-Content src/__init__.py -NoNewline
+          if (-not (Select-String -Path src/__init__.py -SimpleMatch "`"$version`"" -Quiet)) { exit 1 }
           "version=$version" >> $env:GITHUB_OUTPUT
           & $iscc "/DVersion=$version" installer/multi-mp3.iss
           if ($LASTEXITCODE) { exit 1 }
