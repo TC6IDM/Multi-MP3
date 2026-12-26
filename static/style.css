@@ -1,4 +1,4 @@
-/* Multi-MP3 — one token system, two themes (follows the OS), no decoration
+/* Multi-MP3 — one token system, two themes (the device's, or the one chosen on System), no decoration
    that doesn't carry information. Status lives in colour + icon + word, never
    in a coloured stripe; depth comes from surface lightness, not glow. */
 
@@ -70,30 +70,29 @@
   --z-toast: 20;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --bg: oklch(0.975 0.004 80);
-    --surface: oklch(0.995 0.002 80);
-    --raised: oklch(0.955 0.005 80);
-    --hover: oklch(0.935 0.006 80);
-    --line: oklch(0.89 0.006 80);
-    --line-strong: oklch(0.80 0.008 80);
-    --text: oklch(0.25 0.01 70);
-    --text-2: oklch(0.42 0.01 70);
-    --text-3: oklch(0.52 0.01 70);
-    --accent: oklch(0.50 0.11 225);
-    --accent-ink: oklch(0.99 0.005 225);
-    --accent-soft: oklch(0.50 0.11 225 / 0.10);
-    --ok: oklch(0.46 0.13 150);          /* 0.52 was 4.2:1 on its own soft fill (#257) */
-    --ok-soft: oklch(0.46 0.13 150 / 0.10);
-    --warn: oklch(0.52 0.12 70);
-    --warn-soft: oklch(0.60 0.12 70 / 0.13);
-    --bad: oklch(0.53 0.17 28);
-    --bad-soft: oklch(0.53 0.17 28 / 0.10);
-    --track: oklch(0.90 0.006 80);
-    --shadow: 0 10px 30px oklch(0.30 0.02 70 / 0.14);
-  }
+/* The start of each page sets it (templates/_head.html), so these are written once. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: oklch(0.975 0.004 80);
+  --surface: oklch(0.995 0.002 80);
+  --raised: oklch(0.955 0.005 80);
+  --hover: oklch(0.935 0.006 80);
+  --line: oklch(0.89 0.006 80);
+  --line-strong: oklch(0.80 0.008 80);
+  --text: oklch(0.25 0.01 70);
+  --text-2: oklch(0.42 0.01 70);
+  --text-3: oklch(0.52 0.01 70);
+  --accent: oklch(0.50 0.11 225);
+  --accent-ink: oklch(0.99 0.005 225);
+  --accent-soft: oklch(0.50 0.11 225 / 0.10);
+  --ok: oklch(0.46 0.13 150);          /* 0.52 was 4.2:1 on its own soft fill (#257) */
+  --ok-soft: oklch(0.46 0.13 150 / 0.10);
+  --warn: oklch(0.52 0.12 70);
+  --warn-soft: oklch(0.60 0.12 70 / 0.13);
+  --bad: oklch(0.53 0.17 28);
+  --bad-soft: oklch(0.53 0.17 28 / 0.10);
+  --track: oklch(0.90 0.006 80);
+  --shadow: 0 10px 30px oklch(0.30 0.02 70 / 0.14);
 }
 
 /* ── Base ── */

@@ -69,7 +69,7 @@ uv run --extra web --extra browser python -X utf8 tests/browser_smoke.py --chann
 CI runs the same, and the tests of `.claude/`'s synced scripts, on Python 3.12 (the oldest it supports) and 3.13 (Docker, the owner's `.venv`, and the Windows tests), via `uv sync --locked`, which fails when `uv.lock` no longer fits `pyproject.toml` (#174). The loudness tests
 encode real MP3s with ffmpeg and skip where it's missing; CI (Linux, and Windows for the tests) installs ffmpeg and sets
 `REQUIRE_FFMPEG=1`, so there they fail instead of skipping. Dependabot proposes updates weekly, yt-dlp in both lock files at once (#178), and `audit.yml` looks both up for known holes (#179). UI changes: check in a
-browser at 1280px and 390px, dark and light (`prefers-color-scheme`), and the
+browser at 1280px and 390px, dark and light (the browser's `prefers-color-scheme`), and the
 detector must stay at 0 findings. Network-touching checks (a real resolve or a
 small download) are manual, never in the test suite.
 
@@ -206,8 +206,8 @@ caps the log lines. Add a new type there and to `handleLiveEvent`; the tests che
 Committed direction, verified with the Impeccable and Hallmark audits
 (`docs/design-audit.md`):
 
-- **Tokens only.** Every colour is a `:root` variable, redefined for light mode
-  under `prefers-color-scheme: light`. Warm graphite neutrals, one ice-cyan
+- **Tokens only.** Every colour is a `:root` variable, redefined once for light
+  under `:root[data-theme="light"]`, which `_head.html` sets from the device or System's choice (#302). Warm graphite neutrals, one ice-cyan
   accent (deliberately none of the provider brand colours), `--ok` / `--warn` /
   `--bad` only for state. All pairs ≥4.5:1 in both themes.
 - **Type:** Bricolage Grotesque (headings, controls), system UI (dense lists),

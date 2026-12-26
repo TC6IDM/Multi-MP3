@@ -712,6 +712,50 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.unroute("**/api/jobs")
 
 
+def light_or_dark(p: Playwright, channel: str, base: str, problems: Problems) -> None:
+    """The theme chosen on System wins over the device's, on both pages and from the first paint (#302)."""
+    print("light or dark")
+    browser = p.chromium.launch(channel=channel)
+    page = browser.new_page(viewport={"width": 390, "height": 844}, color_scheme="dark")
+    look = """() => { const c = document.createElement('canvas').getContext('2d');
+        c.fillStyle = getComputedStyle(document.body).backgroundColor; c.fillRect(0, 0, 1, 1);
+        const px = [...c.getImageData(0, 0, 1, 1).data].slice(0, 3);
+        c.fillStyle = document.querySelector('meta[name=theme-color]').content; c.fillRect(0, 0, 1, 1);
+        const bar = [...c.getImageData(0, 0, 1, 1).data].slice(0, 3);
+        return { light: px[0] > 128, follows: px.every((v, i) => Math.abs(v - bar[i]) < 3),
+                 controls: getComputedStyle(document.documentElement).colorScheme }; }"""
+
+    def expect(light: bool, when: str) -> None:
+        got = page.evaluate(look)
+        if got != {"light": light, "follows": True, "controls": "light" if light else "dark"}:
+            problems.add(f"{when}: {got}")
+
+    problems.where = "light or dark"
+    visit(page, f"{base}/#system", TABS["system"], problems)
+    expect(False, "as the device is, dark")
+    page.emulate_media(color_scheme="light")
+    page.locator("html[data-theme=light]").wait_for()
+    expect(True, "the device turned light")
+    page.emulate_media(color_scheme="dark")
+    page.get_by_role("radio", name="Light").check(force=True)
+    expect(True, "Light was chosen")
+    fits(page, problems)
+    # What the page is before its stylesheet and its own script are there
+    page.route("**/static/style.css", lambda r: r.abort())
+    page.goto(f"{base}/playlist/GYM%20ROTATION")
+    if page.evaluate("document.documentElement.dataset.theme") != "light":
+        problems.add("the playlist page starts in the other theme")
+    page.unroute("**/static/style.css")
+    page.goto(f"{base}/playlist/GYM%20ROTATION")
+    expect(True, "Light, on the playlist page")
+    visit(page, f"{base}/#system", TABS["system"], problems)
+    if not page.get_by_role("radio", name="Light").is_checked():
+        problems.add("System doesn't show what was chosen")
+    page.get_by_role("radio", name="Automatic").check(force=True)
+    expect(False, "Automatic again")
+    browser.close()
+
+
 def high_contrast(p: Playwright, channel: str, base: str, problems: Problems) -> None:
     """In Windows' contrast themes, what is on or chosen still looks different from what isn't (#323)."""
     print("high contrast")
@@ -812,6 +856,7 @@ def main() -> int:
                 browser.close()
                 large_text(p, args.channel, base, problems)
                 high_contrast(p, args.channel, base, problems)
+                light_or_dark(p, args.channel, base, problems)
         finally:
             server.terminate()
             server.wait(20)

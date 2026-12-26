@@ -7,4 +7,23 @@
 <link rel="manifest" href="/static/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
 <link rel="preload" href="/static/fonts/bricolage-grotesque-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="theme-color" content="#141210">
+<script nonce="{{ nonce }}">
+// Light, dark, or as the device is set (#302). Before the stylesheet, so no page is ever drawn
+// in the other one first. The two colours are style.css's --bg, for the browser's own bar.
+const deviceIsLight = matchMedia('(prefers-color-scheme: light)');
+function themeChoice() {
+  let saved;
+  try { saved = localStorage.getItem('mm3-theme'); } catch (_) { /* private mode */ }
+  return ['light', 'dark'].includes(saved) ? saved : 'auto';
+}
+function showTheme(choice) {
+  const theme = choice !== 'auto' ? choice : deviceIsLight.matches ? 'light' : 'dark';
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name=theme-color]').content = theme === 'light' ? '#f8f6f4' : '#141210';
+}
+showTheme(themeChoice());
+deviceIsLight.addEventListener('change', () => showTheme(themeChoice()));
+addEventListener('storage', e => { if (e.key === 'mm3-theme') showTheme(themeChoice()); });      // chosen in another tab
+</script>
 <link rel="stylesheet" href="/static/style.css">

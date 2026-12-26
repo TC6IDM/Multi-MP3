@@ -213,6 +213,19 @@
   </div>
 
   <div class="sys-block">
+    <h2>Light or dark</h2>
+    <p id="theme-text">Automatic follows this device’s own setting. The choice is kept in this browser.</p>
+    <div class="sys-actions">
+      <fieldset class="segmented" aria-describedby="theme-text">
+        <legend class="sr-only">Light or dark</legend>
+        <label><input type="radio" name="theme" value="auto"><span>Automatic</span></label>
+        <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+        <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+      </fieldset>
+    </div>
+  </div>
+
+  <div class="sys-block">
     <h2>Notifications</h2>
     <p>Get told when a run finishes. In this browser, or on your phone through <a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a> or a Discord webhook — set <code>NOTIFY_URL</code> in <code>.env</code>.</p>
     <div class="sys-actions">
@@ -803,6 +816,16 @@ document.addEventListener('keydown', e => {
   const undo = [...$('toasts').querySelectorAll('button')].pop();
   if (undo) { e.preventDefault(); undo.click(); }
 });
+
+// ── Light or dark (#302): _head.html shows it ──
+for (const r of document.getElementsByName('theme')) {
+  r.checked = r.value === themeChoice();
+  r.addEventListener('change', () => {
+    try { localStorage.setItem('mm3-theme', r.value); } catch (_) { /* private mode: until the page is closed */ }
+    showTheme(r.value);
+  });
+}
+addEventListener('storage', () => { for (const r of document.getElementsByName('theme')) r.checked = r.value === themeChoice(); });
 
 // ── The first run (#32) ─────────────────────────────────────────────────
 // The same three steps twice: in Links while it is empty, and once in the Library
