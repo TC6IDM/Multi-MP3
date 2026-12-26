@@ -128,12 +128,14 @@ class AdaptiveRateLimiter:
             self._emit("rate", {"rate": round(rate, 1)})
 
     def on_rate_limited(self, retry_after: float | None = None,
-                        issued_at: float | None = None, reason: str = "") -> bool:
+                        issued_at: float | None = None, reason: str = "",
+                        remember: bool = True) -> bool:
         """Back off after a rate-limit response. True if this started a cooldown.
 
         Several workers usually hit the wall together. Only the first starts a
         cooldown; the rest — requests issued before that cooldown began — are
-        the same event, not fresh evidence, and are ignored.
+        the same event, not fresh evidence, and are ignored. `remember=False`
+        slows this run down but not the next one's start.
         """
         with self._lock:
             now = self._clock()
@@ -155,7 +157,8 @@ class AdaptiveRateLimiter:
             self._last = self._paused_until
             self._streak = 0
             rate, hits = self._rate, self._hits
-        self._save_learned(rate)
+        if remember:
+            self._save_learned(rate)
         self._emit("cooldown", {"seconds": round(cooldown), "rate": round(rate, 1),
                                 "hits": hits, "reason": reason[:200]})
         return True

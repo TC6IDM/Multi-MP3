@@ -10,25 +10,31 @@ It's done the way mp3gain does it: every MP3 granule carries an 8-bit "global
 gain", and adding one to it makes the decoder scale that granule by 2^(1/4),
 i.e. 1.5 dB. Shifting every granule by the same amount turns the whole track up
 or down in 1.5 dB steps with no decoding or re-encoding — nothing is lost, and
-every player hears the result. The step count goes into a TXXX tag
-(MULTIMP3_GAIN), which marks the file as levelled and would let the change be
-undone exactly.
+every player hears the result. AAC (.m4a) has the same gain in 1.5 dB steps,
+only harder to find: src/aac.py. The step count goes into a TXXX tag
+(MULTIMP3_GAIN) with the loudness it was levelled to, which marks the file as
+done, lets another target start over from there, and lets the change be undone
+exactly (src/unlevel.py).
 """
 
 from __future__ import annotations
 
 import math
-import os
 import re
 import shutil
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from src import aac
+from src.settings import DEFAULT_TARGET_LUFS, read_env
+from src.songfile import read_tag
+from src.tools import subprocess_env
+
 GAIN_TAG = "MULTIMP3_GAIN"
 STEP_DB = 20 * math.log10(2 ** 0.25)          # one global_gain step: 1.505 dB
-DEFAULT_TARGET_LUFS = -14.0                   # what Spotify and YouTube aim for
 # A quiet track is only turned up as far as its loudest sample allows without
 # clipping. Turning down never clips.
 PEAK_CEILING_DBFS = -1.0
@@ -37,31 +43,66 @@ _I_RE = re.compile(r"^\s*I:\s+(-?inf|-?\d+(?:\.\d+)?)\s+LUFS", re.M)
 _PEAK_RE = re.compile(r"^\s*Peak:\s+(-?inf|-?\d+(?:\.\d+)?)\s+dBFS", re.M)
 
 
+class MeasureError(Exception):
+    """The volume couldn't be measured this time: ffmpeg missing, timed out, or
+    unable to read the file. Not the same as silence."""
+
+
+class StoppedError(Exception):
+    """Stop was pressed while the volume was being measured."""
+
+
 @dataclass
 class Loudness:
     lufs: float          # integrated loudness (EBU R128)
     peak_dbfs: float     # highest decoded sample
 
 
-def measure(path: Path, timeout: int = 900) -> Loudness | None:
+def _said_by(cmd: list[str], timeout: float, stopped: Callable[[], bool] | None) -> tuple[int, str]:
+    """A command's exit code and stderr. Keeps asking `stopped`: a three-hour mix takes
+    minutes to measure, and Stop used to wait for that (#134)."""
+    give_up = time.monotonic() + timeout
+    with subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                          errors="replace", env=subprocess_env()) as process:
+        try:
+            while True:
+                if stopped is not None and stopped():
+                    raise StoppedError("stopped")
+                try:
+                    said = process.communicate(timeout=0.25)[1]
+                    return process.returncode, said or ""
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() > give_up:
+                        raise
+        except BaseException:
+            process.kill()
+            process.communicate()
+            raise
+
+
+def measure(path: Path, timeout: float = 900, stopped: Callable[[], bool] | None = None) -> Loudness | None:
     """Integrated loudness and sample peak, from ffmpeg's ebur128 filter.
 
-    None for silence, or when ffmpeg is missing or can't decode the file.
+    None for silence. Anything that went wrong raises MeasureError: it used to
+    be None as well, so a file that a player or CopyTrans had locked for a
+    moment was marked "+0" like a silent one and never levelled again (#120).
     """
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
-        return None
+        raise MeasureError("ffmpeg not found")
     cmd = [ffmpeg, "-hide_banner", "-nostats", "-nostdin", "-i", str(path), "-map", "0:a:0",
            # framelog=quiet: otherwise it logs ten lines per second of audio.
            "-af", "ebur128=peak=sample:framelog=quiet", "-f", "null", "-"]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=timeout)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    lufs, peaks = _I_RE.findall(r.stderr), _PEAK_RE.findall(r.stderr)
-    if r.returncode != 0 or not lufs or not peaks:
-        return None
+        code, said = _said_by(cmd, timeout, stopped)
+    except subprocess.TimeoutExpired as e:
+        raise MeasureError(f"ffmpeg took longer than {timeout:g} s") from e
+    except (OSError, subprocess.SubprocessError) as e:
+        raise MeasureError(f"ffmpeg didn't run: {e}") from e
+    lufs, peaks = _I_RE.findall(said), _PEAK_RE.findall(said)
+    if code != 0 or not lufs or not peaks:
+        last = said.strip().splitlines()[-1:] or ["no output"]
+        raise MeasureError(f"ffmpeg couldn't read it: {last[0].strip()[:150]}")
     loudness = Loudness(float(lufs[-1]), float(peaks[-1]))
     if not math.isfinite(loudness.lufs) or loudness.lufs < -60:
         return None
@@ -221,7 +262,10 @@ def shift_gain(buf: bytearray, steps: int) -> int:
     Returns the steps actually applied: fewer when an audible granule's gain
     would run out of its 0–255 range. Inaudible granules (no data, or a gain
     below _INAUDIBLE_BELOW) are clamped instead of holding the track back.
+    An .m4a goes to aac.py, which raises UnsupportedError if it can't be read.
     """
+    if buf[4:8] == b"ftyp":
+        return aac.shift_gain_apart(buf, steps)
     blocks: list[int] = []
     crc_frames: list[tuple[int, _Header, int]] = []
     lo, hi = 255, 0
@@ -256,48 +300,32 @@ def shift_gain(buf: bytearray, steps: int) -> int:
 
 def read_gain(path: Path) -> int | None:
     """Steps already applied to this file, or None if it was never levelled."""
-    from mutagen.id3 import ID3, ID3NoHeaderError
-
-    try:
-        frames = ID3(path, translate=False).getall(f"TXXX:{GAIN_TAG}")
-    except (ID3NoHeaderError, OSError, ValueError):
-        return None
-    except Exception:
-        return None
-    for f in frames:
-        text = str(f.text[0]) if f.text else ""
-        m = re.match(r"\s*([+-]?\d+)", text)
-        if m:
-            return int(m.group(1))
-    return None
+    m = re.match(r"\s*([+-]?\d+)", read_tag(path, f"TXXX:{GAIN_TAG}"))
+    return int(m.group(1)) if m else None
 
 
-def gain_text(steps: int, loudness: Loudness | None) -> str:
-    """The tag value: steps applied, then what the file measured beforehand."""
-    db = f"{steps * STEP_DB:+.1f} dB"
-    if loudness is None:
-        return f"{steps:+d} ({db})"
-    return f"{steps:+d} ({db}; was {loudness.lufs:.1f} LUFS, peak {loudness.peak_dbfs:.1f} dBFS)"
+def read_target(path: Path) -> float:
+    """The loudness a levelled file was levelled to. Files from before it was
+    written down (#131) got the default, unless someone had changed it: those
+    are measured once more, and found to be right."""
+    m = re.search(r"target (-?\d+(?:\.\d+)?)\)$", read_tag(path, f"TXXX:{GAIN_TAG}"))
+    return float(m.group(1)) if m else DEFAULT_TARGET_LUFS
+
+
+def gain_text(steps: int, loudness: Loudness | None, note: str = "",
+              target: float = DEFAULT_TARGET_LUFS) -> str:
+    """The tag value: all steps applied so far, then what the file measured
+    before this time, or a note on why it was left as it is, and the target.
+    read_gain needs the number first, read_target the target last."""
+    if not note:
+        note = "silent" if loudness is None else (
+            f"{steps * STEP_DB:+.1f} dB; was {loudness.lufs:.1f} LUFS, peak {loudness.peak_dbfs:.1f} dBFS")
+    return f"{steps:+d} ({note}; target {target:g})"
 
 
 def enabled() -> bool:
-    return os.getenv("LEVEL_VOLUME", "1").strip().lower() not in ("0", "false", "no", "off")
+    return bool(read_env("LEVEL_VOLUME"))
 
 
 def target_lufs() -> float:
-    try:
-        return float(os.getenv("LEVEL_TARGET_LUFS", "") or DEFAULT_TARGET_LUFS)
-    except ValueError:
-        return DEFAULT_TARGET_LUFS
-
-
-def replace_file(tmp: Path, path: Path, attempts: int = 5) -> None:
-    """os.replace, retried: Windows refuses while a player has the file open."""
-    for attempt in range(attempts):
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            if attempt == attempts - 1:
-                raise
-            time.sleep(0.3 * (attempt + 1))
+    return float(read_env("LEVEL_TARGET_LUFS"))

@@ -1,0 +1,716 @@
+"""Open every tab of the web page in a real browser, on a made-up library, and
+fail if anything in it breaks.
+
+The page is one big script without a build step: a mistake in it leaves a tab
+blank, and no other test would notice (#49). CI runs this; by hand:
+
+    uv run --extra web --extra browser python -X utf8 tests/browser_smoke.py --channel msedge
+
+Not a pytest file: it needs a browser. Nothing is downloaded and nothing of the
+owner's is read. The library is the redesign skill's demo one, the running
+download is its pretend one, and the browser may only talk to this server.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import Page, Playwright, Route, sync_playwright
+
+MADE_UP = "/api/state/song/link"      # one of its answers in here is a failure, on purpose
+
+
+def _to_check(playlist: str, title: str, artist: str, length: int,
+              *close: tuple[str, str, int, str]) -> dict[str, object]:
+    """A song in the answer of /api/matches. The demo library has none."""
+    return {"folder": playlist, "playlist": playlist, "provider": "soundcloud", "key": title, "title": title,
+            "artist": artist, "length": length,
+            "candidates": [{"url": f"https://www.youtube.com/watch?v=demo000000{i}", "title": c[0], "channel": c[1],
+                            "length": c[2], "differs": c[3]} for i, c in enumerate(close)]}
+
+
+def _did(name: str, done: int, total: int, **songs: list[str]) -> dict[str, object]:
+    """A playlist in the answer of /api/jobs/<id>/changes."""
+    kinds = {k: {"count": len(songs.get(k, [])), "names": songs.get(k, [])}
+             for k in ("new", "youtube", "missing", "removed")}
+    return {"provider": "soundcloud", "key": "k", "name": name, "url": "https://soundcloud.com/a/sets/b", "done": done,
+            "total": total, "failed": kinds["missing"]["count"], "pending": 0, "unavailable": 0,
+            "retry": bool(songs.get("missing")), **kinds}
+
+
+CHANGES = [
+    _did("GYM ROTATION", 82, 95, youtube=["Velvet Highway", "Quiet Arcade"],
+         new=["Electric Highway", "Golden Signals (Extended Mix)", "Neon Arcade", "Velvet Highway", "Quiet Arcade"],
+         missing=["Lucky Signals", "Paper Parade", "Broken Parade", "Faded Motel"]),
+    _did("Songs I Found At 3am While Pretending To Study For Finals (Extended Edition)", 36, 48, new=["Paper Lanterns"],
+         removed=["Neon Tides", "Slow Arcade"]),
+    _did("Late Night Drive", 42, 42), _did("Live Sessions", 12, 12)]
+MATCHES = [
+    _to_check("GYM ROTATION", "Glass Satellites (Live)", "Kito Vance", 222,
+              ("Kito Vance - Glass Satellites (Live at the Harbour)", "Kito Vance", 238, "16 s longer"),
+              ("Glass Satellites", "Kito Vance - Topic", 201, "21 s shorter, not live"),
+              ("Glass Satellites live cover", "Basement Takes", 224, "Another artist")),
+    _to_check("Sunday Morning Coffee", "Hollow Echoes (Live)", "Faded Postcards", 310,
+              ("Faded Postcards - Hollow Echoes (Session)", "Faded Postcards", 302, "8 s shorter, not live"))]
+ROOT = Path(__file__).resolve().parent.parent
+DEMO = ROOT / ".claude" / "skills" / "mmp-visual-redesign" / "demo"
+# What each tab fills in once its data is there.
+TABS = {"links": "#link-list", "live": "#provider-accordion", "library": "#file-list",
+        "history": "#history-list", "system": "#sys-facts"}
+VIEWS = ((1280, 900, "dark"), (390, 844, "light"))
+
+
+class Problems(list[str]):
+    where = ""
+
+    def add(self, what: str) -> None:
+        print(f"  ✗ {self.where}: {what}")
+        self.append(f"{self.where}: {what}")
+
+
+def watch(page: Page, base: str, problems: Problems) -> None:
+    def only_here(route: Route) -> None:
+        if route.request.url.startswith(base):
+            route.continue_()
+        else:
+            problems.add(f"the page asked for {route.request.url}")
+            route.abort()
+
+    page.route("**/*", only_here)
+    page.on("pageerror", lambda e: problems.add(f"script error: {e}"))
+    page.on("console", lambda m: problems.add(f"console: {m.text}")
+            if m.type == "error" and MADE_UP not in m.location["url"] else None)
+    page.on("response", lambda r: problems.add(f"{r.status} for {r.url}")
+            if r.status >= 400 and MADE_UP not in r.url else None)
+
+
+def visit(page: Page, url: str, filled: str, problems: Problems) -> None:
+    page.goto("about:blank")        # from one #tab to the next nothing would be loaded again
+    page.goto(url)
+    try:
+        page.wait_for_function(
+            "s => { const el = document.querySelector(s);"
+            " return el && el.checkVisibility() && el.children.length && !/Loading/.test(el.textContent); }",
+            arg=filled, timeout=15_000)
+    except Exception:
+        problems.add(f"{filled} was never filled in")
+    fits(page, problems)
+
+
+def fits(page: Page, problems: Problems) -> None:
+    # Not innerWidth: a phone zooms out to what sticks out, and innerWidth grows with it (#257)
+    wide = page.evaluate("Math.max(...[document.documentElement, ...document.querySelectorAll('dialog[open]')]"
+                         ".map(e => e.scrollWidth - e.clientWidth))")
+    if wide > 0:
+        problems.add(f"wider than the screen by {wide}px")
+
+
+def long_word(page: Page, which: str, problems: Problems) -> None:
+    """A name that is one word longer than the screen breaks, and the page stays as wide as it was (#321)."""
+    page.locator(which).first.evaluate(
+        "e => { [...e.childNodes].find(n => n.nodeType === 3 && n.data.trim()).data = 'W'.repeat(90); }")
+    fits(page, problems)
+
+
+def in_sight(page: Page, problems: Problems, stops: int = 60) -> None:
+    """Whatever Tab gets to, there and back, isn't behind a bar that lies over the page (#318)."""
+    behind = """() => { const e = document.activeElement, r = e.getBoundingClientRect();
+        if (e.matches('body, .skip, [role=tabpanel]')) return '';
+        return [...document.querySelectorAll('.topbar, .run-bar, .player')].some(b => {
+            const o = b.getBoundingClientRect();
+            return o.height && !b.contains(e) && r.bottom > o.top + 1 && r.top < o.bottom - 1; })
+            ? (e.getAttribute('aria-label') || e.textContent || e.id).trim().slice(0, 40) : ''; }"""
+    page.evaluate("() => { document.activeElement.blur(); scrollTo(0, 0); }")
+    hidden = []
+    for key in ["Tab"] * stops + ["Shift+Tab"] * stops:
+        page.keyboard.press(key)
+        hidden.append(page.evaluate(behind))
+    if any(hidden):
+        problems.add(f"the keyboard goes behind a bar at {sorted(set(filter(None, hidden)))[:6]}")
+
+
+def big_enough(page: Page, which: str, least: int, problems: Problems) -> None:
+    """On a touch screen, everything there is to press is at least this high."""
+    small = page.locator(which).evaluate_all(
+        "(els, least) => matchMedia('(pointer: coarse)').matches ? els.filter(e => e.checkVisibility()"
+        " && e.getBoundingClientRect().height < least - 0.5)"
+        ".map(e => `${e.className || e.tagName} ${Math.round(e.getBoundingClientRect().height)}px`) : []", least)
+    if small:
+        problems.add(f"too small to touch: {sorted(set(small))}")
+
+
+def pretend_run(page: Page, base: str, problems: Problems) -> None:
+    """The Live tab in the middle of a run: see demo/live.js."""
+    script = (DEMO / "live.js").read_text(encoding="utf-8")
+    page.route("**/api/jobs/demo-live/events", lambda r: r.fulfill(status=204, body=""))
+    page.goto("about:blank")
+    page.goto(f"{base}/#live")
+    page.evaluate(script)
+    status = page.evaluate("window.MMP_DEMO_STATUS")
+    page.route("**/api/status", lambda r: r.fulfill(json=status))
+    page.evaluate("mmpDemoLive()")
+    if (n := page.locator("#provider-accordion .playlist, #provider-accordion [aria-controls]").count()) < 5:
+        problems.add(f"only {n} parts of the run are shown")
+    closed = page.locator('#provider-accordion button[aria-expanded="false"]:not([disabled])')
+    while closed.count():
+        closed.first.click()
+    page.locator(".run-log summary").click()
+    if not page.get_by_role("article", name=re.compile(".")).count() or not page.get_by_role("progressbar").count():
+        problems.add("a playlist's card or its bar has no name")
+    if "Paper Hearts" not in page.locator("#provider-accordion").inner_text():
+        problems.add("an opened playlist doesn't list its songs")
+    fits(page, problems)
+    # What is hidden in the songs' rows made the page 2,200px longer than what is on it (#257)
+    blank = page.evaluate("document.documentElement.scrollHeight - document.querySelector('main').offsetHeight")
+    if blank > 200:
+        problems.add(f"{blank}px of blank page under an opened playlist")
+    page.evaluate("""() => { for (const e of [
+        { type: 'link.started', provider: 'youtube', link: 'x', name: 'With one ignored', total_tracks: 3 },
+        { type: 'link.metadata', provider: 'youtube', link: 'x', tracks: ['downloaded', 'ignored', 'downloaded']
+            .map((status, i) => ({ num: i + 1, title: 'Song ' + i, artists: [], status })) },
+        { type: 'link.complete', provider: 'youtube', link: 'x', name: 'With one ignored', code: 0 }])
+            handleLiveEvent(e); }""")
+    page.locator('[role="progressbar"][aria-valuetext="2 of 2 tracks"]').wait_for()       # the ignored one isn't
+    songs = page.locator(".track-list").first
+    if songs.evaluate("e => { e.focus(); return document.activeElement !== e || !e.ariaLabel; }"):
+        problems.add("the keyboard can't get to an opened playlist's songs")
+    big_enough(page, "#panel-live button, #panel-live summary", 44, problems)
+    page.unroute("**/api/status")
+    page.unroute("**/api/jobs/demo-live/events")
+
+    problems.where = problems.where.replace("a run", "the end of a run")
+    page.evaluate("""() => handleLiveEvent({ type: 'job.partial', status: 'partial', title: 'T', summary: 's',
+        counts: { done: 300, failed: 12, pending: 31, unavailable: 9, total: 352, new: 24 },
+        started_at: Date.now() / 1000 - 1440, finished_at: Date.now() / 1000 - 180 })""")
+    if (chip := page.locator("#run-status").inner_text().strip()) == "Idle":
+        problems.add("the top bar doesn't say how it ended")
+    page.evaluate("() => { resultUntil = 0; }")          # a minute later
+    page.locator("#run-status", has_text="Idle").wait_for()
+    said = page.locator("#run-end").inner_text()
+    for words in ("Finished, with 12 songs failed", "24 new songs. 300 of 352", "3 minutes ago, took 21 minutes"):
+        if words not in said:
+            problems.add(f"the result doesn't say “{words}”: {said!r}")
+    fits(page, problems)
+    big_enough(page, "#run-end button", 44, problems)
+    page.locator("#btn-show-failed").click()
+    page.locator("#failed-report a").first.wait_for()
+    if page.locator("#panel-library").is_hidden():
+        problems.add("Show failed doesn't open the Library")
+
+    # Refreshed a while later: the run is still there, and nothing says it is new
+    problems.where = problems.where.replace("the end of a run", "a run that is over")
+    link = "https://soundcloud.com/demo-user/sets/gym-rotation"
+    end = {"type": "job.completed", "status": "completed", "title": "T", "summary": "s",
+           "started_at": time.time() - 1200, "finished_at": time.time() - 600,
+           "counts": {"done": 95, "total": 95, "new": 3}}
+    replay = [{"type": "job.started", "links": {"soundcloud": [link]}},
+              {"type": "link.complete", "provider": "soundcloud", "link": link, "name": "GYM ROTATION", "code": 0}, end]
+    page.route("**/api/jobs/demo-over/events", lambda r: r.fulfill(
+        content_type="text/event-stream", body="".join(f"data: {json.dumps(e)}\n\n" for e in replay)))
+    page.route("**/api/status", lambda r: r.fulfill(json={**status, "running": False, "current_job_id": None,
+                                                         "last_job_id": "demo-over"}))
+    page.goto("about:blank")
+    page.goto(f"{base}/#live")
+    page.locator("#run-end-when", has_text="Last run, finished 10 minutes ago").wait_for()
+    if "GYM ROTATION" not in page.locator("#provider-accordion").inner_text():
+        problems.add("its playlists aren't shown")
+    if (chip := page.locator("#run-status").inner_text().strip()) != "Idle":
+        problems.add(f"the top bar says {chip!r}")
+    page.unroute("**/api/status")
+    page.unroute("**/api/jobs/demo-over/events")
+
+    page.goto("about:blank")                             # and once the server has let go of it
+    page.goto(f"{base}/#live")
+    page.locator("#last-run", has_text="Last run, ").wait_for()
+    fits(page, problems)
+
+
+def look_at_links(route: Route) -> None:
+    """The server's own answer, but nobody asks SoundCloud about a made-up playlist."""
+    lines = route.request.post_data_json["text"].splitlines()
+    ours = [line for line in lines if "soundcloud.com/" in line]
+    rest = route.fetch(post_data=json.dumps({"text": "\n".join(x for x in lines if x not in ours)})).json()
+    seen = [{"url": url, "provider": "soundcloud", "label": "", "enabled": True, "markdown": False, "check": {
+        "state": "found", "name": f"Set {url.split('/')[-1]}", "songs": 64, "by": "Slow Afternoon", "cover": ""}}
+        for url in ours]
+    route.fulfill(json={**rest, "links": [*seen, *rest["links"]]})
+
+
+def first_run(page: Page, base: str, problems: Problems) -> None:
+    """Nothing in Links: what to do, and in the Library once more, until it is closed."""
+    visit(page, f"{base}/#library", TABS["library"], problems)
+    if page.locator("#first-steps").is_visible():
+        problems.add("a library that was there already gets the steps of a first run")
+    page.route("**/api/links", lambda r: r.fulfill(json={"entries": [], "text": "", "parsed": {}, "version": "none"}))
+    page.goto("about:blank")
+    page.goto(f"{base}/#links")
+    page.get_by_role("heading", name="Put it on your iPhone").wait_for()
+    page.locator(".steps strong", has_text="downloads").wait_for()
+    if page.locator("#run-bar").is_visible():
+        problems.add("there is nothing to download, and a button to do it")
+    fits(page, problems)
+    page.unroute("**/api/links")
+    visit(page, f"{base}/#library", TABS["library"], problems)
+    page.get_by_role("heading", name="Download it (done)").wait_for()
+    page.get_by_role("button", name="Got it").click()
+    visit(page, f"{base}/#library", TABS["library"], problems)
+    if page.locator("#first-steps").is_visible():
+        problems.add("the steps are back after they were closed")
+
+
+def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
+    for tab, filled in TABS.items():
+        problems.where = f"{view}, {tab}"
+        visit(page, f"{base}/#{tab}", filled, problems)
+        if page.locator(f"#tab-{tab}").get_attribute("aria-selected") != "true":
+            problems.add("isn't the open tab")
+
+    problems.where = f"{view}, the first run"
+    first_run(page, base, problems)
+
+    problems.where = f"{view}, a run"
+    pretend_run(page, base, problems)
+
+    problems.where = f"{view}, removed songs"
+    visit(page, f"{base}/#system", TABS["system"], problems)
+    page.locator("#removed-text", has_text="left their playlists").wait_for()
+    page.locator(".segmented label", has_text="1 year").click()
+    page.locator("#btn-empty-removed", has_text="None that old").wait_for()
+    page.get_by_text("Show the folders").click()
+    page.locator("#removed-folders a").first.click()
+    page.locator("h1", has_text=": removed songs").wait_for()
+
+    problems.where = f"{view}, adding a playlist"
+    visit(page, f"{base}/#links", TABS["links"], problems)
+    page.route("**/api/links/check", look_at_links)
+    rows = page.locator("#link-list > *").count()
+    page.locator("#add-url").fill(f"https://soundcloud.com/demo-user/sets/added-{page.viewport_size['width']}")
+    page.locator("#add-link button").click()
+    page.locator("#add-found p", has_text="SoundCloud · 64 songs · by Slow Afternoon").wait_for()
+    fits(page, problems)
+    big_enough(page, "#add-found button", 44, problems)
+    page.get_by_role("button", name="Cancel").click()
+    if page.locator("#add-found").is_visible() or not page.locator("#add-url").input_value():
+        problems.add("Cancel should drop the look and leave the link in the field")
+    if page.locator("#link-list > *").count() != rows:
+        problems.add("a link is added before Add playlist was pressed")
+    page.locator("#add-url").press("Enter")
+    page.get_by_role("button", name="Add playlist").click()
+    page.wait_for_function("n => document.querySelector('#link-list').children.length > n", arg=rows)
+    if not page.evaluate("""() => { const at = document.activeElement, b = at.getBoundingClientRect();
+            return at.closest('#link-list > :last-child') && at.classList.contains('link-label')
+                && b.top > 0 && b.bottom < document.querySelector('.run-bar').getBoundingClientRect().top; }"""):
+        problems.add("the new playlist isn't in sight, ready to be named")
+    page.locator("#announcer", has_text="Added “Set added-").wait_for(state="attached")
+    page.locator("#add-url").fill("https://example.com/music")
+    page.locator("#add-link button").click()
+    page.get_by_role("alert").get_by_text("That isn’t a").wait_for()
+    if page.locator("#add-url").input_value() != "https://example.com/music":
+        problems.add("a link it didn't take is gone from the box")
+    rows = page.locator("#link-list > *").count()
+    page.locator("#add-url").fill(f"https://soundcloud.com/demo-user/sets/one-{view[:3]}\n"
+                                  f"https://youtub.com/playlist?list=PLx\nhttps://soundcloud.com/demo-user/sets/two-{view[:3]}")
+    page.locator("#add-url").press("Enter")
+    page.locator("#add-found li").get_by_text("Not a link we know").wait_for()
+    if not page.evaluate("""() => document.activeElement.closest('#add-found') && document.activeElement
+            .getBoundingClientRect().bottom < document.querySelector('.run-bar').getBoundingClientRect().top"""):
+        problems.add("the button that adds the links is out of sight")
+    fits(page, problems)
+    page.get_by_role("button", name="Add 2 playlists").click()
+    page.get_by_role("alert").get_by_text("Added 2 playlists. That isn’t a").get_by_text("youtube.com?").wait_for()
+    if page.locator("#link-list > *").count() != rows + 2 or "youtub.com" not in page.locator("#add-url").input_value():
+        problems.add("a pasted list of links isn't added line by line")
+    fits(page, problems)
+    page.unroute("**/api/links/check")
+
+    problems.where = f"{view}, running one playlist"
+    asked: list[dict] = []
+    page.route("**/api/jobs", lambda r: (asked.append(r.request.post_data_json),
+                                         r.fulfill(json={"status": "queued", "position": 2})) and None)
+    page.get_by_role("button", name="Run only “GYM ROTATION”").click()
+    page.get_by_text("Queued", exact=False).first.wait_for()
+    if len(asked) != 1 or asked[0]["providers"] != ["soundcloud"] or asked[0]["format"] != "m4a" \
+            or asked[0]["links"].split("/")[-1] != "gym-rotation":
+        problems.add(f"Run asked for something else than that playlist: {asked}")
+    page.unroute("**/api/jobs")
+
+    problems.where = f"{view}, a server that is gone"
+    page.evaluate("() => { window.realFetch = fetch; window.fetch = () => Promise.reject(new TypeError('no')); }")
+    page.locator("#offline", has_text="Can’t reach the server.").filter(has_text="What you see is from").wait_for()
+    page.locator("#run-status", has_text="Disconnected").wait_for()
+    fits(page, problems)
+    big_enough(page, "#offline button", 44, problems)
+    page.evaluate("() => { window.fetch = window.realFetch; }")
+    page.get_by_role("button", name="Try now").click()
+    page.locator("#offline").wait_for(state="hidden")
+    page.locator("#run-status", has_text="Idle").wait_for()
+
+    problems.where = f"{view}, an old yt-dlp"
+    page.route("**/api/status", lambda r: r.fulfill(json={**r.fetch().json(), "ytdlp_days": 43}))
+    page.route("**/api/system/update-ytdlp", lambda r: r.fulfill(
+        json={"ok": True, "before": "2026.11.1", "after": "2026.12.20", "restart": "Restart the app to use it."}))
+    visit(page, f"{base}/#links", TABS["links"], problems)
+    page.get_by_text("yt-dlp is 43 days old").wait_for()
+    fits(page, problems)
+    page.get_by_role("button", name="Update it").click()
+    page.locator("#run-old", has_text="Restart the app to use it.").wait_for()
+    if page.locator("#btn-update-old").is_visible():
+        problems.add("yt-dlp is updated, and it still asks to")
+    page.unroute("**/api/system/update-ytdlp")
+    page.unroute("**/api/status")
+    visit(page, f"{base}/#links", TABS["links"], problems)
+
+    problems.where = f"{view}, Links with the keyboard"
+    in_sight(page, problems)
+    # Removed one by one, the focus stays at the row. The answer is made up: links.txt is left alone
+
+    def saved(route: Route) -> None:
+        if route.request.method != "PUT":
+            return route.continue_()
+        entries = [{**e, "record": None} for e in route.request.post_data_json["entries"]]
+        route.fulfill(json={"version": "x", "text": "", "entries": entries})
+
+    page.route("**/api/links", saved)
+    rows = page.locator(".link-row").count()
+    page.locator(".link-row").nth(rows - 2).get_by_role("button", name=re.compile("^Remove")).focus()
+    for left in range(rows - 1, -1, -1):
+        page.keyboard.press("Enter")
+        page.wait_for_function("n => document.querySelectorAll('.link-row').length === n", arg=left)
+        page.wait_for_load_state("networkidle")
+        at = page.evaluate("document.activeElement.getAttribute('aria-label') || document.activeElement.id")
+        if not (at.startswith("Remove") if left else at == "add-url"):
+            problems.add(f"with {left} playlists left, the focus is at {at or 'nothing'}")
+    page.unroute("**/api/links")
+    visit(page, f"{base}/#links", TABS["links"], problems)
+
+    problems.where = f"{view}, the run's settings"
+    page.locator("#run-settings").click()
+    big_enough(page, ".chip, .segmented span", 40, problems)
+    fits(page, problems)
+    page.locator("#chip-soundcloud").click()
+    page.locator(".run-option .segmented label", has_text="Fast").click()
+    page.locator(".run-option .segmented label", has_text="MP3").click()
+    page.locator("#run-quality .segmented label", has_text="Best").click()
+    fits(page, problems)
+    page.reload()
+    page.locator("#run-settings", has_text="Fast, MP3").filter(has_text="Without SoundCloud · about 1.8 MB").wait_for()
+    if "SoundCloud" in (page.locator("#btn-start-from").text_content() or ""):
+        problems.add("a service that was switched off is back after a refresh")
+    page.locator("#run-settings").click()
+    page.locator("#chip-soundcloud").click()
+    page.locator(".run-option .segmented label", has_text="Balanced").click()
+    page.locator(".run-option .segmented label", has_text="AAC").click()
+    if page.locator("#run-quality").is_visible():
+        problems.add("a quality to choose for AAC, which has none")
+
+    problems.where = f"{view}, a preview of the run"
+    plan = {"provider": "youtube", "link": "a", "name": "Live Sessions", "state": "ok", "nothing": False,
+            "download": 12, "details": "12 to download", "songs": [f"Quiet Harbour {i}" for i in range(10)],
+            "removed": ["Neon Tides"]}
+    said = {"id": "p1", "error": "", "stopped": False, "asked": 2, "summary": "Download 12 songs, about 45 MB."}
+    asked: list[str] = []
+
+    def preview(route):
+        asked.append(route.request.method)
+        done = asked.count("GET") > 0
+        route.fulfill(json={**said, "running": not done,
+                            "playlists": [plan, {**plan, "link": "b", "nothing": True}][:1 + done]})
+
+    page.route("**/api/preview**", preview)
+    page.get_by_role("button", name="Preview", exact=True).click()
+    page.get_by_text("Reading your playlists: 1 of 2. Nothing is downloaded.").wait_for()
+    page.locator("summary.preview-row").click()
+    page.get_by_text("Download 12 songs, about 45 MB.").wait_for()
+    page.get_by_text("1 playlist is up to date").wait_for()
+    page.get_by_text("and 2 more", exact=True).wait_for()       # still open, with the songs named
+    page.get_by_text("To _removed: Neon Tides").wait_for()
+    fits(page, problems)
+    big_enough(page, "summary.preview-row, #btn-preview", 40, problems)
+    page.locator("#run-settings").click()
+    if page.locator("#run-preview").is_visible() or not page.locator("#run-options").is_visible():
+        problems.add("the settings don't take the preview's place")
+    page.locator("#run-settings").click()
+    page.get_by_role("button", name="Preview", exact=True).click()
+    page.locator("#run-preview summary").wait_for()
+    page.get_by_role("button", name="Close preview").click()
+    if page.locator("#run-preview").is_visible() or asked[-1] != "DELETE":
+        problems.add(f"the preview isn't closed: {asked}")
+    page.unroute("**/api/preview**")
+
+    problems.where = f"{view}, the text editor"
+    visit(page, f"{base}/#links", TABS["links"], problems)
+    page.locator("#raw-editor summary").click()
+    if "http" not in page.locator("#links-input").input_value():
+        problems.add("links.txt isn't in it")
+    big_enough(page, "[role=tab], #panel-links :is(button, summary, input[type=text])", 44, problems)
+
+    problems.where = f"{view}, an error"
+    page.evaluate("toast('It broke', 'bad'); toast('It broke', 'bad')")
+    if page.get_by_role("alert").inner_text().strip() != "It broke":
+        problems.add("the same error is shown twice, or not at all")
+    fits(page, problems)
+    page.get_by_role("button", name="Close this message").click()
+    if page.locator("#errors .toast").count():
+        problems.add("an error can't be closed")
+
+    problems.where = f"{view}, the failed tracks"
+    visit(page, f"{base}/#library", TABS["library"], problems)
+    page.locator("#btn-report").click()
+    page.locator("#failed-report a").first.wait_for()
+    said = page.locator("#panel-library button:visible").evaluate_all(
+        "els => els.map(e => e.getAttribute('aria-label') || e.textContent.trim())")
+    if twice := {name for name in said if said.count(name) > 1}:
+        problems.add(f"buttons that don't say for which playlist: {sorted(twice)}")
+    if (page.locator("#failed-count").bounding_box() or {"height": 99})["height"] > 24:
+        problems.add("the number on the Library tab is broken over two lines")
+    page.locator("#panel-library .segmented label", has_text="Careful").click()
+    said = page.locator(".lib-row [data-act=go]").first.get_attribute("title") or ""
+    if page.evaluate("selectedSpeed()") != "careful" or "at Careful speed" not in said:
+        problems.add("the Library's speed isn't the one its buttons use")
+    page.locator("#panel-library .segmented label", has_text="Balanced").click()
+    bars = page.locator(".lib-row .bar").evaluate_all("els => els.map(e => Math.round(e.getBoundingClientRect().left))")
+    if len(set(bars)) != 1:
+        problems.add(f"the Library's bars don't line up: {bars}")
+    if page.locator(".tabs").evaluate("e => e.scrollWidth > e.clientWidth"):
+        problems.add("the tabs don't all fit")
+    if not page.get_by_role("tab", name=re.compile(r"^Library ?, \d+ failed tracks$")).count():
+        problems.add("the Library tab doesn't say what its number is")
+    if (hidden := page.locator(".lib-meta [title], .link-row .sync[title], fieldset[title]").count()):
+        problems.add(f"{hidden} explanations are only in a tooltip")       # which a phone never shows (#197)
+    names = page.locator("#failed-report .report-track a").evaluate_all("els => els.map(e => e.ariaLabel)")
+    if len(set(names)) < len(names) or not all(re.match(r"Search \w+ for .+ \(opens in a new tab\)", n) for n in names):
+        problems.add(f"search links that don't say for what: {names[:4]}")
+    big_enough(page, "#failed-report .report-track a, #failed-report button", 44, problems)
+    fits(page, problems)
+    long_word(page, ".report-group h3", problems)
+
+    problems.where = f"{view}, the matches to check"
+    page.route("**/api/matches", lambda r: r.fulfill(json=MATCHES))
+    page.route("**/api/state/song", lambda r: r.fulfill(json={"playlists": 1}))
+    page.route("**/api/state/song/link", lambda r: r.fulfill(status=502, json={"detail": "YouTube refused."}))
+    page.evaluate("loadMatches()")
+    page.get_by_role("button", name="Check matches (2)").click()
+    fits(page, problems)
+    big_enough(page, "#match-list button, #match-list a", 44, problems)
+    page.get_by_role("button", name=re.compile("^Use this for Glass Satellites")).nth(1).click()
+    page.locator('#match-list [role="alert"]', has_text="YouTube refused").wait_for()
+    if page.locator("#match-list button:disabled").count():
+        problems.add("a match that didn't download can't be tried again")
+    page.get_by_role("button", name="None of these is Glass Satellites (Live)").click()
+    page.get_by_text("1 song to check").wait_for()
+    if not page.evaluate("document.activeElement.matches('#match-list button')"):
+        problems.add("the keyboard lost its place after a song was checked")
+    page.get_by_role("button", name=re.compile("^None of these is Hollow")).click()
+    page.locator("#btn-matches").wait_for(state="hidden")
+    page.evaluate("loadMatches()")
+    page.get_by_role("button", name="Check matches (2)").click()
+    long_word(page, ".match-want h3", problems)
+    page.locator("#btn-matches").click()
+    for route in ("**/api/matches", "**/api/state/song", "**/api/state/song/link"):
+        page.unroute(route)
+
+    problems.where = f"{view}, a run in History"
+    page.route("**/api/jobs/*/changes", lambda r: r.fulfill(json={"kept": True, "playlists": CHANGES}))
+    page.locator("#tab-history").click()
+    opener = page.locator(".run-open").first
+    opener.click()
+    page.get_by_text("Nothing changed in the other 2 playlists.").wait_for()
+    fits(page, problems)
+    big_enough(page, "#history-list button", 44, problems)
+    if page.get_by_role("button", name=re.compile("^Retry failed: ")).count() != 1:
+        problems.add("Retry failed isn't offered for just the playlist with failed songs")
+    page.get_by_role("button", name="and 2 more").click()
+    page.get_by_text("Velvet Highway, Quiet Arcade").first.wait_for()
+    page.evaluate("loadHistory()")                              # drawn again, it stays open
+    page.locator(".run-detail .run-playlist").first.wait_for()
+    page.locator(".run-open").first.click()
+    if page.locator(".run-detail").count() or page.locator('.run-open[aria-expanded="true"]').count():
+        problems.add("a run in History doesn't close")
+    page.unroute("**/api/jobs/*/changes")
+    opener.click()                                              # the demo's runs are from before that was kept
+    page.get_by_text("This run is from an older version").wait_for()
+    fits(page, problems)
+    opener.click()
+    page.locator("#tab-library").click()
+
+    problems.where = f"{view}, a question"
+    page.locator("#btn-reset-all").click()
+    page.locator("dialog[open]").wait_for()
+    big_enough(page, "dialog button, #panel-library button", 44, problems)
+    if "downloads" not in str(page.locator("dialog").evaluate("d => d.ariaDescribedByElements[0].textContent")):
+        problems.add("the question isn't read out, only its title")
+    long_word(page, "dialog h2", problems)
+    page.keyboard.press("Escape")               # and never OK
+
+    problems.where = f"{view}, after a reset"   # of the made-up library
+    page.locator('#file-list [data-act="reset"]').nth(2).click()
+    with page.expect_response(re.compile("/api/report/failed")):
+        page.locator("#confirm-ok").click()
+    if not page.evaluate("document.activeElement === document.querySelectorAll('#file-list [data-act=reset]')[2]"):
+        problems.add("the keyboard lost its place in the list")
+
+    problems.where = f"{view}, a playlist's page"
+    link = page.locator('#file-list a[href^="/playlist/"]').first.get_attribute("href")
+    page.goto(f"{base}{link}")
+    page.locator("main button, main a").first.wait_for()
+    fits(page, problems)
+    page.goto(f"{base}/playlist/GYM%20ROTATION")
+    long_word(page, "h1", problems)
+    names = page.locator(".song-title").all_text_contents()
+    if not names or any(re.match(r"\(\d+\)", name) for name in names):
+        problems.add(f"the songs are listed by their files' names: {names[:3]}")
+    page.goto(f"{base}/playlist/Sunday%20Morning%20Coffee")        # the one before was reset above
+    page.get_by_role("link", name="2 failed").click()
+    page.locator('#filters [data-show="missing"][aria-pressed="true"]').wait_for()       # it follows the address
+    if (n := page.locator(".song:visible").count()) != 3 or n != page.locator(".song.missing:visible").count():
+        problems.add(f"Missing shows {n} songs, not the 3")
+    fits(page, problems)
+    page.get_by_role("button", name="All 18").click()
+    if page.locator(".song:visible").count() != 18:
+        problems.add("All doesn't show every song")
+    page.evaluate("() => { document.getElementById('player').hidden = false; }")
+    in_sight(page, problems, 45)
+    page.evaluate("() => { document.getElementById('player').hidden = true; }")
+    opener = page.get_by_role("button", name=re.compile("^Details of ")).first
+    opener.dblclick()               # closed and open again before the first answer is in
+    opener.click()
+    page.locator(".song-more:visible dt", has_text="Sorts as").wait_for()
+    page.wait_for_load_state("networkidle")
+    if (n := page.locator(".song-more:visible dt", has_text="Sorts as").count()) != 1:
+        problems.add(f"a song opened twice quickly lists its tags {n} times")
+    big_enough(page, ".song button", 44, problems)
+    fits(page, problems)
+    page.goto(f"{base}/playlist/Sunday%20Morning%20Coffee#missing")
+    row = page.locator(".song.missing:visible")
+    row.first.locator(".song-open").click()
+    fits(page, problems)
+    big_enough(page, ".song.missing button", 44, problems)
+    # Another source for it. The answers are made up: nothing here downloads
+    answers = [{"status": 502, "json": {"detail": "There is no song at that link."}}, {"json": {"ok": True}}]
+    given = []
+    page.route("**/api/state/song/link", lambda r: (given.append(r.request.post_data_json),
+                                                    r.fulfill(**answers[len(given) - 1])))
+    field = row.first.get_by_label("Use another source")
+    big_enough(page, ".song.missing input", 44, problems)
+    field.fill("https://youtu.be/dQw4w9WgXcQ")
+    field.press("Enter")
+    page.locator('.another [role="alert"]', has_text="There is no song at that link").wait_for()
+    fits(page, problems)
+    if field.input_value() != "https://youtu.be/dQw4w9WgXcQ" or not field.evaluate("f => f === document.activeElement"):
+        problems.add("a link that didn't work is gone, or the keyboard lost its place")
+    row.first.get_by_role("button", name="Download", exact=True).click()
+    page.get_by_text("is downloaded from that link").wait_for()
+    if len(given) != 2 or given[0]["url"] != "https://youtu.be/dQw4w9WgXcQ" or not given[0]["key"]:
+        problems.add(f"the link given for a song was sent as {given}")
+    row.first.locator(".song-open").click()             # drawn again, so it is closed
+    row.first.get_by_role("button", name="Ignore this song").click()
+    page.get_by_text("is ignored: runs leave it out").wait_for()
+    left, said = row.count(), page.locator("#meta").inner_text()
+    if left != 2 or "of 17 downloaded" not in said or "1 ignored" not in said:
+        problems.add(f"after ignoring one of 3 missing songs the page shows {left}, and says {said}")
+    if not page.evaluate("document.activeElement.matches('.song:not([hidden]) .song-open')"):
+        problems.add("the keyboard lost its place after ignoring a song")
+    page.get_by_role("button", name="All 18").click()
+    page.locator(".song.ignored .song-open").click()
+    page.get_by_role("button", name="Stop ignoring").click()
+    page.get_by_text("is back: the next run looks for it").wait_for()
+    if "of 18 downloaded" not in page.locator("#meta").inner_text():
+        problems.add("a song that is no longer ignored doesn't count again")
+    asked = []
+    page.route("**/api/jobs", lambda r: (asked.append(r.request.post_data_json),
+                                         r.fulfill(json={"status": "queued", "position": 1})))
+    page.get_by_role("button", name="Resume").click()
+    page.get_by_text("Queued: it starts after the current run").wait_for()
+    if asked[0]["providers"] != ["spotify"] or not asked[0]["links"].endswith("37i9demoSundayCof02"):
+        problems.add(f"Resume asked for something else than this playlist: {asked}")
+    page.unroute("**/api/jobs")
+
+
+def large_text(p: Playwright, channel: str, base: str, problems: Problems) -> None:
+    """The browser's own text size at 200%, on a phone: all of it grows, and nothing goes off the side (#320)."""
+    print("text at 200%")
+    browser = p.chromium.launch(channel=channel, args=["--blink-settings=defaultFontSize=32"])
+    for width in (320, 390):
+        page = browser.new_page(viewport={"width": width, "height": 844}, has_touch=True, is_mobile=True)
+        for tab, filled in TABS.items():
+            problems.where = f"{width}px, text at 200%, {tab}"
+            visit(page, f"{base}/#{tab}", filled, problems)
+        problems.where = f"{width}px, text at 200%, a playlist's page"
+        page.goto(f"{base}/playlist/GYM%20ROTATION")
+        page.locator(".song-open").first.click()
+        fits(page, problems)
+        if (size := page.evaluate("getComputedStyle(document.body).fontSize")) != "30px":
+            problems.add(f"the text is still {size}")
+        page.close()
+    browser.close()
+
+
+def serve(folder: Path) -> tuple[subprocess.Popen[bytes], str]:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    # Set, not left out: web_app reads .env for whatever is missing.
+    env = {**os.environ, "OUTPUT_DIR": str(folder / "downloads"), "LINKS_FILE": str(folder / "links.txt"),
+           "NOTIFY_URL": "", "WEB_USERNAME": "", "WEB_PASSWORD": "", "ALLOWED_HOSTS": ""}
+    server = subprocess.Popen([sys.executable, "-X", "utf8", "-m", "uvicorn", "web_app:app", "--host", "127.0.0.1",
+                               "--port", str(port), "--log-level", "warning"], cwd=ROOT, env=env)
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(150):
+        try:
+            urllib.request.urlopen(f"{base}/api/status", timeout=5).close()
+            return server, base
+        except OSError:
+            if server.poll() is not None:
+                break
+            time.sleep(0.2)
+    server.kill()
+    raise SystemExit("the web server didn't start")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    ap.add_argument("--channel", default="chrome", help="which installed browser: chrome (default) or msedge")
+    args = ap.parse_args()
+    problems = Problems()
+    with tempfile.TemporaryDirectory(prefix="mmp-smoke-", ignore_cleanup_errors=True) as tmp:
+        demo = Path(tmp) / "demo"
+        subprocess.run([sys.executable, "-X", "utf8", str(DEMO / "seed_demo.py"), str(demo)], check=True,
+                       stdout=subprocess.DEVNULL)
+        server, base = serve(demo)
+        try:
+            with sync_playwright() as p:
+                browser = p.chromium.launch(channel=args.channel)
+                for width, height, theme in VIEWS:
+                    view = f"{width}px {theme}"
+                    print(view)
+                    page = browser.new_page(viewport={"width": width, "height": height},
+                                            color_scheme="dark" if theme == "dark" else "light",
+                                            has_touch=width < 700, is_mobile=width < 700)
+                    page.set_default_timeout(10_000)
+                    watch(page, base, problems)
+                    try:
+                        look_around(page, base, problems, view)
+                    except Exception as e:      # a button that isn't there: the other view still gets its turn
+                        problems.add(re.sub(r"\s+", " ", str(e))[:400])
+                    page.close()
+                browser.close()
+                large_text(p, args.channel, base, problems)
+        finally:
+            server.terminate()
+            server.wait(20)
+    print(f"{len(problems)} problem(s)" if problems else "Every tab works.")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -4,15 +4,18 @@ import os
 import re
 import time
 import urllib.request
-from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import yt_dlp
 
 from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine
+from src.layout import cache_file
 from src.ratelimit import AdaptiveRateLimiter
-from src.settings import Lane, env_int
+from src.settings import Audio, Lane, read_env
+from src.utils import BROWSER_UA
 
 
 class SoundCloudDownloader:
@@ -30,26 +33,30 @@ class SoundCloudDownloader:
     # Same two patterns the `soundcloud` library uses.
     _ASSET_SCRIPT_RE = re.compile(r'src="(https://a-v2\.sndcdn\.com/assets/[^"]+\.js)"')
     _CLIENT_ID_RE = re.compile(r'client_id:"([^"]+)"')
-    _BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
     # A generated id keeps working for days, but re-deriving one is cheap next
     # to a dead run, so the cache is refreshed daily rather than held forever.
     CLIENT_ID_TTL = 24 * 3600
+    # After a lookup that found nothing. Every playlist used to try again, each
+    # up to 90 s per file, before a run could start (#107).
+    CLIENT_ID_RETRY = 5 * 60
 
     OUTTMPL = "%(playlist)s/%(playlist_index)04d %(uploader)s - %(title)s.%(ext)s"
 
-    def __init__(self, output_dir: Path, logger: logging.Logger) -> None:
+    def __init__(self, output_dir: Path, logger: logging.Logger, audio: Audio | None = None) -> None:
         self.output_dir = output_dir
         self.logger = logger
+        self.audio = audio or Audio()
+        self._no_client_id = False      # looked for one in this run, and there wasn't any
 
     def profile(self, lane: Lane, limiter: AdaptiveRateLimiter) -> EngineProfile:
         args = [
             # SoundCloud has been retiring its mp3 transcodings. scdl's
             # --onlymp3 failed outright on tracks without one; prefer mp3 (no
-            # re-encode) and fall back to the AAC stream, converted below.
-            "-f", "ba[format_id*=mp3]/ba",
+            # re-encode) and fall back to the AAC stream, converted below. For
+            # m4a, Audio asks for the AAC stream itself.
+            *(["-f", "ba[format_id*=mp3]/ba"] if self.audio.format == "mp3" else []),
             "--extractor-args", "soundcloud:formats=*_aac,*_mp3",
-            "-x", "--audio-format", "mp3", "--audio-quality", "1",
+            *self.audio.ytdlp_args,
             "--embed-metadata", "--embed-thumbnail",
             "--parse-metadata", "%(playlist)s:%(meta_album)s",
             "--parse-metadata", "%(playlist_uploader)s:%(meta_album_artist)s",
@@ -69,9 +76,9 @@ class SoundCloudDownloader:
             self.logger.info("🔑 Using SoundCloud auth token")
 
         return EngineProfile(
-            provider="soundcloud", label="SoundCloud", ydl_args=args, outtmpl=self.OUTTMPL,
+            provider="soundcloud", ydl_args=args, outtmpl=self.OUTTMPL,
             workers=lane.workers, limiter=limiter,
-            max_attempts=env_int("SOUNDCLOUD_MAX_ATTEMPTS", 3),
+            max_attempts=read_env("SOUNDCLOUD_MAX_ATTEMPTS"), own_opts=read_env("SOUNDCLOUD_YTDLP_OPTS"),
             forbidden_is_rate_limit=True, legacy_archive=True,
             before_run=self._seed_client_id, refresh_auth=self._refresh_client_id,
             backfill=self._backfill_titles,
@@ -117,7 +124,9 @@ class SoundCloudDownloader:
         client_id = self._client_id()
         if not client_id:
             return
-        for start in range(0, len(missing), 50):
+        refreshed = False
+        start = 0
+        while start < len(missing):
             if engine.cancel.is_set():
                 return
             chunk = missing[start:start + 50]
@@ -126,13 +135,25 @@ class SoundCloudDownloader:
             try:
                 data = json.loads(self._http_get(url, 30))
             except Exception as e:
+                if not refreshed and re.search(r"\b40[13]\b", str(e)) and self._refresh_client_id(engine):
+                    # The id from yesterday's run has expired. The rest of the playlist went
+                    # without titles, and without the lengths the YouTube search needs (#108).
+                    refreshed, old = True, client_id
+                    client_id = self._client_id()
+                    if client_id != old:
+                        continue
                 # Best effort: titles also arrive as each track downloads. A
                 # 429 here is still news the limiter needs, though.
                 if "429" in str(e):
                     engine.p.limiter.on_rate_limited(reason=str(e))
-                self.logger.debug(f"SoundCloud title lookup stopped: {e}")
+                self._no_titles(len(missing) - start, str(e))
                 return
-            by_id = {str(d.get("id")): d for d in data if isinstance(d, dict)} if isinstance(data, list) else {}
+            if not isinstance(data, list):
+                # An error object, not an answer about these tracks. Taken as
+                # one, it marked all 50 "no length" for good.
+                self._no_titles(len(missing) - start, f"it answered {str(data)[:200]}")
+                return
+            by_id = {str(d.get("id")): d for d in data if isinstance(d, dict)}
             for t in chunk:
                 d = by_id.get(str(t["id"]))
                 # 0: asked, and SoundCloud didn't say (deleted, private) — don't ask every run.
@@ -143,12 +164,16 @@ class SoundCloudDownloader:
                 user = (d.get("user") or {}).get("username")
                 if user:
                     t["artists"] = [user]
+            start += 50
             time.sleep(1)   # a short burst at most — this isn't on the limiter's clock
+
+    def _no_titles(self, count: int, why: str) -> None:
+        self.logger.warning(f"⚠️ SoundCloud: couldn't look up the titles and lengths of {count} song(s) "
+                            f"({why.rstrip(' .:')}). The next run asks again")
 
     # ── client_id ────────────────────────────────────────────────────
 
-    def _client_id(self, refresh: bool = False,
-                   say: Callable[[str], None] | None = None) -> str:
+    def _client_id(self, refresh: bool = False) -> str:
         """A SoundCloud API client_id, or "" to let yt-dlp find its own.
 
         The id is scraped from soundcloud.com plus its JS bundles. That homepage
@@ -164,7 +189,7 @@ class SoundCloudDownloader:
         if env_id:
             return env_id
 
-        cache = self.output_dir / ".cache" / "soundcloud-client-id.txt"
+        cache = cache_file(self.output_dir, "soundcloud-client-id.txt")
         if refresh:
             # The cached id is the prime suspect after a 403.
             cache.unlink(missing_ok=True)
@@ -177,11 +202,17 @@ class SoundCloudDownloader:
             except OSError:
                 pass
 
+        failed = cache_file(self.output_dir, "soundcloud-client-id.failed")
+        if self._no_client_id or self._is_recent(failed, self.CLIENT_ID_RETRY):
+            return ""
         client_id = self._generate_client_id()
         if not client_id:
-            msg = ("⚠️ Could not pre-fetch a SoundCloud client id; letting yt-dlp "
-                   "try its own lookup.")
-            (say or self.logger.warning)(msg)
+            self._no_client_id = True
+            with suppress(OSError):
+                failed.parent.mkdir(parents=True, exist_ok=True)
+                failed.write_text("", encoding="utf-8")
+            self.logger.warning("⚠️ Could not pre-fetch a SoundCloud client id; letting yt-dlp "
+                                "try its own lookup.")
             return ""
 
         try:
@@ -192,28 +223,57 @@ class SoundCloudDownloader:
         self.logger.info("🔑 Resolved SoundCloud client id")
         return client_id
 
-    def _generate_client_id(self) -> str:
-        """Scrape a client_id out of the web player's JS bundles."""
-        timeout = env_int("SOUNDCLOUD_CLIENT_ID_TIMEOUT", 90)
+    @staticmethod
+    def _is_recent(path: Path, seconds: float) -> bool:
         try:
-            home = self._http_get("https://soundcloud.com", timeout)
+            return time.time() - path.stat().st_mtime < seconds
+        except OSError:
+            return False
+
+    def _generate_client_id(self) -> str:
+        """Scrape a client_id out of the web player's JS bundles.
+
+        The timeout is for all of it together. It was per file, and with ten of
+        those a slow SoundCloud could hold a run up for a quarter of an hour.
+        """
+        deadline = time.monotonic() + read_env("SOUNDCLOUD_CLIENT_ID_TIMEOUT")
+        try:
+            home = self._http_get("https://soundcloud.com", deadline - time.monotonic())
         except Exception as e:
             self.logger.warning(f"SoundCloud client id lookup failed: {e}")
             return ""
 
         # Newest bundles come last and are the ones that carry the key, so the
         # list is walked backwards — usually a single request instead of ten.
+        refused: set[str] = set()
         for url in reversed(self._ASSET_SCRIPT_RE.findall(home)):
+            left = deadline - time.monotonic()
+            if left < 1:
+                self.logger.warning("SoundCloud client id lookup took too long")
+                return ""
             try:
-                script = self._http_get(url, timeout)
+                script = self._http_get(url, left)
             except Exception:
                 continue
-            m = self._CLIENT_ID_RE.search(script)
-            if m:
-                return m.group(1)
+            for client_id in dict.fromkeys(self._CLIENT_ID_RE.findall(script)):
+                if client_id in refused:
+                    continue
+                if self._works(client_id):
+                    return str(client_id)
+                refused.add(client_id)
         return ""
 
-    def _http_get(self, url: str, timeout: int) -> str:
+    def _works(self, client_id: str) -> bool:
+        """Try an id before a day's runs depend on it: a bundle can hold one that
+        is for something else. No tracks have this id, so the answer is "[]"."""
+        try:
+            self._http_get(f"https://api-v2.soundcloud.com/tracks?ids=1&client_id={quote(client_id)}", 15)
+        except Exception as e:
+            # Only "who are you?" is about the id. A timeout or a rate limit isn't.
+            return "401" not in str(e)
+        return True
+
+    def _http_get(self, url: str, timeout: float) -> str:
         """Fetch a page as a browser would, with our own timeout.
 
         Prefers curl_cffi because SoundCloud serves a different, TLS-
@@ -232,7 +292,7 @@ class SoundCloudDownloader:
             return str(r.text)
 
         req = urllib.request.Request(url, headers={
-            "User-Agent": self._BROWSER_UA,
+            "User-Agent": BROWSER_UA,
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "en-US,en;q=0.9",
         })

@@ -1,29 +1,41 @@
 import logging
 import threading
-import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-from src import health
-from src.dedupe import DoneIndex, copy_track
+from src import aac, acoustid, health, lyrics, removed, run_report
+from src.chosen import ChosenLinks
+from src.dedupe import DoneIndex
+from src.downloaders.applemusic import AppleMusicDownloader
 from src.downloaders.soundcloud import SoundCloudDownloader
-from src.downloaders.spotify import SpotifyDownloader, link_kind
-from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher
+from src.downloaders.spotify import SpotifyDownloader
+from src.downloaders.spotify_lane import SpotifyLane
+from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher, youtube_cookies
 from src.downloaders.ytdlp_engine import YtDlpEngine
-from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, CODE_PARTIAL, LinkResult
+from src.finisher import Finisher
+from src.in_use import in_use
+from src.lanes import Planned
+from src.layout import cache_file
+from src.links import read_links
+from src.models import CODE_FAILED, CODE_GONE, CODE_OK, ENGINE_PROVIDERS, PROVIDER_LABELS, PROVIDERS, LinkResult
+from src.playlist_file import write_playlist
 from src.ratelimit import AdaptiveRateLimiter
-from src.settings import DEFAULT_SPEED, env_rate_override, lane
-from src.state import DONE, FAILED, UNAVAILABLE, PlaylistState, StateStore
-from src.tidy import Finisher, plan_for, replace_superseded, tidy_playlist
+from src.settings import DEFAULT_SPEED, Lane, audio, effective, env_rate_override, lane, problems
+from src.state import DONE, FAILED, PlaylistState, StateStore
 from src.tui import DownloadProgress
-from src.utils import read_links
 
-ENGINE_PROVIDERS = ("soundcloud", "youtube")
+ENGINE_DOWNLOADERS: dict[str, type[AppleMusicDownloader | SoundCloudDownloader | YouTubeDownloader]] = {
+    "youtube": YouTubeDownloader, "soundcloud": SoundCloudDownloader, "applemusic": AppleMusicDownloader,
+}
+
+# Failed songs named in the log at the end of a run.
+FAILED_LISTED = 20
 
 
 class Coordinator:
-    """Orchestrates downloading across Spotify, YouTube, and SoundCloud.
+    """Orchestrates downloading across Spotify, Apple Music, YouTube, and SoundCloud.
 
     Every provider runs in its own lane, all at the same time. They hit
     different services, so there's no reason for one to wait on another — the
@@ -35,6 +47,7 @@ class Coordinator:
     def __init__(self, output_dir: Path, logger: logging.Logger,
                  spotify_client_id: str = "", spotify_client_secret: str = "",
                  speed: str = DEFAULT_SPEED, max_workers: int | None = None,
+                 quality: str | None = None, format: str | None = None,
                  use_tui: bool = False,
                  progress: DownloadProgress | None = None,
                  cancel_event: threading.Event | None = None):
@@ -44,330 +57,157 @@ class Coordinator:
         self.spotify_client_secret = spotify_client_secret
         self.speed = speed
         self.max_workers = max_workers
-        self.tui = progress or DownloadProgress(enabled=use_tui)
+        self.audio = audio(quality, format)
+        self.progress = progress or DownloadProgress(enabled=use_tui)
         self.cancel = cancel_event or threading.Event()
-        self.store = StateStore(self.output_dir)
+        self.store = StateStore(self.output_dir, logger)
         # Every track already downloaded anywhere, so a song that's in several
         # playlists is fetched once and copied into the rest.
         self.done_index = DoneIndex(self.store)
         # Tags and volume, in the background while the lanes download.
-        self.finisher = Finisher(logger, self.cancel)
-        self._spotify: SpotifyDownloader | None = None
-        self._spotify_lock = threading.Lock()
-        self._spotify_downloaded = 0
-        self._spotify_failures: list[str] = []
+        self.finisher = Finisher(logger, self.cancel,
+                                 lyrics=lyrics.LyricsFinder(logger).for_track if lyrics.enabled() else None,
+                                 listen=acoustid.Recogniser(logger).for_track if acoustid.enabled() else None)
+        # One per provider, made when first needed: a song SoundCloud or Spotify
+        # can't deliver is fetched from YouTube, on top of YouTube's own lane.
+        self._limiters: dict[str, AdaptiveRateLimiter] = {}
+        self._limiters_lock = threading.Lock()
+        self._active: set[str] = set()          # providers with a lane in this run
+        self._look_again = False                # at a playlist that was gone
+        self.chosen = ChosenLinks(self._link_engine, logger)
         # Suggestions for after the run (e.g. "update yt-dlp"), for the UI.
         self.advice: list[str] = []
 
-    def _get_spotify(self) -> SpotifyDownloader:
-        with self._spotify_lock:
-            if self._spotify is None:
-                self._spotify = SpotifyDownloader(self.output_dir, self.logger,
-                                                  self.spotify_client_id, self.spotify_client_secret)
-                self._spotify.cancel = self.cancel
-                self._spotify.threads = lane("spotify", self.speed).threads or 6
-            return self._spotify
+    # ── One lane per provider ────────────────────────────────────────
 
-    # ── SoundCloud / YouTube ─────────────────────────────────────────
+    def _spotify_lane(self) -> SpotifyLane:
+        cfg = lane("spotify", self.speed, self.max_workers)
+        downloader = SpotifyDownloader(
+            self.output_dir, self.logger, self.spotify_client_id, self.spotify_client_secret,
+            threads=cfg.threads, cancel=self.cancel, audio=self.audio, matcher=self._matcher())
+        return SpotifyLane(downloader, cfg, self.output_dir, self.logger, self.store, self.progress, self.cancel,
+                           done_index=self.done_index, finisher=self.finisher, chosen=self.chosen)
+
+    def _link_engine(self, provider: str) -> YtDlpEngine:
+        """For the songs a person gave a link for, whichever lane they are in (src/chosen.py)."""
+        cfg = lane(provider, self.speed, self.max_workers)
+        profile = ENGINE_DOWNLOADERS[provider](self.output_dir, self.logger, self.audio).profile(
+            cfg, self._limiter(provider))
+        return YtDlpEngine(profile, self.output_dir, self.logger, self.store, self.progress, self.cancel)
+
+    def use_link(self, records: list[PlaylistState], key: str, url: str) -> None:
+        """Download one song from this link now, outside a run: the page's "Use another
+        source" (#41). `records` are the playlist's, from this coordinator's store."""
+        first, *others = records
+        path = self.chosen.put(self.store, first, key, url)
+        self.finisher.submit(first, key)
+        self.finisher.close()       # its lyrics
+        aac.close_helpers()
+        t = first.track(key) or {}
+        same = {k: t[k] for k in ("match", "chosen", "tagged", "gain", "target", "lyrics") if k in t}
+        for st in others:           # one playlist saved under two links
+            st.mark(key, DONE, file=path, **same)
+        for st in records:
+            st.save()
+        write_playlist(first, self.logger)      # its file can have another name now
 
     def _limiter(self, provider: str) -> AdaptiveRateLimiter:
-        cfg = lane(provider, self.speed, self.max_workers)
+        """The provider's one limiter, shared by everything that asks it for songs."""
+        with self._limiters_lock:
+            if provider not in self._limiters:
+                self._limiters[provider] = self._new_limiter(provider, lane(provider, self.speed, self.max_workers))
+            return self._limiters[provider]
+
+    def _matcher(self) -> YouTubeMatcher:
+        return YouTubeMatcher(self.output_dir, self.cancel, self.audio, self._limiter("youtube"))
+
+    def _limiter_news(self, provider: str, kind: str, data: dict[str, Any]) -> None:
+        if provider in self._active:
+            self.progress.provider_status(provider, kind, data)
+        elif kind == "cooldown":
+            # Only the YouTube searches use it: the page has no YouTube part to show this in
+            self.logger.warning(f"⏳ {PROVIDER_LABELS[provider]} is rate-limiting — "
+                                f"searches there wait {data['seconds']}s")
+
+    def _new_limiter(self, provider: str, cfg: Lane) -> AdaptiveRateLimiter:
+        # Careful remembers its own rate. It never goes near the real limit, so
+        # what it saves (9 a minute, say) says nothing about it, and the next
+        # balanced run would start there instead of at its usual 20.
+        learned = f"ratelimit-{provider}{'-careful' if self.speed == 'careful' else ''}.json"
         return AdaptiveRateLimiter(
             provider, rate=cfg.rate, min_rate=cfg.min_rate, max_rate=cfg.max_rate,
-            state_file=self.output_dir / ".cache" / f"ratelimit-{provider}.json",
+            state_file=cache_file(self.output_dir, learned),
             # An explicitly configured rate beats the one learned last run.
             use_learned=env_rate_override(provider) is None,
-            on_event=lambda kind, data: self.tui.provider_status(provider, kind, data),
+            on_event=lambda kind, data: self._limiter_news(provider, kind, data),
         )
 
-    def _run_engine_lane(self, provider: str, links: list[str]) -> list[LinkResult]:
+    def _engine_lane(self, provider: str, links: int) -> YtDlpEngine:
         cfg = lane(provider, self.speed, self.max_workers)
-        limiter = self._limiter(provider)
-        downloader = (SoundCloudDownloader(self.output_dir, self.logger) if provider == "soundcloud"
-                      else YouTubeDownloader(self.output_dir, self.logger))
+        # Apple Music's songs come from YouTube, so it waits when YouTube does
+        limiter = self._limiter(provider if cfg.rate else "youtube")
+        downloader = ENGINE_DOWNLOADERS[provider](self.output_dir, self.logger, self.audio)
         profile = downloader.profile(cfg, limiter)
-        self.logger.info(f"🎯 {provider}: {len(links)} playlist(s) · {cfg.workers} workers · "
-                         f"starting at {limiter.rate:.0f} tracks/min (max {cfg.max_rate:.0f})")
-        self.tui.provider_status(provider, "rate", {"rate": round(limiter.rate, 1),
+        pace = (f"starting at {limiter.rate:.0f} tracks/min (max {cfg.max_rate:.0f})" if cfg.rate
+                else "at YouTube's pace")
+        self.logger.info(f"🎯 {provider}: {links} playlist(s) · {cfg.workers} workers · {pace}")
+        self.progress.provider_status(provider, "rate", {"rate": round(limiter.rate, 1),
                                                     "workers": cfg.workers})
-        engine = YtDlpEngine(profile, self.output_dir, self.logger, self.store, self.tui, self.cancel,
-                             done_index=self.done_index, finisher=self.finisher,
-                             matcher=YouTubeMatcher(self.output_dir, self.cancel))
-        return engine.run(links)
-
-    # ── Spotify ──────────────────────────────────────────────────────
-
-    def _run_spotify_lane(self, links: list[str]) -> list[LinkResult]:
-        cfg = lane("spotify", self.speed, self.max_workers)
-        total = len(links)
-        task_name = f"spotify ({total} links)"
-        self.tui.add_task(task_name, total=total)
-        self.logger.info(f"🎯 spotify: {total} playlist(s) · {cfg.workers} at a time · "
-                         f"{cfg.threads} spotdl threads")
-        results: list[LinkResult] = []
-        with ThreadPoolExecutor(max_workers=max(1, min(cfg.workers, total)),
-                                thread_name_prefix="spotify") as executor:
-            futures = {executor.submit(self._download_spotify_link, link, i, total): link
-                       for i, link in enumerate(links, 1)}
-            for future in as_completed(futures):
-                try:
-                    results.append(future.result())
-                except Exception as e:
-                    link = futures[future]
-                    self.logger.error(f"💥 spotify crashed on {link}: {e}")
-                    results.append(LinkResult("spotify", link, link, CODE_FAILED))
-                self.tui.advance(task_name)
-        health.record(self.output_dir, "spotify", self._spotify_downloaded, self._spotify_failures)
-        return results
-
-    def _download_spotify_link(self, link: str, index: int, total: int) -> LinkResult:
-        """One Spotify link, entirely through spotdl.
-
-        spotdl reads the playlist and hands its song list over mid-run (see
-        spotdl_runner.py). That's the moment the record is synced, tracks
-        already downloaded for another playlist are copied in, old copies of
-        tracks being re-downloaded are set aside, and spotdl is told which
-        songs to skip. After the run the record is reconciled against the disk.
-        """
-        provider = "spotify"
-        downloader = self._get_spotify()
-        kind = link_kind(link)
-        short = link.split("?")[0].rstrip("/").split("/")[-1] or link
-
-        def forward(evt: str, data: dict) -> None:
-            self.tui.track_progress(provider, link, evt, data)
-
-        if self.cancel.is_set():
-            self.tui.link_complete(provider, link, short, CODE_CANCELLED)
-            return LinkResult(provider, link, short, CODE_CANCELLED, index, total)
-
-        self.logger.info(f"\n{'=' * 60}")
-        self.logger.info(f"[SPOTIFY {index}/{total}] {link.split('?')[0]}")
-        self.tui.link_started(provider, link, short, 0)
-
-        ctx: dict[str, Any] = {}
-        run_started = time.time()
-
-        def on_songs(songs: list[dict[str, Any]]) -> list[str]:
-            tracks = downloader.tracks_from_songs(songs, kind)
-            name = downloader.list_name(songs, kind, short)
-            folder = downloader.folder_for(songs, kind)
-            st = downloader.prepare_state(self.store, link, name, folder, tracks)
-            tidied = tidy_playlist(st, since=run_started, shared_folder=self.store.shares_folder(st),
-                                   on_move=self.done_index.moved, logger=self.logger)
-            copied = self._copy_spotify_duplicates(st, folder)
-            moved = downloader.set_aside_stale(st, folder, tracks)
-            todo = [t["key"] for t in st.ordered() if t.get("status") not in (DONE, UNAVAILABLE)]
-            ctx.update(st=st, folder=folder, tracks=tracks, name=name, todo=todo)
-            downloader.save_cover(songs[0].get("cover_url") if songs else None, folder)
-
-            s = st.summary()
-            note = f" ({copied} copied from other playlists)" if copied else ""
-            if tidied.note():
-                note += f" ({tidied.note()})"
-            self.logger.info(f"📋 Spotify: {name} — {s['total']} tracks, {s['done']} done, "
-                             f"{s['left']} to fetch{note}")
-            if moved:
-                self.logger.info(f"📦 Set aside {moved} old cop{'y' if moved == 1 else 'ies'} "
-                                 f"until their re-downloads finish")
-            self.tui.link_started(provider, link, name, len(tracks))
-            self.tui.link_metadata(provider, link, self._ui_tracks(st))
-            return downloader.skip_urls(st)
-
-        code, errors_file = 1, None
-        try:
-            code, errors_file = downloader.download(link, on_progress=forward, on_songs=on_songs)
-            if code not in (0, 130):
-                self.logger.warning(f"spotdl exited with code {code}")
-            if ctx and not self.cancel.is_set():
-                # spotdl commits to one YouTube candidate per track and gives up
-                # if it fails, so retry those by searching YouTube ourselves.
-                self._retry_failed_spotify(downloader, ctx["folder"], ctx["tracks"], kind,
-                                           errors_file, forward)
-        except Exception as e:
-            self.logger.error(f"💥 {provider} error on {link}: {e}")
-            code = 1
-
-        st: PlaylistState | None = ctx.get("st")
-        name = ctx.get("name", short)
-        if st is None:
-            # spotdl never got as far as listing the songs (or ran without the
-            # handshake): no record to reconcile, only its exit code to go on.
-            final = CODE_CANCELLED if self.cancel.is_set() else (CODE_OK if code == 0 else CODE_FAILED)
-        else:
-            folder, tracks = ctx["folder"], ctx["tracks"]
-            clean_exit = code == 0 and not self.cancel.is_set()
-            downloader.reconcile(st, folder, tracks, run_started, errors_file,
-                                 completed=not self.cancel.is_set() and code != 130,
-                                 check_truncation=not clean_exit)
-            restored = downloader.restore_stale(st, folder, tracks)
-            if restored:
-                self.logger.info(f"📦 Put back {restored} old cop{'y' if restored == 1 else 'ies'} "
-                                 f"whose re-download didn't finish")
-            # spotdl's fresh "005 Title - Artist.mp3" files get their final names.
-            tidy_playlist(st, since=run_started, shared_folder=self.store.shares_folder(st),
-                          on_move=self.done_index.moved, logger=self.logger)
-            for t in st.ordered():
-                if t.get("status") == DONE and t.get("id"):
-                    path = st.file_path(t)
-                    if path is not None:
-                        self.done_index.add(provider, t["id"], path)
-            self._count_spotify_health(st, ctx.get("todo") or [])
-            self.finisher.submit_playlist(st)
-            s = st.summary()
-            if s["left"] == 0:
-                final = CODE_OK
-                self.logger.info(f"✅ Spotify: {name} — all {s['done']} tracks downloaded")
-            elif self.cancel.is_set():
-                final = CODE_CANCELLED
-            else:
-                final = CODE_PARTIAL
-                self.logger.warning(f"⚠️ Spotify: {name} — {s['done']}/{s['total']} done · "
-                                    f"{s['failed']} failed. Re-run to retry those.")
-            # The record is exact now; let the track list show exactly that.
-            self.tui.link_metadata(provider, link, self._ui_tracks(st))
-
-        self.tui.link_complete(provider, link, name, final)
-        return LinkResult(provider, link, name, final, index, total)
-
-    def _copy_spotify_duplicates(self, st: PlaylistState, folder: str) -> int:
-        """Copy in tracks another playlist already downloaded, so spotdl skips
-        them. spotdl tags songs with their real album, so only the name and
-        the sort title (this playlist's position) change."""
-        if not folder:
-            return 0
-        target_dir = self.output_dir / folder
-        copied = 0
-        for t in st.ordered():
-            if t.get("status") in (DONE, UNAVAILABLE) or not t.get("id") or t.get("refresh"):
-                continue                  # (refresh: reset, so spotdl fetches it anew)
-            src = self.done_index.find("spotify", t["id"], not_in=target_dir)
-            if src is None:
-                continue
-            plan = plan_for(st, t)
-            try:
-                dst = copy_track(src, target_dir / (plan.name or src.name), plan.tags)
-            except Exception as e:
-                self.done_index.drop("spotify", t["id"], src)
-                self.logger.warning(f"⚠️ Couldn't copy {src.name}, downloading instead: {e}")
-                continue
-            replace_superseded(st, t["key"], dst)
-            st.mark(t["key"], DONE, file=dst, save=False, tagged=plan.sig)
-            copied += 1
-        if copied:
-            st.save()
-        return copied
-
-    def _count_spotify_health(self, st: PlaylistState, todo: list[str]) -> None:
-        """This link's tracks that spotdl was asked for: fetched, or failed."""
-        downloaded, failures = 0, []
-        for key in todo:
-            t = st.track(key)
-            if t is None:
-                continue
-            if t.get("status") == DONE:
-                downloaded += 1
-            elif t.get("status") == FAILED:
-                failures.append(str(t.get("error") or "Download failed"))
-        with self._spotify_lock:
-            self._spotify_downloaded += downloaded
-            self._spotify_failures.extend(failures)
-
-    @staticmethod
-    def _ui_tracks(st: PlaylistState) -> list[dict[str, Any]]:
-        return [{
-            "num": t.get("index"), "title": t.get("title") or f"Track {t.get('index')}",
-            "artists": t.get("artists") or [], "id": t.get("id") or "",
-            "status": {DONE: "downloaded", UNAVAILABLE: "unavailable",
-                       FAILED: "failed"}.get(t.get("status", ""), "pending"),
-            "error": t.get("error") or "", "archived": t.get("status") == DONE,
-        } for t in st.ordered()]
-
-    # ── Recovery pass ────────────────────────────────────────────────
-
-    def _retry_failed_spotify(self, downloader: SpotifyDownloader, playlist_dir: str,
-                              tracks: list[dict[str, Any]], kind: str, errors_file: Path | None,
-                              emit: Any) -> None:
-        """Re-attempt tracks spotdl couldn't fetch, via a direct YouTube search.
-
-        spotdl resolves each track to a single YouTube URL and reports failure
-        if that one is unavailable (age-gated, region-locked, taken down). A
-        plain search usually turns up a working upload of the same song.
-        """
-        if errors_file is None:
-            return
-        failed_ids = downloader._parse_spotdl_errors(errors_file)
-        if not failed_ids:
-            return
-
-        by_id = {t["id"]: t for t in tracks if t.get("id")}
-        # Same numbering as spotdl's {list-position} / {track-number}.
-        padding = len(str(max((t["index"] for t in tracks), default=0))) if kind == "playlist" else 2
-        targets = [(tid, by_id[tid]) for tid in failed_ids if tid in by_id]
-        if not targets:
-            return
-
-        # Route retry output to the owning playlist's log pane rather than the
-        # global one, matching how subprocess output is handled.
-        def say(msg: str) -> None:
-            if emit:
-                emit("log", {"line": msg})
-            else:
-                self.logger.info(msg)
-
-        say(f"🔁 {len(targets)} track(s) failed — retrying via YouTube search...")
-
-        recovered = 0
-        for tid, t in targets:
-            if self.cancel.is_set():
-                break
-            title = t.get("title") or ""
-            artists = t.get("artists") or []
-            if not title:
-                continue
-            if emit:
-                emit("track_retry", {"track_id": tid, "title": title})
-            ms = t.get("duration_ms")
-            try:
-                found, why = downloader.search_and_download(
-                    title=title, artists=artists, playlist_dir=playlist_dir,
-                    position=t.get("file_index"), padding=padding,
-                    duration=ms / 1000 if ms else None, on_log=say,
-                )
-            except Exception as e:
-                say(f"Retry crashed for {title}: {e}")
-                found, why = None, f"the retry crashed ({e})"
-
-            if found is not None:
-                recovered += 1
-                if emit:
-                    emit("track_complete", {"title": title, "recovered": True, "match": found.record()})
-            elif emit:
-                emit("track_failed", {
-                    "track_id": tid, "title": title,
-                    "error": f"spotdl's YouTube video wouldn't download, and {why}",
-                })
-
-        say(f"🔁 Recovered {recovered}/{len(targets)} previously failed track(s)")
-        # One line in the global log so the run summary still reflects it
-        self.logger.info(f"🔁 recovered {recovered}/{len(targets)} failed track(s)")
+        return YtDlpEngine(profile, self.output_dir, self.logger, self.store, self.progress, self.cancel,
+                           done_index=self.done_index, finisher=self.finisher,
+                           matcher=self._matcher(), chosen=self.chosen.download)
 
     # ── Cross-provider orchestration ─────────────────────────────────
 
+    def plan(self, links: dict[str, list[str]], tell: Callable[[Planned], None]) -> None:
+        """A dry run: what process_all would do, told playlist by playlist, from the
+        lanes' own threads. In a copy of the downloads folder only (src/preview.py)."""
+        active = [(p, urls) for p, urls in links.items() if urls]
+        self._look_again = sum(len(urls) for _, urls in active) == 1
+
+        def one(provider: str, urls: list[str]) -> None:
+            its_lane = (self._engine_lane(provider, len(urls)) if provider in ENGINE_PROVIDERS
+                        else self._spotify_lane())
+            its_lane.look_again = self._look_again
+            its_lane.plan(urls, tell)
+
+        with ThreadPoolExecutor(max_workers=max(1, len(active)), thread_name_prefix="plan") as executor:
+            futures = [executor.submit(one, p, urls) for p, urls in active]
+            try:
+                while not all(f.done() for f in futures):
+                    self.cancel.wait(0.2)       # in slices: see process_all
+                    if self.cancel.is_set():
+                        break
+            except KeyboardInterrupt:
+                self.cancel.set()
+                raise
+        for f in futures:
+            f.result()
+
     def _run_lane(self, provider: str, links: list[str]) -> list[LinkResult]:
         self.logger.info(f"🎯 Starting {len(links)} {provider} link(s)...")
-        if provider in ENGINE_PROVIDERS:
-            results = self._run_engine_lane(provider, links)
-        else:
-            results = self._run_spotify_lane(links)
-        worst = max((r.code for r in results), default=0)
+        try:
+            provider_lane = (self._engine_lane(provider, len(links)) if provider in ENGINE_PROVIDERS
+                             else self._spotify_lane())
+        except Exception as e:
+            self.logger.error(f"💥 {provider} couldn't start: {e}")
+            for link in links:
+                self.progress.link_complete(provider, link, "", CODE_FAILED)     # the page keeps its own name for it
+            return [LinkResult(provider, link, link, CODE_FAILED) for link in links]
+        provider_lane.look_again = self._look_again
+        # Once it runs, a lane tells the page itself how each of its links ended,
+        # also when something in it breaks.
+        results = provider_lane.run(links)
+        if isinstance(provider_lane, SpotifyLane):
+            self.advice += provider_lane.advice
+        worst = max((r.code for r in results if r.code != CODE_GONE), default=CODE_OK)
         self.logger.info(f"🏁 {provider} lane done (worst code: {worst})")
         return results
 
     def process_all(self, input_file: Path, providers: list[str] | None = None) -> int:
         """Run every provider lane concurrently. Returns the worst playlist code."""
         if providers is None:
-            providers = ["soundcloud", "youtube", "spotify"]
+            providers = list(PROVIDERS)
 
         links_by_provider = read_links(input_file, self.logger)
         active = [(p, links_by_provider.get(p, [])) for p in providers if links_by_provider.get(p)]
@@ -375,9 +215,20 @@ class Coordinator:
             self.logger.info("ℹ️ No links found for any provider")
             return 0
 
-        self.logger.info(f"⚙️ Speed: {self.speed} · {len(self.done_index)} tracks already on disk")
+        self._active = {p for p, _ in active}
+        # A run of one playlist is somebody asking for that one, in the Library
+        # or on the command line: then it's looked for even if it was gone.
+        self._look_again = sum(len(links) for _, links in active) == 1
+        youtube_cookies(self.output_dir, self.logger)       # says so, once, if the file is no use
+        for problem in filter(None, [*problems(), acoustid.trouble()]):
+            self.logger.warning(f"⚠️ {problem}")
+        self.logger.info(f"⚙️ Speed: {self.speed} · Quality: {self.audio.quality} · "
+                         f"{len(self.done_index)} tracks already on disk")
+        volume = f"levelled to {self.finisher.target:g} LUFS" if self.finisher.level else "left as it is"
+        lanes = " · ".join(f"{name}: {text}" for name, text in effective(self.speed, self.max_workers).items())
+        self.logger.info(f"⚙️ {lanes} · New songs: .{self.audio.format}, volume {volume}")
         exit_code = 0
-        with self.tui:
+        with in_use(self.output_dir), self.progress:
             with ThreadPoolExecutor(max_workers=len(active), thread_name_prefix="lane") as executor:
                 futures = {executor.submit(self._run_lane, p, links): p for p, links in active}
                 pending = set(futures)
@@ -390,7 +241,7 @@ class Coordinator:
                             provider = futures[future]
                             try:
                                 results = future.result()
-                                exit_code = max([exit_code] + [r.code for r in results])
+                                exit_code = max([exit_code] + [r.code for r in results if r.code != CODE_GONE])
                             except Exception as e:
                                 self.logger.error(f"💥 {provider} lane crashed: {e}")
                                 exit_code = max(exit_code, 1)
@@ -408,8 +259,10 @@ class Coordinator:
                         break
                     except KeyboardInterrupt:
                         self.cancel.set()
+        aac.close_helpers()
         for st in self.store.opened():
             st.save()
+        removed.look(self.store)        # writes down when a swept-up song came to _removed/
 
         self._log_summary()
         self._check_health([p for p, _ in active])
@@ -420,10 +273,12 @@ class Coordinator:
         """Suggest a yt-dlp update when tracks failed far more than usual."""
         try:
             from src.maintenance import versions
+            if not health.assess(self.output_dir, None, None, providers):
+                return              # asking for the versions starts two programs (#77)
             v = versions()
             found = health.assess(self.output_dir, v.get("yt_dlp"), v.get("spotdl_yt_dlp"), providers)
         except Exception as e:
-            self.logger.debug(f"Health check failed: {e}")
+            self.logger.warning(f"⚠️ Couldn't check whether yt-dlp needs an update: {e}")
             return
         for item in found:
             self.logger.warning(f"🩺 {item['message']}")
@@ -431,12 +286,16 @@ class Coordinator:
 
     def totals(self) -> dict[str, int]:
         """Track counts across every playlist this run touched."""
-        totals = {"done": 0, "failed": 0, "pending": 0, "unavailable": 0, "total": 0}
+        totals = {"done": 0, "failed": 0, "pending": 0, "unavailable": 0, "total": 0, "new": 0}
         for st in self.store.opened():
-            s = st.summary()
+            s = {**st.summary(), "new": len(st.new_songs())}
             for k in totals:
                 totals[k] += int(s.get(k, 0))
         return totals
+
+    def changes(self) -> list[dict[str, Any]]:
+        """What this run did in each playlist."""
+        return run_report.playlists(self.store)
 
     def _log_summary(self) -> None:
         t = self.totals()
@@ -445,3 +304,16 @@ class Coordinator:
         self.logger.info(
             f"📊 {t['done']}/{t['total']} tracks done · {t['failed']} failed · "
             f"{t['pending']} still to do · {t['unavailable']} unavailable")
+        # Only the count was here, so which songs those were meant looking through
+        # the Live tab or the records (#82). They don't go into the notification:
+        # that one never names a song (src/notify.py).
+        failed = [(st, track) for st in self.store.opened() for track in st.ordered()
+                  if track.get("status") == FAILED]
+        if not failed:
+            return
+        for st, track in failed[:FAILED_LISTED]:
+            reason = " ".join(str(track.get("error") or "no reason given").split())[:150]
+            self.logger.warning(f"❌ {st.data.get('name') or st.key} #{track.get('index') or '?'} "
+                                f"{track.get('title') or 'Untitled'}: {reason}")
+        if len(failed) > FAILED_LISTED:
+            self.logger.warning(f"❌ and {len(failed) - FAILED_LISTED} more failed songs")

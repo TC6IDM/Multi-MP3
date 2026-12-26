@@ -4,13 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "multi-mp3"
-version = "2.0.0"
-description = "Download Spotify, YouTube, and SoundCloud playlists to MP3 — CLI and web UI"
+version = "2.1.0"             # and in src/__init__.py
+description = "Download Spotify, Apple Music, YouTube, and SoundCloud playlists as clean, tagged songs — CLI and web UI"
 readme = "README.md"
 license = {text = "MIT"}
-requires-python = ">=3.11"
-# spotdl is deliberately NOT listed: every spotdl release pins fastapi<0.104,
-# uvicorn<0.24 and rich<14, which would freeze the web stack years behind. It
+# CI tests both ends (#175): 3.12, and 3.13, which Docker and the owner's computer run.
+requires-python = ">=3.12"
+# spotdl is deliberately NOT listed: every spotdl release pins uvicorn<0.24 and
+# rich<14, which would freeze the web stack years behind. It
 # is only ever run as a subprocess, so it lives in its own virtualenv
 # (.venv-spotdl, or /opt/spotdl in Docker), pinned by requirements-spotdl.txt.
 # Everything here is pinned exactly by uv.lock.
@@ -18,7 +19,7 @@ dependencies = [
     # [default] brings yt-dlp-ejs (YouTube's JS challenge solver); [curl-cffi]
     # brings the TLS impersonation SoundCloud's homepage wants, at a version
     # yt-dlp has actually tested against.
-    "yt-dlp[default,curl-cffi]>=2026.8.19",
+    "yt-dlp[default,curl-cffi]>=2026.12.12",
     # The JS runtime yt-dlp-ejs drives. The official wheel puts a deno binary
     # inside the venv, so native runs no longer need a separate install.
     "deno>=2.9,<3",
@@ -40,8 +41,13 @@ dev = [
     "ruff>=0.17",
     "mypy>=2.4",
     "pytest>=8.4",
+    "pytest-cov>=7",
+    "pytest-timeout>=2.4",
     "httpx2>=2.13",  # starlette 1.x's TestClient (plain httpx is deprecated there)
 ]
+
+# tests/browser_smoke.py, for CI. It drives a Chrome or Edge that is already there.
+browser = ["playwright>=1.50,<2"]
 
 [tool.setuptools]
 packages = ["src", "src.downloaders"]
@@ -59,6 +65,30 @@ python_version = "3.12"
 strict = false
 warn_return_any = true
 warn_unused_ignores = true
+# Route handlers have no return types, and without this mypy skipped their bodies
+check_untyped_defs = true
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]             # scripts/ isn't part of the package
+markers = [
+    "real_dates: a cleanup test that needs the files' real dates",
+    "ffmpeg: encodes real songs with ffmpeg (skipped where that is missing), so it is slow as well",
+    "slow: takes seconds; -m 'not slow' leaves these out for a quick look",
+]
+# Threads that wait for each other would hang the suite until CI gives up (#183).
+timeout = 60
+# A warning is a leak, or something that a next version of a package stops doing.
+filterwarnings = ["error"]
+
+# pytest --cov: a report only, nothing fails on it (#182). "subprocess" also counts
+# what the tests start as a program of its own: spotdl_runner.py, the AAC helpers.
+[tool.coverage.run]
+source = ["src", "main", "web_app"]
+patch = ["subprocess"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+skip_empty = true

@@ -1,0 +1,38 @@
+# Contributing
+
+Bug reports, ideas and pull requests are welcome. This is one person's spare-time project, so it can take a while before you hear back, and not everything fits.
+
+**A bug or an idea:** open an issue. For a bug, say what you did and what you expected, and paste the lines around it from **Run log** on the Live tab. Leave out passwords, tokens and links to private playlists. Something that could harm other people's computers: see [SECURITY.md](SECURITY.md).
+
+**A pull request:** for anything bigger than a small fix, open an issue first, so you don't build something that won't be merged. One subject per pull request.
+
+## Set it up
+
+Without Docker, as in [Getting started](docs/getting-started.md#2-start-it), with the tools for developers added:
+
+```bash
+uv sync --extra web --extra dev
+```
+
+## Before you send it
+
+```bash
+uv run python scripts/check.py
+```
+
+That is the linter, the types, the tests and a look for design slips in the page (which needs [Node](https://nodejs.org)). CI runs them too, the tests also on Windows, and opens every tab of the page in a real browser.
+
+- A change comes with a test. Tests never go online: the ones here show how to stand in for YouTube, SoundCloud and spotdl.
+- Anything that writes, renames or moves songs must not lose one when it fails halfway. [CLAUDE.md](CLAUDE.md), "Never lose an existing file", has the ways that has gone wrong.
+- `CLAUDE.md` also has how it all fits together, and what each music service does that you wouldn't expect. It is written for Claude Code and just as useful to people.
+- Changed the page? Look at it at phone width too, in dark and light.
+
+## Publishing a version
+
+Every merge into `main` that changes the app is published by itself: GitHub builds the Windows installer, tries it, and puts it on the [Releases page](https://github.com/TC6IDM/Multi-MP3/releases) about 10 minutes later. If the installer doesn't work, nothing is published.
+
+The number goes up by itself: 2.1.0, 2.1.1, 2.1.2. For a bigger step, change `version` in `pyproject.toml` and `__version__` in `src/__init__.py` to, say, 2.2.0 in what you merge.
+
+`setup.ps1` names the versions of uv and ffmpeg it fetches, each with its checksum. Dependabot doesn't see those: change them by hand, uv together with `UV_VERSION` in `ci.yml`.
+
+What you send is published under the project's [MIT License](LICENSE).

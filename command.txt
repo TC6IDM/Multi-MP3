@@ -1,2 +1,0 @@
-docker build --no-cache -t playlist-downloader .
-.\run.ps1 -InputFile "links.txt"

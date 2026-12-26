@@ -1,15 +1,23 @@
 downloads/
+# Everyone's own playlists; the app makes one from links.example.txt (#165)
+/links.txt
 .env
+# spotdl's own settings, with room for a Spotify secret. An early commit had this file, with
+# nothing of ours in it: its genius_token is the one spotdl gives everybody (#188)
 /.spotdl/*
 examplecmd.py
 .venv
 .venv-spotdl
+# What setup.ps1 fetches, and the installer made from installer/
+.tools/
+/dist/
 .vscode
 __pycache__/
 *.pyc
 .ruff_cache/
 .mypy_cache/
 .pytest_cache/
+.coverage*
 *.egg-info/
 # spotipy's token cache, should anything ever write one
 /.cache
@@ -18,3 +26,4 @@ __pycache__/
 # playwright-cli session folders and research scratch: `git add -A` in a sprint must not pick them up
 .playwright-cli/
 .research/
+OVERNIGHT_STATE.md

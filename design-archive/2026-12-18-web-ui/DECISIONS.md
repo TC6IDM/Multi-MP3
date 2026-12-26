@@ -27,7 +27,21 @@ owner picks (the redesign skill's step 4).
 
 ## Round 1
 
-**Status: the owner picked A · Tidy (2026-12-18, 11:45 PM). Nothing built yet.** B and C are kept below with their full code, so either can be put back later.
+**Status: the owner picked A · Tidy (2026-12-18, 11:45 PM), said go on 2026-12-25, and it is built (#257).** B and C are kept below with their full code, so either can be put back later.
+
+#### Built (2026-12-25), against the pick
+
+| Part of A | Built | Notes |
+|---|---|---|
+| 1, 2, 3 and 7: blank page, keyboard, contrast, History's labels | as drawn | History on a phone also has two straight columns, in the text face |
+| 4: run bar on phones | as drawn, 115px | "Download 13 playlists" goes over two lines; the mock-up cut it with "…". Apple Music, newer than the mock-up, is reached by scrolling the services |
+| 5: tab strip | as drawn | All five tabs now fit at 320px too |
+| 6: quiet Reset, compact phone rows | as drawn | 122 to 144px a row (was 151 to 186) |
+| 8: numbers in the text face | as drawn | The playlist page's line under its name as well |
+| Links rows on phones | 108px, not 76px | The mock-up's touch rules left out the 44px name box, which stays |
+| #214, #215 | added, as the owner decided on 2026-12-19 | Bars start at one x; buttons go under the name from 761 to 960px |
+
+Checks: axe 0 findings on all states, dark and light; the layout sweep clean at seven sizes; the Impeccable detector at 0. Lighthouse itself wasn't run.
 
 ### The audit (measured on the demo library)
 

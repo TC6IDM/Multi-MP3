@@ -9,38 +9,61 @@ import threading
 import time
 import uuid
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
-from src.loudness import replace_file
+from src.models import CODE_CANCELLED, CODE_OK, CODE_PARTIAL
+from src.songfile import replace_file
 
-FINISHED = ("completed", "partial", "failed", "cancelled")
+# How a job ends: these words are its status, its history entry and, as
+# "job.<word>", its last event. The page has labels for each.
+FINISHED = COMPLETED, PARTIAL, FAILED, CANCELLED = ("completed", "partial", "failed", "cancelled")
+# A job whose server went away under it, given to it by the next server. It sends
+# no event: nobody was left to send one.
+INTERRUPTED = "interrupted"
+OVER = (*FINISHED, INTERRUPTED)
+# Runs that may wait behind the running one; past that it is a mistake or a script.
+QUEUE_LIMIT = 10
 # Jobs kept in the history file; older finished runs age out so the file does
 # not grow forever (every job carries its full link list).
 HISTORY_LIMIT = 200
 logger = logging.getLogger(__name__)
 
 
+def job_status(exit_code: int, cancelled: bool = False) -> str:
+    """The word for how a run ended.
+
+    What Stop cut short is "cancelled", not a failure. One that had fetched
+    everything by the time Stop came is still complete (#154).
+    """
+    if cancelled and exit_code != CODE_OK:
+        return CANCELLED
+    return {CODE_OK: COMPLETED, CODE_PARTIAL: PARTIAL, CODE_CANCELLED: CANCELLED}.get(exit_code, FAILED)
+
+
 @dataclass
 class Job:
     job_id: str
-    # "queued", "running", "cancelling", "completed", "partial", "failed", "cancelled"
-    status: str
+    status: str     # "queued", "running", "cancelling", then one of OVER
     links: list[str] = field(default_factory=list)
     providers: list[str] = field(default_factory=list)
-    parallel: bool = False
     speed: str = "balanced"
+    quality: str = ""       # "" = not chosen: AUDIO_QUALITY, else standard
+    format: str = ""        # the same, with AUDIO_FORMAT
     created_at: float = 0.0
     started_at: float | None = None
     finished_at: float | None = None
     exit_code: int | None = None
-    missing_tracks: int = 0
     # Track counts across the run's playlists, from their progress records.
     done: int = 0
     failed: int = 0
     pending: int = 0
+    unavailable: int = 0    # gone or blocked at the source: in the total, never fetched
     total: int = 0
+    new: int = 0            # downloaded by this run
+    changes: list[dict[str, Any]] | None = None     # by playlist (src/run_report.py); None: a run from before that
 
     def to_dict(self) -> dict[str, Any]:
         return {f.name: getattr(self, f.name) for f in fields(self)}
@@ -73,6 +96,9 @@ class JobManager:
         self._lock = threading.Lock()
         self._jobs: dict[str, Job] = {}
         self._queue: deque[str] = deque()
+        # Stop also holds back what is queued, until Start or Resume: the next run
+        # used to begin at once, on the provider Stop was pressed to spare (#154).
+        self._paused = False
         self._current_job_id: str | None = None
         self._cancel_event = threading.Event()
         self._history_path: Path | None = None
@@ -115,11 +141,11 @@ class JobManager:
                     continue
                 # Never let a reload clobber a live job. A job saved as
                 # queued/running by a server that has since stopped
-                # will never run: show it as cancelled.
-                if job.job_id in self._jobs and self._jobs[job.job_id].status not in FINISHED:
+                # will never run: say so.
+                if job.job_id in self._jobs and self._jobs[job.job_id].status not in OVER:
                     continue
-                if job.status not in FINISHED:
-                    job.status = "cancelled"
+                if job.status not in OVER:
+                    job.status = INTERRUPTED
                 self._jobs[job.job_id] = job
             self._prune_history_locked()
 
@@ -136,7 +162,7 @@ class JobManager:
         """Keep the newest HISTORY_LIMIT jobs; unfinished ones are never dropped."""
         if len(self._jobs) <= HISTORY_LIMIT:
             return
-        keep = {j.job_id for j in self._jobs.values() if j.status not in FINISHED}
+        keep = {j.job_id for j in self._jobs.values() if j.status not in OVER}
         if self._current_job_id:
             keep.add(self._current_job_id)
         others = sorted(
@@ -182,6 +208,11 @@ class JobManager:
     def cancel_event(self) -> threading.Event:
         return self._cancel_event
 
+    @property
+    def queue_paused(self) -> bool:
+        with self._lock:
+            return self._paused and bool(self._queue)
+
     def is_running(self) -> bool:
         with self._lock:
             return self._current_job_id is not None
@@ -190,43 +221,91 @@ class JobManager:
         with self._lock:
             return [self._jobs[j] for j in self._queue if j in self._jobs]
 
-    def create_job(self, links: list[str], providers: list[str],
-                   speed: str = "balanced") -> Job:
-        """A new job: running straight away if nothing is, otherwise queued."""
+    def same_job(self, links: list[str], providers: list[str], speed: str, quality: str, format: str) -> Job | None:
+        """The running or queued job that would do exactly this, if there is one.
+
+        A double click, or Start on the phone and the computer, made two: the
+        second went over every playlist again when the first was done (#153).
+        One that is being stopped doesn't count, or Start after Stop did nothing.
+        """
         with self._lock:
+            for job_id in (self._current_job_id, *self._queue):
+                job = self._jobs.get(job_id) if job_id else None
+                if (job is not None and job.status in ("running", "queued")
+                        and set(job.links) == set(links) and set(job.providers) == set(providers)
+                        and (job.speed, job.quality, job.format) == (speed, quality, format)):
+                    return job
+        return None
+
+    def create_job(self, links: list[str], providers: list[str],
+                   speed: str = "balanced", quality: str = "", format: str = "",
+                   on_start: Callable[[Job], None] | None = None) -> Job:
+        """A new job: running straight away if nothing is, otherwise queued.
+
+        `on_start` sets up what a running job needs before anyone can see it running.
+        Starting anything also lets a paused queue go on after it.
+        """
+        with self._lock:
+            self._paused = False
             job = Job(
                 job_id=uuid.uuid4().hex[:12],
                 status="queued",
                 links=links,
                 providers=providers,
-                parallel=speed != "careful",
                 speed=speed,
+                quality=quality,
+                format=format,
                 created_at=time.time(),
             )
             self._jobs[job.job_id] = job
             if self._current_job_id is None:
-                self._start(job)
+                self._start(job, on_start)
             else:
                 self._queue.append(job.job_id)
+        # Now, not when it ends: a run the server didn't outlive was in no
+        # history at all, and neither was anything queued behind it (#151).
+        self._save_history()
         return job
 
-    def _start(self, job: Job) -> None:
+    def _start(self, job: Job, on_start: Callable[[Job], None] | None) -> None:
+        # Every job shares this one event: still set from the last job's Stop,
+        # it would stop this one before its first track.
         self._cancel_event.clear()
+        if on_start is not None:
+            on_start(job)
         self._current_job_id = job.job_id
         job.status = "running"
         job.started_at = time.time()
 
-    def start_next(self) -> Job | None:
-        """Promote the next queued job, if nothing is running."""
+    def start_next(self, on_start: Callable[[Job], None] | None = None) -> Job | None:
+        """Promote the next queued job, if nothing is running and Stop didn't pause the queue."""
+        started = None
         with self._lock:
-            if self._current_job_id is not None:
+            if self._current_job_id is not None or self._paused:
                 return None
-            while self._queue:
+            while self._queue and started is None:
                 job = self._jobs.get(self._queue.popleft())
                 if job is not None and job.status == "queued":
-                    self._start(job)
-                    return job
-        return None
+                    self._start(job, on_start)
+                    started = job
+        if started is not None:
+            self._save_history()
+        return started
+
+    def last_ended(self) -> Job | None:
+        """The run that ended last, from the history too. Never one that was dropped from the queue."""
+        with self._lock:
+            ended = [job for job in self._jobs.values() if job.status in OVER and job.started_at]
+        return max(ended, key=lambda job: job.finished_at or job.started_at or 0, default=None)
+
+    def resume_queue(self, first: str | None = None, on_start: Callable[[Job], None] | None = None) -> Job | None:
+        """Let the queue go on, `first` at its head. Returns the job that started, if one could."""
+        with self._lock:
+            self._paused = False
+            if first is not None and first in self._queue:
+                self._queue.remove(first)
+                self._queue.appendleft(first)
+        return self.start_next(on_start)
 
     def queue_position(self, job_id: str) -> int:
         with self._lock:
@@ -235,27 +314,27 @@ class JobManager:
             except ValueError:
                 return 0
 
-    def complete_job(self, exit_code: int, counts: dict[str, int] | None = None) -> Job | None:
-        """Called by the job's own thread once every download has stopped."""
+    def complete_job(self, job_id: str, exit_code: int, counts: dict[str, int] | None = None,
+                     changes: list[dict[str, Any]] | None = None) -> Job | None:
+        """Called by the job's own thread once every download has stopped.
+
+        Only the current job can end. A call for any other is ignored (None):
+        it used to close whichever job was running at the time.
+        """
         counts = counts or {}
         finished = None
         with self._lock:
-            if self._current_job_id and self._current_job_id in self._jobs:
-                job = self._jobs[self._current_job_id]
-                if self._cancel_event.is_set():
-                    job.status = "cancelled"
-                elif exit_code == 0:
-                    job.status = "completed"
-                elif exit_code == 2:
-                    job.status = "partial"     # some tracks left to do
-                else:
-                    job.status = "failed"
+            if job_id == self._current_job_id and job_id in self._jobs:
+                job = self._jobs[job_id]
+                job.status = job_status(exit_code, cancelled=self._cancel_event.is_set())
                 job.exit_code = exit_code
                 job.done = int(counts.get("done", 0))
                 job.failed = int(counts.get("failed", 0))
                 job.pending = int(counts.get("pending", 0))
+                job.unavailable = int(counts.get("unavailable", 0))
                 job.total = int(counts.get("total", 0))
-                job.missing_tracks = job.failed + job.pending
+                job.new = int(counts.get("new", 0))
+                job.changes = changes
                 job.finished_at = time.time()
                 self._current_job_id = None
                 finished = job
@@ -263,7 +342,7 @@ class JobManager:
         return finished
 
     def cancel_job(self, job_id: str | None = None) -> bool:
-        """Stop the running job, or take a queued one off the queue.
+        """Stop the running job and pause the queue, or take a queued one off it.
 
         A running job stays current — status "cancelling" — until its thread
         has actually stopped and called complete_job(). Clearing it here, as
@@ -276,13 +355,14 @@ class JobManager:
             job = self._jobs[target]
             if target == self._current_job_id:
                 self._cancel_event.set()
+                self._paused = True
                 job.status = "cancelling"
             elif job.status == "queued":
                 try:
                     self._queue.remove(target)
                 except ValueError:
                     pass
-                job.status = "cancelled"
+                job.status = CANCELLED
                 job.finished_at = time.time()
             else:
                 return False
@@ -294,7 +374,8 @@ class JobManager:
             return self._jobs.get(job_id)
 
     def get_jobs(self) -> list[dict[str, Any]]:
+        """The newest first, without what each changed: that is asked for one at a time."""
         with self._lock:
-            return [j.to_dict() for j in sorted(
+            return [{k: v for k, v in j.to_dict().items() if k != "changes"} for j in sorted(
                 self._jobs.values(), key=lambda j: j.created_at, reverse=True
             )]

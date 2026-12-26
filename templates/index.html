@@ -1,53 +1,34 @@
+{% from "_brand.html" import brand -%}
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+{% include "_head.html" %}
 <title>Multi-MP3</title>
-<meta name="description" content="Keep Spotify, YouTube and SoundCloud playlists downloaded as clean MP3s.">
-<meta name="robots" content="noindex">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236fdae6' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3'/%3E%3C/svg%3E">
-<link rel="preload" href="/static/fonts/bricolage-grotesque-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/style.css">
+<meta name="description" content="Keep Spotify, Apple Music, YouTube and SoundCloud playlists downloaded as clean, tagged songs.">
 </head>
 <body>
-<!-- One icon set, drawn in one stroke (Lucide geometry, ISC licence). -->
-<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
-  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3"/></symbol>
-  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
-  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
-  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
-  <symbol id="i-loader" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.22-8.56"/></symbol>
-  <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></symbol>
-  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></symbol>
-  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
-  <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
-  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
-  <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></symbol>
-  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
-  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6M12 19h8"/></symbol>
-  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
-  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
-  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
-  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></symbol>
-  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/></symbol>
-  <symbol id="i-disc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></symbol>
-  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.3 21a2 2 0 0 0 3.4 0M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/></symbol>
-</svg>
+{% include "_icons.html" %}
 
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="topbar">
   <div class="topbar-inner">
-    <div class="brand"><svg class="icon" aria-hidden="true"><use href="#i-wave"/></svg>multi-mp3</div>
-    <div id="run-status" class="run-status" data-state="idle"><span class="dot"></span><span id="run-status-label">Idle</span></div>
+    {{ brand() }}
+    <div id="run-status" class="run-status" data-state="idle" role="status"><span class="dot"></span><span id="run-status-label">Idle</span></div>
     <nav class="tabs" role="tablist" aria-label="Sections">
       <button class="tab" role="tab" id="tab-links" aria-controls="panel-links" aria-selected="true">Links</button>
       <button class="tab" role="tab" id="tab-live" aria-controls="panel-live" aria-selected="false" tabindex="-1">Live</button>
-      <button class="tab" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Library<span id="failed-count" class="count" hidden></span></button>
+      <button class="tab" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Library<span id="failed-count" class="count" hidden><span aria-hidden="true"></span><span class="sr-only"></span></span></button>
       <button class="tab" role="tab" id="tab-history" aria-controls="panel-history" aria-selected="false" tabindex="-1">History</button>
       <button class="tab" role="tab" id="tab-system" aria-controls="panel-system" aria-selected="false" tabindex="-1">System</button>
     </nav>
+  </div>
+  <div id="offline" class="offline" role="status" hidden>
+    <div>
+      <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
+      <strong id="offline-what"></strong> <span id="offline-more" class="muted"></span>
+      <button id="btn-offline" class="btn btn-sm" type="button">Try now</button>
+    </div>
   </div>
 </header>
 
@@ -56,22 +37,22 @@
 <main id="main">
 
 <!-- ── Links ── -->
-<section id="panel-links" role="tabpanel" aria-labelledby="tab-links">
+<section id="panel-links" role="tabpanel" tabindex="0" aria-labelledby="tab-links">
   <div class="panel-head">
     <h1>Links</h1>
-    <p class="lede">The playlists you keep downloaded. Switch one off to skip it without losing it; every run only fetches what's missing.</p>
+    <p class="lede">The playlists you keep downloaded, from Spotify, Apple Music, YouTube and SoundCloud. Switch one off to skip it without losing it. Run downloads just that one; every run only fetches what's missing.</p>
   </div>
 
   <form id="add-link" class="add-link" autocomplete="off">
     <label for="add-url" class="sr-only">Playlist link</label>
-    <input id="add-url" type="url" placeholder="Paste a Spotify, YouTube or SoundCloud playlist link" required>
-    <label for="add-label" class="sr-only">Label (optional)</label>
-    <input id="add-label" type="text" placeholder="Label (optional)">
-    <button class="btn" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add</button>
+    <textarea id="add-url" rows="1" inputmode="url" spellcheck="false" autocapitalize="off" placeholder="Paste a playlist link" aria-describedby="add-error" required></textarea>
+    <button id="btn-check" class="btn" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>Check</span></button>
+    <p id="add-error" class="add-error" role="alert"></p>
   </form>
+  <section id="add-found" class="add-found" aria-label="What the link leads to" hidden></section>
 
   <div id="link-list" class="link-list" role="list" aria-label="Playlists"></div>
-  <p id="links-empty" class="empty" hidden>No links yet. Paste a playlist link above.</p>
+  <div id="links-empty" hidden></div>
 
   <details id="raw-editor" class="raw-editor">
     <summary>Edit links.txt as text</summary>
@@ -79,35 +60,91 @@
     <textarea id="links-input" spellcheck="false"></textarea>
     <div class="raw-actions">
       <button id="raw-save" class="btn btn-sm" type="button">Save text</button>
+      <span id="raw-state" class="raw-state" role="status"></span>
+      <button id="raw-undo" class="btn btn-sm" type="button" hidden>Put my text back</button>
       <span id="parse-preview" class="parse-preview"></span>
     </div>
   </details>
 
   <div id="env-warnings"></div>
 
-  <div class="run-bar">
-    <fieldset id="provider-chips">
-      <legend>From</legend>
-    </fieldset>
-    <fieldset class="segmented" title="Every provider runs at the same time. Balanced and Fast download several tracks at once under a rate limiter that pauses the moment SoundCloud or YouTube push back; Careful does one track at a time.">
-      <legend class="sr-only">Speed</legend>
-      <label><input type="radio" name="speed" value="careful"><span>Careful</span></label>
-      <label><input type="radio" name="speed" value="balanced" checked><span>Balanced</span></label>
-      <label><input type="radio" name="speed" value="fast"><span>Fast</span></label>
-    </fieldset>
+  <p id="songs-in" class="songs-in" hidden>Songs are saved in <strong id="songs-folder"></strong></p>
+  <div id="run-bar" class="run-bar">
+    <div id="run-old" class="run-old" hidden>
+      <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span id="run-old-text" role="status"></span>
+      <button id="btn-update-old" type="button">Update it</button>
+    </div>
+    <div id="run-options" class="run-options" hidden>
+      <div class="run-option">
+        <strong id="opt-from">Only from</strong>
+        <div id="provider-chips" role="group" aria-labelledby="opt-from"></div>
+      </div>
+      <div class="run-option">
+        <strong id="opt-speed">Speed</strong>
+        <div class="segmented" role="radiogroup" aria-labelledby="opt-speed" aria-describedby="speed-caption">
+          <label><input type="radio" name="speed" value="careful"><span>Careful</span></label>
+          <label><input type="radio" name="speed" value="balanced" checked><span>Balanced</span></label>
+          <label><input type="radio" name="speed" value="fast"><span>Fast</span></label>
+        </div>
+        <span id="speed-caption" class="muted"></span>
+      </div>
+      <div class="run-option">
+        <strong id="opt-format">Format</strong>
+        <div class="segmented" role="radiogroup" aria-labelledby="opt-format" aria-describedby="format-caption">
+          <label><input type="radio" name="format" value="m4a"><span>AAC</span></label>
+          <label><input type="radio" name="format" value="mp3"><span>MP3</span></label>
+        </div>
+        <span id="format-caption" class="muted"></span>
+      </div>
+      <div id="run-quality" class="run-option" hidden>
+        <strong id="opt-quality">Quality</strong>
+        <div class="segmented" role="radiogroup" aria-labelledby="opt-quality" aria-describedby="quality-caption">
+          <label><input type="radio" name="quality" value="small"><span>Small</span></label>
+          <label><input type="radio" name="quality" value="standard"><span>Standard</span></label>
+          <label><input type="radio" name="quality" value="best"><span>Best</span></label>
+        </div>
+        <span id="quality-caption" class="muted"></span>
+      </div>
+    </div>
+    <div id="run-preview" class="run-options run-preview" role="group" aria-labelledby="preview-heading" hidden>
+      <div class="preview-head">
+        <h2 id="preview-heading" tabindex="-1">What this run would do</h2>
+        <button id="btn-preview-close" class="icon-btn" type="button" aria-label="Close preview"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </div>
+      <p id="preview-summary" class="muted" role="status"></p>
+      <div id="preview-rows"></div>
+    </div>
+    <button id="run-settings" class="run-settings" type="button" aria-expanded="false" aria-controls="run-options" title="Change which services, how fast and in what format">
+      <span><strong id="run-settings-main"></strong> <span id="run-settings-from" class="muted"></span></span>
+      <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
+    </button>
+    <button id="btn-preview" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg>Preview</button>
     <button id="btn-start" class="btn btn-primary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span class="btn-lines"><span id="btn-start-label">Download</span> <span id="btn-start-from" class="btn-from"></span></span></button>
   </div>
 </section>
 
 <!-- ── Live ── -->
-<section id="panel-live" role="tabpanel" aria-labelledby="tab-live" hidden>
+<section id="panel-live" role="tabpanel" tabindex="0" aria-labelledby="tab-live" hidden>
   <div class="panel-head">
-    <h1>Live</h1>
+    <h1 id="live-heading" tabindex="-1">Live</h1>
     <div class="actions">
-      <button id="btn-cancel" class="btn btn-ghost-danger" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>Stop run</button>
+      <button id="btn-cancel" class="btn btn-ghost-danger" type="button" disabled hidden><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>Stop run</button>
     </div>
+    <p id="last-run" class="lede" hidden></p>
   </div>
   <div id="queue" class="queue" hidden></div>
+  <div id="run-end" class="run-end" hidden>
+    <svg id="run-end-icon" class="icon" aria-hidden="true"><use href="#i-check"/></svg>
+    <div>
+      <h2 id="run-end-title"></h2>
+      <p id="run-end-text"></p>
+      <p id="run-end-when" class="muted"></p>
+    </div>
+    <div id="run-end-actions" class="run-end-actions">
+      <button id="btn-show-failed" class="btn btn-ghost" type="button">Show failed</button>
+      <button id="btn-retry-run" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Retry failed</button>
+    </div>
+  </div>
   <div id="run-advice"></div>
   <div id="provider-accordion"><p class="empty">Nothing running. Start a download from Links.</p></div>
   <details class="run-log">
@@ -117,29 +154,39 @@
 </section>
 
 <!-- ── Library ── -->
-<section id="panel-library" role="tabpanel" aria-labelledby="tab-library" hidden>
+<section id="panel-library" role="tabpanel" tabindex="0" aria-labelledby="tab-library" hidden>
   <div class="panel-head">
-    <h1>Library</h1>
+    <h1 id="library-heading" tabindex="-1">Library</h1>
     <span id="lib-totals" class="muted"></span>
     <div class="lib-tools">
+      <fieldset class="segmented" aria-describedby="lib-speed-caption">
+        <legend class="sr-only">Speed</legend>
+        <label><input type="radio" name="lib-speed" value="careful"><span>Careful</span></label>
+        <label><input type="radio" name="lib-speed" value="balanced" checked><span>Balanced</span></label>
+        <label><input type="radio" name="lib-speed" value="fast"><span>Fast</span></label>
+      </fieldset>
       <label for="lib-search" class="sr-only">Search playlists</label>
       <input id="lib-search" type="search" placeholder="Search playlists">
       <button id="btn-report" class="btn btn-ghost" type="button" aria-expanded="false" aria-controls="failed-report"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span id="btn-report-label">Failed tracks</span></button>
+      <button id="btn-matches" class="btn btn-ghost" type="button" aria-expanded="false" aria-controls="match-list" hidden><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span></span></button>
       <button id="btn-reset-all" class="btn btn-ghost-danger" type="button"><svg class="icon" aria-hidden="true"><use href="#i-rotate"/></svg>Reset all</button>
     </div>
   </div>
+  <p id="lib-caption" class="muted"><span id="lib-speed-caption"></span> Resume downloads what is still to do, Check for new looks for songs added since, and Retry failed tries the failed and unavailable ones again.</p>
+  <div id="first-steps" class="first-steps" hidden></div>
   <div id="failed-report" class="report" hidden></div>
+  <div id="match-list" class="report" hidden></div>
   <div id="file-list"><p class="empty">Loading…</p></div>
 </section>
 
 <!-- ── History ── -->
-<section id="panel-history" role="tabpanel" aria-labelledby="tab-history" hidden>
+<section id="panel-history" role="tabpanel" tabindex="0" aria-labelledby="tab-history" hidden>
   <div class="panel-head"><h1>History</h1></div>
   <div id="history-list"><p class="empty">Loading…</p></div>
 </section>
 
 <!-- ── System ── -->
-<section id="panel-system" role="tabpanel" aria-labelledby="tab-system" hidden>
+<section id="panel-system" role="tabpanel" tabindex="0" aria-labelledby="tab-system" hidden>
   <div class="panel-head"><h1>System</h1></div>
 
   <div class="sys-block">
@@ -159,14 +206,44 @@
     <p>Get told when a run finishes. In this browser, or on your phone through <a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a> or a Discord webhook — set <code>NOTIFY_URL</code> in <code>.env</code>.</p>
     <div class="sys-actions">
       <button id="btn-notify-permission" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg><span>Allow browser notifications</span></button>
-      <button id="btn-test-notify" class="btn" type="button">Send a test to NOTIFY_URL</button>
+      <button id="btn-test-notify" class="btn" type="button" aria-describedby="notify-result">Send a test message</button>
       <span id="notify-result" class="result" role="status"></span>
     </div>
   </div>
 
   <div class="sys-block">
+    <h2>Volume levelling</h2>
+    <p id="level-text">Loading…</p>
+    <div class="sys-actions">
+      <button id="btn-unlevel" class="btn" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-rotate"/></svg>Remove levelling</button>
+      <span id="level-result" class="result" role="status"></span>
+    </div>
+  </div>
+
+  <div class="sys-block">
+    <h2>Removed songs</h2>
+    <p id="removed-text">Loading…</p>
+    <div id="removed-some" hidden>
+      <details>
+        <summary>Show the folders</summary>
+        <ul id="removed-folders" class="removed-folders"></ul>
+      </details>
+      <p id="removed-ask">Delete the ones that left their playlist longer ago than:</p>
+      <div class="sys-actions">
+        <fieldset class="segmented" aria-labelledby="removed-ask">
+          <label><input type="radio" name="removed-age" value="30"><span>30 days</span></label>
+          <label><input type="radio" name="removed-age" value="90" checked><span>90 days</span></label>
+          <label><input type="radio" name="removed-age" value="365"><span>1 year</span></label>
+        </fieldset>
+        <button id="btn-empty-removed" class="btn btn-ghost-danger" type="button"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span>Delete</span></button>
+      </div>
+    </div>
+    <span id="removed-result" class="result" role="status"></span>
+  </div>
+
+  <div class="sys-block">
     <h2>Housekeeping</h2>
-    <p>Removes leftovers: finished jobs' input files, spotdl error lists older than 30 days, and downloads interrupted part-way. Your music and progress records are never touched.</p>
+    <p>Removes leftovers: finished jobs' input files, spotdl error lists older than 30 days, and downloads interrupted more than six hours ago. Your music and progress records are never touched.</p>
     <div class="sys-actions">
       <button id="btn-cleanup" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>Clean up leftovers</button>
       <span id="cleanup-result" class="result" role="status"></span>
@@ -176,9 +253,12 @@
 
 </main>
 
-<div id="toasts" class="toasts" aria-live="polite"></div>
+<div class="toasts">
+  <div id="errors" role="alert"></div>
+  <div id="toasts" aria-live="polite"></div>
+</div>
 
-<dialog id="confirm" aria-labelledby="confirm-title">
+<dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-body">
   <form method="dialog">
     <h2 id="confirm-title"></h2>
     <p id="confirm-body"></p>
@@ -189,7 +269,7 @@
   </form>
 </dialog>
 
-<script>
+<script nonce="{{ nonce }}">
 'use strict';
 
 // ── Small helpers ───────────────────────────────────────────────────────
@@ -229,29 +309,65 @@ async function api(path, opts = {}) {
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(opts.body);
   }
-  const r = await fetch(path, init);
+  let r;
+  try { r = await fetch(path, init); } catch (_) {     // the browser's own words: "Failed to fetch"
+    throw new Error('Can’t reach the server. Check that the app is still running.');
+  }
   let data = null;
   try { data = await r.json(); } catch (_) { /* empty body */ }
   if (!r.ok) {
-    const err = new Error((data && data.detail) || `Request failed (${r.status})`);
+    const err = new Error(r.status === 401 ? 'You’re signed out. Reload the page to sign in again.'
+      : (data && typeof data.detail === 'string' && data.detail) || `Something went wrong in the app (error ${r.status}). If it keeps happening, the window it runs in says why.`);
     err.status = r.status;
+    err.data = data;
     throw err;
   }
   return data;
 }
 
+// What went wrong stays until it is closed: 8 seconds was too short to read a long
+// one, and the only place it was said (#205).
 function toast(message, kind) {
-  const el = mk('div', 'toast' + (kind ? ' ' + kind : ''), message);
-  $('toasts').appendChild(el);
-  setTimeout(() => el.remove(), kind === 'bad' ? 8000 : 5000);
+  const root = $(kind === 'bad' ? 'errors' : 'toasts');
+  for (const old of [...root.children]) if (old.firstChild.textContent === message) old.remove();
+  const el = mk('div', 'toast' + (kind ? ' ' + kind : ''));
+  el.appendChild(mk('span', '', message));
+  if (kind === 'bad') {
+    const close = mk('button', 'icon-btn');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Close this message');
+    close.appendChild(icon('x'));
+    close.addEventListener('click', () => el.remove());
+    el.appendChild(close);
+    while (root.children.length > 2) root.firstChild.remove();
+  } else {
+    setTimeout(() => el.remove(), 5000);
+  }
+  root.appendChild(el);
 }
-function announce(message) { setText($('announcer'), message); }
+// Emptied first: the same words twice in a row are no change, and weren't said again.
+let announceTimer = null;
+function announce(message) {
+  $('announcer').textContent = '';
+  clearTimeout(announceTimer);
+  announceTimer = setTimeout(() => { $('announcer').textContent = message; }, 60);
+}
+function extLink(href, text, cls) {
+  const a = mk('a', cls || '', text);
+  a.href = href;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  return a;
+}
 
 function confirmDialog({ title, body, ok = 'OK' }) {
   const dlg = $('confirm');
   setText($('confirm-title'), title);
   setText($('confirm-body'), body);
   setText($('confirm-ok'), ok);
+  // The dialog keeps the last answer. Escape doesn't give a new one, so after one
+  // OK, closing the next question with it counted as OK too (#147).
+  dlg.returnValue = '';
   return new Promise(resolve => {
     dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok'), { once: true });
     dlg.showModal();
@@ -265,13 +381,25 @@ function fmtBytes(n) {
 }
 function fmtDuration(sec) {
   if (sec == null || sec < 0) return '—';
-  if (sec < 60) return Math.round(sec) + 's';
-  const m = Math.floor(sec / 60), s = Math.round(sec % 60);
+  // Rounded before it is split: rounding what's left over printed "1m 60s".
+  sec = Math.round(sec);
+  if (sec < 60) return sec + 's';
+  const m = Math.floor(sec / 60), s = sec % 60;
   return m < 60 ? `${m}m ${String(s).padStart(2, '0')}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 function fmtClock(ms) {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+// What the service said, out of yt-dlp's "ERROR: [soundcloud] 123: Unable to …: HTTP Error 429: Too Many Requests"
+function saidWhy(reason) {
+  const http = /HTTP Error (\d+)(?:: ([A-Za-z ]+))?/.exec(reason || '');
+  const text = http ? http.slice(1).filter(Boolean).join(' ').trim() : (reason || '').replace(/^ERROR: /, '').replace(/^\[[^\]]+\] [^:\s]+: /, '');
+  return text ? ` (${text.length > 80 ? text.slice(0, 79) + '…' : text})` : '';
+}
+function fmtWhen(seconds) {
+  const d = new Date(seconds * 1000), year = d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
+  return d.toLocaleString([], { month: 'short', day: 'numeric', year, hour: 'numeric', minute: '2-digit' });
 }
 function plural(n, word) { return `${n} ${word}${n === 1 ? '' : 's'}`; }
 function shortUrl(url) {
@@ -298,12 +426,16 @@ const PROVIDER_BRANDS = {
     label: 'SoundCloud', color: '#FF5500',
     path: 'M23.999 14.165c-.052 1.796-1.612 3.169-3.4 3.169h-8.18a.68.68 0 0 1-.675-.683V7.862a.747.747 0 0 1 .452-.724s.75-.513 2.333-.513a5.364 5.364 0 0 1 2.763.755 5.433 5.433 0 0 1 2.57 3.54c.282-.08.574-.121.868-.12.884 0 1.73.358 2.347.992s.948 1.49.922 2.373ZM10.721 8.421c.247 2.98.427 5.697 0 8.672a.264.264 0 0 1-.53 0c-.395-2.946-.22-5.718 0-8.672a.264.264 0 0 1 .53 0ZM9.072 9.448c.285 2.659.37 4.986-.006 7.655a.277.277 0 0 1-.55 0c-.331-2.63-.256-5.02 0-7.655a.277.277 0 0 1 .556 0Zm-1.663-.257c.27 2.726.39 5.171 0 7.904a.266.266 0 0 1-.532 0c-.38-2.69-.257-5.21 0-7.904a.266.266 0 0 1 .532 0Zm-1.647.77a26.108 26.108 0 0 1-.008 7.147a.272.272 0 0 1-.542 0a27.955 27.955 0 0 1 0-7.147a.275.275 0 0 1 .55 0Zm-1.67 1.769c.421 1.865.228 3.5-.029 5.388a.257.257 0 0 1-.514 0c-.21-1.858-.398-3.549 0-5.389a.272.272 0 0 1 .543 0Zm-1.655-.273c.388 1.897.26 3.508-.01 5.412-.026.28-.514.283-.54 0-.244-1.878-.347-3.54-.01-5.412a.283.283 0 0 1 .56 0Zm-1.668.911c.4 1.268.257 2.292-.026 3.572a.257.257 0 0 1-.514 0c-.241-1.262-.354-2.312-.023-3.572a.283.283 0 0 1 .563 0Z',
   },
+  applemusic: {
+    label: 'Apple Music', color: '#FA243C',
+    path: 'M23.994 6.124a9.23 9.23 0 00-.24-2.19c-.317-1.31-1.062-2.31-2.18-3.043a5.022 5.022 0 00-1.877-.726 10.496 10.496 0 00-1.564-.15c-.04-.003-.083-.01-.124-.013H5.986c-.152.01-.303.017-.455.026-.747.043-1.49.123-2.193.4-1.336.53-2.3 1.452-2.865 2.78-.192.448-.292.925-.363 1.408-.056.392-.088.785-.1 1.18 0 .032-.007.062-.01.093v12.223c.01.14.017.283.027.424.05.815.154 1.624.497 2.373.65 1.42 1.738 2.353 3.234 2.801.42.127.856.187 1.293.228.555.053 1.11.06 1.667.06h11.03a12.5 12.5 0 001.57-.1c.822-.106 1.596-.35 2.295-.81a5.046 5.046 0 001.88-2.207c.186-.42.293-.87.37-1.324.113-.675.138-1.358.137-2.04-.002-3.8 0-7.595-.003-11.393zm-6.423 3.99v5.712c0 .417-.058.827-.244 1.206-.29.59-.76.962-1.388 1.14-.35.1-.706.157-1.07.173-.95.045-1.773-.6-1.943-1.536a1.88 1.88 0 011.038-2.022c.323-.16.67-.25 1.018-.324.378-.082.758-.153 1.134-.24.274-.063.457-.23.51-.516a.904.904 0 00.02-.193c0-1.815 0-3.63-.002-5.443a.725.725 0 00-.026-.185c-.04-.15-.15-.243-.304-.234-.16.01-.318.035-.475.066-.76.15-1.52.303-2.28.456l-2.325.47-1.374.278c-.016.003-.032.01-.048.013-.277.077-.377.203-.39.49-.002.042 0 .086 0 .13-.002 2.602 0 5.204-.003 7.805 0 .42-.047.836-.215 1.227-.278.64-.77 1.04-1.434 1.233-.35.1-.71.16-1.075.172-.96.036-1.755-.6-1.92-1.544-.14-.812.23-1.685 1.154-2.075.357-.15.73-.232 1.108-.31.287-.06.575-.116.86-.177.383-.083.583-.323.6-.714v-.15c0-2.96 0-5.922.002-8.882 0-.123.013-.25.042-.37.07-.285.273-.448.546-.518.255-.066.515-.112.774-.165.733-.15 1.466-.296 2.2-.444l2.27-.46c.67-.134 1.34-.27 2.01-.403.22-.043.442-.088.663-.106.31-.025.523.17.554.482.008.073.012.148.012.223.002 1.91.002 3.822 0 5.732z',
+  },
   spotify: {
     label: 'Spotify', color: '#1DB954',
     path: 'M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z',
   },
 };
-const PROVIDER_ORDER = ['youtube', 'soundcloud', 'spotify'];
+const PROVIDER_ORDER = ['youtube', 'soundcloud', 'spotify', 'applemusic'];
 
 function brandMark(p, size) {
   const b = PROVIDER_BRANDS[p];
@@ -357,19 +489,46 @@ document.querySelector('.tabs').addEventListener('keydown', e => {
 
 // ── Run status, queue, setup warnings ───────────────────────────────────
 
-const STATUS_LABEL = {
-  idle: 'Idle', running: 'Downloading', stopping: 'Stopping…', queued: 'Queued',
-  completed: 'All done', partial: 'Finished — tracks left', failed: 'Run failed', cancelled: 'Stopped',
+// Every state there is: what a run, a playlist and a track in it are called,
+// and the icon. An empty playlist word is one that is counted out where it is
+// shown ("12 left"). style.css colours them by the same names; the server's
+// words for a finished run are FINISHED in job_manager.py.
+const STATES = {
+  idle: { run: 'Idle' },
+  queued: { run: 'Queued' },
+  pending: { icon: 'clock', playlist: 'Queued', track: 'To do' },
+  running: { icon: 'loader', run: 'Downloading', playlist: 'Downloading' },
+  downloading: { icon: 'loader', track: 'Downloading' },
+  retrying: { icon: 'refresh', track: 'Retrying' },
+  stopping: { run: 'Stopping…' },
+  cancelling: { run: 'Stopping…' },       // the server's word for it, in History
+  completed: { icon: 'check', run: 'All done', playlist: 'Done' },
+  downloaded: { icon: 'check', track: 'Downloaded' },
+  partial: { icon: 'alert', run: 'Finished — tracks to do', playlist: '' },
+  cancelled: { icon: 'stop', run: 'Stopped', playlist: '' },
+  interrupted: { run: 'Stopped when the server restarted' },
+  offline: { run: 'Disconnected' },
+  failed: { icon: 'x', run: 'Run failed', playlist: 'Failed', track: 'Failed' },
+  unavailable: { icon: 'ban', track: 'Unavailable' },
+  ignored: { icon: 'ban', track: 'Ignored' },
+  gone: { icon: 'ban', playlist: 'Gone — files kept' },
 };
+function runWord(state) { return (STATES[state] || {}).run; }
+function trackState(t) { return STATES[t.status] || STATES.pending; }
 let runState = 'idle';
+// The top bar says what is true now. "Run failed" stood there for days, with nothing
+// to say which run (#208): a minute, and then it is up to the Live tab.
+let resultUntil = 0;
+// Stopping counts: the run still owns its files until the server says it ended.
+function isBusy() { return runState === 'running' || runState === 'stopping'; }
 function setRunStatus(state) {
   runState = state;
   const el = $('run-status');
   setAttr(el, 'data-state', state);
-  setText($('run-status-label'), STATUS_LABEL[state] || state);
-  const busy = state === 'running' || state === 'stopping';
+  setText($('run-status-label'), runWord(state) || state);
   $('btn-cancel').disabled = state !== 'running';
-  $('btn-reset-all').disabled = busy;
+  $('btn-cancel').hidden = !isBusy();         // with nothing to stop it only took the place of the result
+  $('btn-reset-all').disabled = isBusy();
   renderStartButton();
 }
 
@@ -377,46 +536,109 @@ let lastStatus = null;
 let attachedJobId = null;
 let firstPoll = true;
 
+// The server stopped, or the login is over. The page went on saying "Downloading",
+// with nothing moving on it (#152). One miss is nothing: a phone changing networks.
+let missed = 0;
+let seenAt = null;
+function lostServer(e) {
+  missed += 1;
+  if (missed < 2 && e.status !== 401) return;
+  const signedOut = e.status === 401;
+  const from = seenAt ? ` What you see is from ${seenAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : '';
+  setText($('offline-what'), signedOut ? 'You’re signed out.' : e.status ? 'The server answers with an error.' : 'Can’t reach the server.');
+  setText($('offline-more'), (signedOut ? 'Reload the page to sign in again.' : 'Trying again every few seconds.') + from);
+  setText($('btn-offline'), signedOut ? 'Reload' : 'Try now');
+  $('offline').hidden = false;
+  if (runState !== 'offline') setRunStatus('offline');
+}
+$('btn-offline').addEventListener('click', async () => {
+  if ($('btn-offline').textContent === 'Reload') { location.reload(); return; }
+  $('btn-offline').disabled = true;
+  await keepPolling();
+  $('btn-offline').disabled = false;
+  if ($('offline').hidden) document.querySelector('.tab[aria-selected="true"]').focus();     // it went away under the keyboard
+});
+
 async function pollStatus() {
   let s;
-  try { s = await api('/api/status'); } catch (_) { return; }
+  const asked = attachedJobId;
+  try { s = await api('/api/status'); } catch (e) { lostServer(e); return; }
+  missed = 0;
+  seenAt = new Date();
+  $('offline').hidden = true;
+  // A stream that got an answer it didn't like (a login that ended) never tries again
+  if (es && es.readyState === EventSource.CLOSED && runState === 'offline') attachedJobId = null;
   lastStatus = s;
   renderEnvWarnings(s);
-  renderQueue(s.queue || []);
+  setText($('songs-folder'), s.songs_folder);
+  document.querySelectorAll('.steps strong').forEach(el => setText(el, s.songs_folder));
+  renderNoLinks();
+  renderOldYtdlp();
+  initSound(s);
+  renderQueue(s.queue || [], s.queue_paused);
+  renderRunEndTime();
+  // Opened on System, that tab draws before the first poll has answered.
+  if (!$('panel-system').hidden) renderNotifyButton();
   if (s.running) {
     setRunStatus(s.current_status === 'cancelling' ? 'stopping' : 'running');
     if (s.current_job_id !== attachedJobId) {
       // A refreshed page, or the next queued job starting: replay its events.
       attachToJob(s.current_job_id, { switchTab: firstPoll && !START_TAB });
     }
-  } else if (runState === 'running' || runState === 'stopping') {
+  } else if (isBusy() || runState === 'offline') {
     // Finished while the stream was down; the History tab has the outcome.
     setRunStatus('idle');
+  } else if (Date.now() > resultUntil) {
+    setRunStatus('idle');
+  }
+  renderLastRun(s);
+  // A page that was refreshed or asleep: show the last run again, while the server has its
+  // log (#155). Not on an answer from before Start was pressed, which knows only the old one.
+  if (!s.running && s.last_job_id && s.last_job_id !== attachedJobId && attachedJobId === asked && !launching) {
+    attachToJob(s.last_job_id, { past: true });
   }
   firstPoll = false;
 }
 
-let envKey = '';
-function renderEnvWarnings(s) {
-  const warnings = [];
-  if (!s.spotdl) warnings.push('spotdl isn’t installed, so Spotify links will fail. It lives in its own environment: run setup again, or set SPOTDL_BIN.');
-  if (!s.deno) warnings.push('deno wasn’t found, so YouTube downloads will fail with HTTP 403. Install it with “pip install deno”.');
-  const key = warnings.join('|');
-  if (key === envKey) return;
-  envKey = key;
-  const root = $('env-warnings');
+// Every 3 s while somebody looks or a run is on. A tab nobody sees, on a phone in
+// a pocket too, asked just as often around the clock.
+let pollRound = 0;
+async function keepPolling() {
+  const round = ++pollRound;          // a new start ends the old one, also halfway through an answer
+  await pollStatus();
+  const wait = document.visibilityState === 'visible' || isBusy() ? 3000 : 30000;
+  setTimeout(() => { if (round === pollRound) keepPolling(); }, wait);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') keepPolling();
+});
+
+// The server writes the sentence and says what goes with it (maintenance.notice).
+function showNotices(root, list) {
   root.textContent = '';
-  for (const w of warnings) {
+  for (const { message, action } of list || []) {
     const n = mk('p', 'notice');
-    n.appendChild(icon('alert'));
-    n.appendChild(mk('span', '', w));
+    const body = mk('span', '', message);
+    if (action === 'system') {
+      const go = mk('a', '', 'Open System');
+      go.href = '#system';
+      body.append(' ', go);
+    }
+    n.append(icon('alert'), body);
     root.appendChild(n);
   }
 }
+let envKey = '';
+function renderEnvWarnings(s) {
+  const key = JSON.stringify(s.notices);
+  if (key === envKey) return;
+  envKey = key;
+  showNotices($('env-warnings'), s.notices);
+}
 
 let queueKey = '';
-function renderQueue(queue) {
-  const key = queue.map(q => q.job_id).join(',');
+function renderQueue(queue, paused) {
+  const key = queue.map(q => q.job_id).join(',') + (paused ? ' paused' : '');
   if (key === queueKey) return;
   queueKey = key;
   const root = $('queue');
@@ -424,11 +646,24 @@ function renderQueue(queue) {
   root.hidden = !queue.length;
   if (!queue.length) return;
   root.appendChild(mk('h2', '', 'Up next'));
+  if (paused) {
+    const row = mk('div', 'queue-paused');
+    row.appendChild(mk('span', '', 'Paused, because you stopped the run.'));
+    const go = mk('button', 'btn btn-sm', 'Resume');
+    go.type = 'button';
+    go.addEventListener('click', () => launchOnce(go, async () => {
+      try { await api('/api/queue/resume', { method: 'POST' }); } catch (e) { toast(e.message, 'bad'); return; }
+      $('live-heading').focus();      // the button goes away with the pause
+      await pollStatus();
+    }));
+    row.appendChild(go);
+    root.appendChild(row);
+  }
   queue.forEach((q, i) => {
     const row = mk('div', 'queue-item');
     row.appendChild(mk('span', 'num', String(i + 1)));
     const providers = q.providers.map(p => (PROVIDER_BRANDS[p] || {}).label || p).join(', ');
-    row.appendChild(mk('span', '', `${plural(q.links, 'playlist')} · ${providers} · ${q.speed}`));
+    row.appendChild(mk('span', '', `${plural(q.links, 'playlist')} · ${providers} · ${speedName(q.speed)}`));
     const rm = mk('button', 'icon-btn');
     rm.type = 'button';
     rm.setAttribute('aria-label', `Remove queued run ${i + 1}`);
@@ -445,11 +680,16 @@ function renderQueue(queue) {
 // ── Links ───────────────────────────────────────────────────────────────
 
 let linkEntries = [];
-let lastParsed = { total: 0, spotify: 0, soundcloud: 0, youtube: 0 };
+let lastParsed = { total: 0 };
 
+// Which links.txt the list and the text box were made from. A save names it, and
+// the server refuses one made from an older file.
+let linksVersion = '';
+let rawVersion = '';
 function applyLinksData(d) {
   linkEntries = d.entries || [];
-  if (!rawDirty) $('links-input').value = d.text || '';
+  linksVersion = d.version;
+  if (!rawDirty) { $('links-input').value = d.text || ''; rawVersion = d.version; }
   lastParsed = d.parsed || lastParsed;
   renderParsePreview();
   renderChips();
@@ -463,35 +703,137 @@ async function loadLinks() {
 
 let saveSeq = 0;
 let rerenderOnSave = false;
-async function saveEntries({ rerender } = {}) {
+let saving = Promise.resolve();
+function saveEntries({ rerender } = {}) {
   // The chips and the start button follow a switch or a removal at once,
   // not a server round trip later.
   renderChips();
   renderStartButton();
   const seq = ++saveSeq;
   rerenderOnSave = rerenderOnSave || !!rerender;
+  // One at a time: each save is checked against the file the last one left.
+  saving = saving.then(async () => {
+    if (seq !== saveSeq) return;     // a later click sends this edit too
+    const sent = linkEntries.slice();
+    try {
+      const d = await api('/api/links', { method: 'PUT', body: { version: linksVersion,
+        entries: sent.map(e => ({ line: e.line, url: e.url, label: e.label, enabled: e.enabled, markdown: e.markdown })),
+      } });
+      if (seq !== saveSeq) {
+        // Clicked again meanwhile: showing this answer would undo that click.
+        // Only the file's new line numbers count, for the save that follows.
+        linksVersion = d.version;
+        let i = 0;
+        for (const e of sent) if (d.entries[i] && e.url.includes(d.entries[i].url)) e.line = d.entries[i++].line;
+        return;
+      }
+      const typed = rawDirty ? $('links-input').value : null;
+      if (typed !== null) setRawDirty(false);
+      applyLinksData(d);
+      if (typed !== null) {
+        // The list and the box are one file: saving the older text later (Download
+        // does it by itself) would undo this change without a word.
+        replacedText = typed;
+        renderRawState();
+        toast('The text box shows links.txt again, with this change. Your unsaved text is kept: “Put my text back” is under the box.');
+      }
+      if (rerenderOnSave) { rerenderOnSave = false; renderLinks(); }
+      return true;
+    } catch (e) {
+      if (e.status !== 409) { toast('Couldn’t save links: ' + e.message, 'bad'); return; }
+      applyLinksData(e.data);
+      renderLinks();
+      toast('links.txt was changed somewhere else, so nothing was saved. The list now shows that file: make your change again.', 'bad');
+    }
+  });
+  return saving;
+}
+
+// ── The first run (#32) ─────────────────────────────────────────────────
+// The same three steps twice: in Links while it is empty, and once in the Library
+// when the first songs are there. Only for who began here with nothing: the flag is
+// set by the empty list, so nobody's existing library gets the card.
+
+function buildSteps(at) {
+  const list = mk('ol', 'steps');
+  const step = (n, name, title, text) => {
+    const li = mk('li', n < at ? 'done' : n === at ? 'now' : '');
+    if (n === at) li.setAttribute('aria-current', 'step');
+    const head = mk('h2');
+    head.append(icon(n < at ? 'check' : name), mk('span', '', title));
+    if (n < at) head.appendChild(mk('span', 'sr-only', ' (done)'));
+    li.append(head, text);
+    list.appendChild(li);
+    return li;
+  };
+  const logos = mk('div', 'steps-logos');
+  for (const p of PROVIDER_ORDER) {
+    const logo = brandMark(p, 20);
+    logo.setAttribute('role', 'img');
+    logo.setAttribute('aria-label', PROVIDER_BRANDS[p].label);
+    logo.removeAttribute('aria-hidden');
+    logos.appendChild(logo);
+  }
+  step(1, 'plus', 'Paste a playlist', mk('p', '', 'The share link of a playlist or an album. A private playlist has to be shared first.')).appendChild(logos);
+  const where = mk('p', '', 'Each playlist becomes a folder of numbered, tagged songs in ');
+  where.append(mk('strong', '', (lastStatus && lastStatus.songs_folder) || 'your songs folder'), '. Later runs only fetch what’s new.');
+  step(2, 'down', 'Download it', where);
+  step(3, 'phone', 'Put it on your iPhone', mk('p', '', 'Drag the folder into CopyTrans. Apple Music shows the playlist as an album, in the right order.'));
+  return list;
+}
+
+function firstRun(set) {
   try {
-    const d = await api('/api/links', { method: 'PUT', body: {
-      entries: linkEntries.map(e => ({ line: e.line, url: e.url, label: e.label, enabled: e.enabled, markdown: e.markdown })),
-    } });
-    // A quicker second click is already on its way with this edit in it too;
-    // applying this older answer would undo that click on screen.
-    if (seq !== saveSeq) return;
-    applyLinksData(d);
-    if (rerenderOnSave) { rerenderOnSave = false; renderLinks(); }
-  } catch (e) { toast('Couldn’t save links: ' + e.message, 'bad'); }
+    if (set) localStorage.setItem('mm3-first-run', set);
+    return localStorage.getItem('mm3-first-run');
+  } catch (_) { return null; }         // private mode: no card, rather than one that keeps coming back
+}
+
+function renderNoLinks() {
+  const none = !!linksVersion && !linkEntries.length;
+  const root = $('links-empty');
+  if (none && !root.firstChild) root.appendChild(buildSteps(1));
+  if (none && !firstRun()) firstRun('started');
+  root.hidden = !none;
+  $('run-bar').hidden = none;           // nothing to download, and step 2 says where songs go
+  $('songs-in').hidden = none || !(lastStatus && lastStatus.songs_folder);
+}
+
+function renderFirstSteps() {
+  const root = $('first-steps');
+  root.hidden = !(firstRun() === 'started' && libItems.some(i => i.done));
+  if (root.hidden || root.firstChild) return;
+  const ok = mk('button', 'btn btn-sm', 'Got it');
+  ok.type = 'button';
+  ok.addEventListener('click', () => { firstRun('seen'); root.hidden = true; $('library-heading').focus(); });
+  root.append(buildSteps(3), ok);
 }
 
 function syncBadge(rec) {
-  if (!rec || !rec.total) return ['new', 'New'];
-  if (!rec.left) return ['ok', `Up to date · ${rec.done}`];
-  return ['left', `${rec.left} left of ${rec.total}`];
+  if (!rec || !rec.total) return ['pending', 'New'];
+  if (rec.gone) return ['pending', 'Gone · files kept'];
+  // How many failed was only in a tooltip, which a phone never shows (#197)
+  if (!rec.left) return ['completed', `Up to date · ${rec.done}` + (rec.unavailable ? ` · ${rec.unavailable} unavailable` : '')];
+  if (rec.failed === rec.left) return ['partial', `${rec.failed} of ${rec.total} failed`];
+  return ['partial', `${rec.left} of ${rec.total} to do` + (rec.failed ? ` · ${rec.failed} failed` : '')];
 }
 
+// The rows are drawn again on every removal and after its save. The control in use went with them, and
+// the next Tab started at the top of the page (#319): the same one gets the focus in the row that is
+// there now, or the last row, or the field when none are left.
 function renderLinks() {
   const root = $('link-list');
+  const at = root.contains(document.activeElement) ? document.activeElement : null;
+  const row = at ? [...root.children].indexOf(at.closest('.link-row')) : -1;
+  drawLinks(root);
+  if (row < 0) return;
+  const now = root.children[Math.min(row, root.children.length - 1)];
+  const same = now && [...now.querySelectorAll('input, a, button')].find(c => c.tagName === at.tagName && c.className === at.className);
+  (same || $('add-url')).focus();
+}
+function drawLinks(root) {
   root.textContent = '';
-  $('links-empty').hidden = linkEntries.length > 0;
+  renderNoLinks();
   linkEntries.forEach((e, i) => {
     // Every save swaps linkEntries for the server's copy, so the handlers
     // look their entry up when they run. Holding on to `e` meant that after
@@ -528,19 +870,19 @@ function renderLinks() {
     label.addEventListener('change', () => { entry().label = label.value.trim(); saveEntries(); });
     label.addEventListener('keydown', ev => { if (ev.key === 'Enter') label.blur(); });
     main.appendChild(label);
-    const a = mk('a', 'link-url', shortUrl(e.url));
-    a.href = e.url;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    main.appendChild(a);
+    main.appendChild(extLink(e.url, shortUrl(e.url), 'link-url'));
     row.appendChild(main);
 
     const [cls, text] = syncBadge(e.record);
-    const badge = mk('span', 'sync ' + cls, text);
-    if (e.record && (e.record.failed || e.record.unavailable)) {
-      badge.title = `${e.record.failed} failed · ${e.record.unavailable} unavailable`;
-    }
-    row.appendChild(badge);
+    row.appendChild(mk('span', 'sync ' + cls, text));
+
+    // One playlist, also when it is switched off: the switch is about every run
+    const run = mk('button', 'btn btn-sm link-run');
+    run.type = 'button';
+    run.setAttribute('aria-label', `Run only “${name}”`);
+    run.append(icon('down'), 'Run');
+    run.addEventListener('click', () => launchOnce(run, () => launchJob(entry().url, [entry().provider])));
+    row.appendChild(run);
 
     const rm = mk('button', 'icon-btn');
     rm.type = 'button';
@@ -557,36 +899,188 @@ function renderLinks() {
   });
 }
 
+// The field: one link, or a list of them with one on each line. What isn't a link
+// stays in it, with the reason under it: it used to be wiped (#198).
+function setAddField(text, why) {
+  const f = $('add-url');
+  f.value = text;
+  sizeAddField();
+  setAttr(f, 'aria-invalid', String(!!why));
+  $('add-error').replaceChildren(...(why ? [icon('alert'), mk('span', '', why)] : []));
+}
+function sizeAddField() {
+  const f = $('add-url');
+  f.style.height = 'auto';
+  f.style.height = Math.min(f.scrollHeight + 2, 160) + 'px';
+}
+$('add-url').addEventListener('input', () => {
+  sizeAddField();
+  closeFound();
+  if ($('add-error').firstChild) setAddField($('add-url').value, '');
+});
+$('add-url').addEventListener('keydown', ev => {
+  if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return;
+  ev.preventDefault();
+  $('add-link').requestSubmit();
+});
+
+// First a look at what is behind it: a private playlist or a typo was found out
+// minutes into a run (#33). Typing on, or Cancel, drops the look.
+let checking = 0;
+function closeFound() {
+  checking += 1;
+  $('add-found').hidden = true;
+  $('add-found').textContent = '';
+  $('btn-check').disabled = false;
+  setText($('btn-check').lastChild, 'Check');
+}
 $('add-link').addEventListener('submit', async ev => {
   ev.preventDefault();
-  const urls = $('add-url').value.split(/\s+/).filter(Boolean);
-  const label = $('add-label').value.trim();
-  for (const url of urls) linkEntries.push({ url, label: urls.length === 1 ? label : '', enabled: true, markdown: false });
-  await saveEntries({ rerender: true });
-  const before = urls.length;
-  const known = linkEntries.filter(e => urls.includes(e.url)).length;
-  if (known < before) toast('That doesn’t look like a Spotify, YouTube or SoundCloud link.', 'bad');
-  $('add-url').value = '';
-  $('add-label').value = '';
+  closeFound();
+  const mine = checking;
+  $('btn-check').disabled = true;
+  setText($('btn-check').lastChild, 'Checking…');
+  let read = null;
+  try { read = await api('/api/links/check', { method: 'POST', body: { text: $('add-url').value } }); }
+  catch (e) { if (mine === checking) toast(e.message, 'bad'); }
+  if (mine !== checking) return;
+  closeFound();
+  if (!read) return;
+  const { links, rejected } = read;
+  if (!links.length) {
+    setAddField($('add-url').value, rejected.length === 1 ? rejected[0].why
+      : `These ${rejected.length} lines aren’t Spotify, Apple Music, YouTube or SoundCloud links.`);
+    $('add-url').focus();
+    return;
+  }
+  renderFound(links, rejected);
 });
+
+function renderFound(links, rejected) {
+  // Of a list, what isn't there stays in the field. On its own, you may know better.
+  const there = links.filter(l => l.check.state !== 'gone');
+  const adding = there.length ? there : links;
+  const left = [...rejected, ...links.filter(l => !adding.includes(l)).map(l => ({ text: `${l.url} ${l.label}`.trim(), why: l.check.why }))];
+  const root = $('add-found');
+  const count = c => c.songs ? plural(c.songs, 'song') : '';
+  const alone = links.length + rejected.length === 1;
+  root.classList.toggle('one', alone);
+  if (alone) {
+    const [{ provider, check: c }] = links;
+    const art = c.cover ? mk('img', 'cover') : mk('div', 'cover');
+    if (c.cover) { art.src = c.cover; art.alt = ''; }
+    else art.appendChild(c.state === 'gone' ? icon('alert') : brandMark(provider, 22));
+    const text = mk('div');
+    text.append(mk('h2', '', c.name), mk('p', 'muted', c.why
+      || [PROVIDER_BRANDS[provider].label, count(c), c.by && `by ${c.by}`].filter(Boolean).join(' · ')));
+    root.append(art, text);
+  } else {
+    root.appendChild(mk('h2', '', plural(links.length + rejected.length, 'link')));
+    const list = mk('ul');
+    const row = (mark, title, note, word, state) => {
+      const li = mk('li');
+      const text = mk('div');
+      if (title) text.append(mk('strong', '', title), ' ');
+      text.append(mk('span', 'muted', note));
+      li.append(mark, text, mk('span', 'sync ' + state, word));
+      list.appendChild(li);
+    };
+    for (const { provider, url, check: c } of links) {
+      if (c.state === 'gone') row(brandMark(provider, 18), '', shortUrl(url), 'Nothing there', 'failed');
+      else row(brandMark(provider, 18), c.name, c.why || count(c), c.state === 'found' ? 'Ready' : 'Not checked yet', c.state === 'found' ? 'completed' : '');
+    }
+    for (const r of rejected) row(icon('alert'), '', r.text, 'Not a link we know', 'failed');
+    root.appendChild(list);
+  }
+  const acts = mk('div', 'actions');
+  const no = mk('button', 'btn btn-ghost', 'Cancel');
+  const yes = mk('button', 'btn btn-primary', !there.length ? 'Add anyway' : adding.length === 1 ? 'Add playlist' : `Add ${adding.length} playlists`);
+  no.type = yes.type = 'button';
+  no.addEventListener('click', () => { closeFound(); $('add-url').focus(); });
+  yes.addEventListener('click', async () => {
+    yes.disabled = true;
+    await addLinks(adding, left);
+    yes.disabled = false;
+  });
+  acts.append(no, yes);
+  root.appendChild(acts);
+  root.hidden = false;
+  yes.focus();
+  announce(alone ? `${links[0].check.name}. ${root.querySelector('p').textContent}` : `${adding.length} of ${plural(links.length + rejected.length, 'link')} can be added`);
+}
+
+async function addLinks(urls, rejected) {
+  const sorry = n => !rejected.length ? '' : `Added ${plural(n, 'playlist')}. ` + (rejected.length === 1 ? rejected[0].why
+    : `The ${rejected.length} lines left weren’t added: there is no playlist behind them that this app can read.`);
+  const before = linkEntries.length;
+  const fresh = urls.map(e => ({
+    // Its own name, so the list doesn't show an address until the first run
+    url: e.url, label: e.label || (e.check.state === 'found' && !e.check.name.includes('://') ? e.check.name : ''),
+    enabled: e.enabled, markdown: e.markdown,
+  }));
+  linkEntries.push(...fresh);
+  saveEntries({ rerender: true });
+  // A switch clicked meanwhile makes that save the one that counts
+  let last, saved;
+  do { last = saving; saved = await last; } while (last !== saving);
+  if (!saved) {                                        // it said why, and what was typed stays
+    linkEntries = linkEntries.filter(e => !fresh.includes(e));
+    renderChips();
+    renderStartButton();
+    return;
+  }
+  const added = linkEntries.length - before;           // at the end of the list, like in the file
+  if (added <= 0) return;
+  closeFound();
+  setAddField(rejected.map(r => r.text).join('\n'), sorry(added));
+  if (rejected.length) { $('add-url').focus(); return; }
+  // It lands under the run bar, out of sight: go there, ready to name it (#199).
+  const first = linkEntries[before];
+  const name = $('link-list').children[before].querySelector('.link-label');
+  name.scrollIntoView({ block: 'center' });
+  name.focus({ preventScroll: true });
+  announce(added === 1 ? `Added “${first.label || shortUrl(first.url)}”` : `Added ${plural(added, 'playlist')}`);
+}
 
 // Raw text editing — the same file, for bulk changes.
 let rawDirty = false;
+let replacedText = null;    // typed, and then replaced in the box because the list changed the file
 let parseTimer = null;
 let parseSeq = 0;
+function setRawDirty(dirty) { rawDirty = dirty; renderRawState(); }
+function renderRawState() {
+  setText($('raw-state'), rawDirty ? 'Unsaved changes' : replacedText !== null ? 'Shows the file again, with your change in the list.' : '');
+  $('raw-undo').hidden = rawDirty || replacedText === null;
+}
+$('raw-undo').addEventListener('click', () => {
+  $('links-input').value = replacedText;
+  replacedText = null;
+  setRawDirty(true);
+  $('links-input').focus();       // the button it was on is gone
+  refreshParsePreview();
+});
 $('links-input').addEventListener('input', () => {
-  rawDirty = true;
+  setRawDirty(true);
   clearTimeout(parseTimer);
   parseTimer = setTimeout(refreshParsePreview, 250);
 });
 $('raw-save').addEventListener('click', saveRaw);
 async function saveRaw() {
   try {
-    rawDirty = false;
-    applyLinksData(await api('/api/links', { method: 'PUT', body: { text: $('links-input').value } }));
+    rawDirty = false;                // typing while it saves makes it unsaved again
+    applyLinksData(await api('/api/links', { method: 'PUT', body: { version: rawVersion, text: $('links-input').value } }));
+    replacedText = null;
+    renderRawState();
     renderLinks();
     toast('Saved links.txt');
-  } catch (e) { rawDirty = true; toast('Couldn’t save: ' + e.message, 'bad'); }
+  } catch (e) {
+    setRawDirty(true);               // the typed text stays, whatever the file says
+    if (e.status !== 409) { toast('Couldn’t save: ' + e.message, 'bad'); return; }
+    applyLinksData(e.data);
+    renderLinks();
+    rawVersion = e.data.version;
+    toast('links.txt was changed since you opened this text, so it wasn’t saved. Save again to replace the file with your text, or reload the page to start from the file.', 'bad');
+  }
 }
 async function refreshParsePreview() {
   const seq = ++parseSeq;
@@ -600,9 +1094,8 @@ async function refreshParsePreview() {
 function renderParsePreview() {
   const el = $('parse-preview');
   el.textContent = '';
-  if (!lastParsed.total) { el.appendChild(mk('span', '', 'No Spotify, SoundCloud or YouTube links in the text.')); return; }
-  el.appendChild(mk('span', '', 'Recognised '));
-  el.appendChild(mk('strong', '', plural(lastParsed.total, 'link')));
+  if (!lastParsed.total) { el.appendChild(mk('span', '', 'No Spotify, Apple Music, SoundCloud or YouTube links in the text.')); return; }
+  el.append(mk('strong', '', plural(lastParsed.total, 'playlist')), ' in the text');
   for (const p of PROVIDER_ORDER) {
     const c = mk('span', 'pp-count');
     c.appendChild(brandMark(p, 13));
@@ -615,6 +1108,40 @@ function renderParsePreview() {
 function selectedProviders() {
   return PROVIDER_ORDER.filter(p => { const cb = $('provider-' + p); return !cb || cb.checked; });
 }
+// The services switched off are remembered like the speed: SoundCloud, off because
+// it was blocking, was back on after a refresh (#210). Those off, so a new service starts on.
+let providersOff = [];
+try { providersOff = JSON.parse(localStorage.getItem('mm3-off') || '[]'); } catch (_) { /* private mode */ }
+
+// The bar's one line: what a run would use. A press unfolds it.
+const SPEED_CAPTIONS = {
+  careful: 'One song at a time. The slowest, and the least likely to get you rate-limited.',
+  balanced: 'The safe middle. Fast can get you rate-limited.',
+  fast: 'The most songs at once. SoundCloud and YouTube may rate-limit you.',
+};
+function renderRunSettings() {
+  const on = selectedProviders(), off = PROVIDER_ORDER.filter(p => !on.includes(p));
+  const names = list => listJoin(list.map(p => PROVIDER_BRANDS[p].label));
+  const { format, quality } = selectedSound();
+  const size = sizes[format === 'm4a' ? 'm4a' : quality];
+  setText($('run-settings-main'), speedName(selectedSpeed()) + (format ? `, ${format === 'm4a' ? 'AAC' : 'MP3'}` : ''));
+  setText($('run-settings-from'), (!off.length ? 'All services' : !on.length ? 'No services'
+    : off.length < on.length ? `Without ${names(off)}` : `Only ${names(on)}`) + (size ? ` · about ${size} MB a minute` : ''));
+  setText($('speed-caption'), SPEED_CAPTIONS[selectedSpeed()]);
+  setText($('lib-speed-caption'), `Speed, here and in Links: ${speedName(selectedSpeed())}. ${SPEED_CAPTIONS[selectedSpeed()]}`);
+  $('run-quality').hidden = format !== 'mp3';
+  setText($('format-caption'), (format === 'mp3' ? 'For players that can’t play AAC. Each song is converted once more.'
+    : `About ${size} MB a minute, in the source’s own quality.`) + ' Songs you already have stay as they are.');
+  if (preview.of && preview.of !== previewOf()) closePreview();
+  setText($('quality-caption'), `About ${size} MB a minute.` + (quality === 'best' ? ' It can’t sound better than its source.' : ''));
+}
+$('run-settings').addEventListener('click', () => {
+  const open = $('run-options').hidden;
+  if (open) closePreview();
+  $('run-options').hidden = !open;
+  setAttr($('run-settings'), 'aria-expanded', String(open));
+});
+
 function renderChips() {
   const root = $('provider-chips');
   for (const p of PROVIDER_ORDER) {
@@ -628,8 +1155,13 @@ function renderChips() {
       cb.id = 'provider-' + p;
       cb.name = 'provider';
       cb.value = p;
-      cb.checked = true;
-      cb.addEventListener('change', () => { renderParsePreview(); renderStartButton(); });
+      cb.checked = !providersOff.includes(p);
+      cb.addEventListener('change', () => {
+        providersOff = PROVIDER_ORDER.filter(x => !selectedProviders().includes(x));
+        try { localStorage.setItem('mm3-off', JSON.stringify(providersOff)); } catch (_) { /* private mode */ }
+        renderStartButton();
+        renderRunSettings();
+      });
       chip.appendChild(cb);
       chip.appendChild(brandMark(p, 15));
       chip.appendChild(mk('span', '', PROVIDER_BRANDS[p].label));
@@ -638,55 +1170,187 @@ function renderChips() {
     }
     setText(chip.lastChild, String(n));
   }
+  renderRunSettings();
 }
 function listJoin(items) {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 // "Download 4 playlists from SoundCloud": what a click will start, kept in
-// step with the switches and the From chips.
+// step with the switches and the services in the bar.
+let launching = false;
 function renderStartButton() {
   const providers = selectedProviders();
   const picked = linkEntries.filter(e => e.enabled && providers.includes(e.provider));
   const from = PROVIDER_ORDER.filter(p => picked.some(e => e.provider === p)).map(p => PROVIDER_BRANDS[p].label);
-  const busy = runState === 'running' || runState === 'stopping';
   setText($('btn-start-label'), picked.length
-    ? `${busy ? 'Queue' : 'Download'} ${plural(picked.length, 'playlist')}` : 'No playlists selected');
+    ? `${isBusy() ? 'Queue' : 'Download'} ${plural(picked.length, 'playlist')}` : 'No playlists selected');
   setText($('btn-start-from'), picked.length ? `from ${listJoin(from)}` : '');
-  $('btn-start').disabled = picked.length === 0;
+  $('btn-start').disabled = launching || picked.length === 0;
+  $('btn-preview').hidden = isBusy();          // the records change under it
+  $('btn-preview').disabled = picked.length === 0;
+  if (preview.of && (isBusy() || preview.of !== previewOf())) closePreview();      // it was about another run
 }
+
+// ── Preview: what this run would do (#34) ───────────────────────────────
+
+let preview = { id: null, of: '', shown: -1 };
+function previewOf() {
+  const on = selectedProviders(), { format, quality } = selectedSound();
+  return JSON.stringify([linkEntries.filter(e => e.enabled && on.includes(e.provider)).map(e => e.url), format, quality]);
+}
+function closePreview() {
+  if ($('run-preview').hidden) return;
+  if (preview.id) api('/api/preview/' + preview.id, { method: 'DELETE' }).catch(() => {});
+  preview = { id: null, of: '', shown: -1 };
+  $('run-preview').hidden = true;
+}
+$('btn-preview-close').addEventListener('click', () => { closePreview(); $('btn-preview').focus(); });
+$('btn-preview').addEventListener('click', async () => {
+  if (rawDirty) {
+    await saveRaw();
+    if (rawDirty) return;
+  }
+  closePreview();
+  if (!$('run-options').hidden) $('run-settings').click();
+  const mine = preview = { id: null, of: previewOf(), shown: -1 };
+  $('preview-rows').replaceChildren();
+  setText($('preview-summary'), 'Reading your playlists. Nothing is downloaded.');
+  $('run-preview').hidden = false;
+  $('preview-heading').focus();
+  try {
+    let p = await api('/api/preview', { method: 'POST',
+      body: { links: '', providers: selectedProviders(), speed: selectedSpeed(), ...selectedSound() } });
+    mine.id = p.id;
+    while (mine === preview) {
+      renderPreview(p);
+      if (!p.running) return;
+      await new Promise(done => setTimeout(done, 700));
+      if (mine === preview) p = await api('/api/preview/' + mine.id);
+    }
+    if (mine.id !== preview.id) api('/api/preview/' + mine.id, { method: 'DELETE' }).catch(() => {});   // closed before it had an id
+  } catch (e) {
+    if (mine === preview) setText($('preview-summary'), e.message);
+  }
+});
+function renderPreview(p) {
+  const n = p.playlists.length;
+  setText($('preview-summary'), p.running ? `Reading your playlists: ${n} of ${p.asked}. Nothing is downloaded.`
+    : p.error ? `The preview stopped: ${p.error}` : p.stopped ? 'The preview was stopped.' : p.summary);
+  const shown = p.running ? n : -2;
+  if (preview.shown === shown) return;
+  preview.shown = shown;
+  const open = new Set([...document.querySelectorAll('#preview-rows details[open]')].map(d => d.dataset.link));
+  const rows = p.playlists.filter(x => !x.nothing).map(x => previewRow(x, open.has(x.link)));
+  const same = p.playlists.filter(x => x.nothing).length;
+  if (same) {
+    const row = mk('div', 'preview-row');
+    row.append(icon('check', 'ok'), mk('span', '', `${plural(same, 'playlist')} ${same === 1 ? 'is' : 'are'} up to date`));
+    rows.push(row);
+  }
+  $('preview-rows').replaceChildren(...rows);
+}
+function previewRow(x, open) {
+  const names = [...x.songs.map(s => ['', s]), ...(x.download > x.songs.length ? [['', `and ${x.download - x.songs.length} more`]] : []),
+    ...x.removed.slice(0, 10).map(s => ['To _removed: ', s]), ...(x.removed.length > 10 ? [['', `and ${x.removed.length - 10} more to _removed`]] : [])];
+  const row = mk(names.length ? 'summary' : 'div', 'preview-row');
+  const name = mk('span', 'preview-name', x.name);
+  name.title = x.name;
+  row.append(x.state === 'ok' ? brandMark(x.provider, 18) : icon('alert', 'warn'), name, mk('span', 'muted', x.details));
+  if (!names.length) return row;
+  row.append(icon('chevron'));
+  const all = mk('details'), list = mk('ul', 'preview-songs');
+  all.dataset.link = x.link;
+  all.open = open;
+  for (const [what, song] of names) list.append(mk('li', '', what + song));
+  all.append(row, list);
+  return all;
+}
+// Runs from before the presets were "parallel" or "sequential".
+function speedName(s) { return s ? s[0].toUpperCase() + s.slice(1) : '—'; }
 function selectedSpeed() {
   const r = document.querySelector('input[name="speed"]:checked');
   return r ? r.value : 'balanced';
 }
-document.querySelectorAll('input[name="speed"]').forEach(r => r.addEventListener('change', () => {
-  try { localStorage.setItem('mm3-speed', selectedSpeed()); } catch (_) { /* private mode */ }
+// What new songs are saved as: the choice made here before, else the server's
+// AUDIO_FORMAT and AUDIO_QUALITY, which come with the first status.
+let sizes = {};
+function selectedSound() {
+  const of = name => (document.querySelector(`input[name="${name}"]:checked`) || {}).value;
+  return { format: of('format'), quality: of('quality') };
+}
+function initSound(s) {
+  if (Object.keys(sizes).length) return;
+  sizes = s.mb_a_minute || {};
+  for (const name of ['format', 'quality']) {
+    let saved = null;
+    try { saved = localStorage.getItem('mm3-' + name); } catch (_) { /* private mode */ }
+    const all = [...document.querySelectorAll(`input[name="${name}"]`)];
+    const pick = all.find(r => r.value === saved) || all.find(r => r.value === s['default_' + name]);
+    if (pick) pick.checked = true;
+    for (const r of all) r.addEventListener('change', () => {
+      try { localStorage.setItem('mm3-' + name, r.value); } catch (_) { /* private mode */ }
+      renderRunSettings();
+    });
+  }
+  renderRunSettings();
+}
+// One setting, shown in Links and in the Library, whose buttons use it too (#212)
+function setSpeed(value) {
+  for (const r of document.querySelectorAll('input[name="speed"], input[name="lib-speed"]')) r.checked = r.value === value;
+}
+document.querySelectorAll('input[name="speed"], input[name="lib-speed"]').forEach(r => r.addEventListener('change', () => {
+  setSpeed(r.value);
+  try { localStorage.setItem('mm3-speed', r.value); } catch (_) { /* private mode */ }
+  renderRunSettings();
+  if (libItems.length) renderLibrary();        // its buttons say the speed
 }));
 try {
   const saved = localStorage.getItem('mm3-speed');
-  const r = saved && document.querySelector(`input[name="speed"][value="${saved}"]`);
-  if (r) r.checked = true;
+  if (saved && document.querySelector(`input[name="speed"][value="${saved}"]`)) setSpeed(saved);
 } catch (_) { /* private mode */ }
 
-$('btn-start').addEventListener('click', async () => {
-  if (rawDirty) await saveRaw();
+// The pressed button is off until the server has answered, and a second press of
+// any of them does nothing: a double click used to start the same run twice.
+async function launchOnce(btn, work) {
+  if (launching) return;
+  launching = true;
+  btn.disabled = true;
+  try { await work(); } finally {
+    launching = false;
+    btn.disabled = false;
+    renderStartButton();
+  }
+}
+$('btn-start').addEventListener('click', () => launchOnce($('btn-start'), async () => {
+  if (rawDirty) {
+    await saveRaw();
+    if (rawDirty) return;            // it said why; a run now would use other links than the ones typed
+  }
   if ('Notification' in window && Notification.permission === 'default') {
     Notification.requestPermission().catch(() => {});
   }
-  launchJob('', selectedProviders());
-});
+  await launchJob('', selectedProviders());
+}));
 
 // Shared by Links' start button and the Library's Resume / Retry buttons.
 async function launchJob(links, providers) {
   let r;
+  const speed = selectedSpeed();
   try {
-    r = await api('/api/jobs', { method: 'POST', body: { links, providers, speed: selectedSpeed() } });
+    r = await api('/api/jobs', { method: 'POST', body: { links, providers, speed, ...selectedSound() } });
   } catch (e) { toast(e.message, 'bad'); return; }
   if (r.status === 'queued') {
-    toast(`Queued — starts after the current run (#${r.position} in line).`);
+    toast(r.existing ? `Already queued — starts after the current run (#${r.position} in line).`
+      : `Queued at ${speedName(speed)} speed — starts after the current run (#${r.position} in line).`);
     pollStatus();
     return;
   }
   attachToJob(r.job_id, { switchTab: true, links: r.links });
+  // The button that was pressed is on a tab that is now hidden. Without this the
+  // keyboard starts over at the top of the page, and a screen reader says nothing.
+  $('live-heading').focus();
+  if (r.existing) toast('This run is already going.');
+  else toast(`Started ${plural(r.total_links, 'playlist')} at ${speedName(speed)} speed.`);     // read out as well
 }
 
 // ── Live: state ─────────────────────────────────────────────────────────
@@ -712,16 +1376,18 @@ function prepopulate(linksByProvider) {
 // Attach the Live tab to a job and replay its events from the start, so a
 // refreshed page (or a second tab) rebuilds the run exactly. EventSource
 // resumes from Last-Event-ID by itself if the connection drops.
-function attachToJob(jobId, { switchTab = false, links = null } = {}) {
+// `past`: it is over already, so nothing is announced and the top bar stays as it is.
+function attachToJob(jobId, { switchTab = false, links = null, past = false } = {}) {
   if (es) es.close();
   attachedJobId = jobId;
   resetLiveDOM();
   showAdvice([]);
-  liveState = { providers: {}, currentJobId: jobId };
+  showRunEnd(null);
+  liveState = { providers: {}, currentJobId: jobId, past };
   if (links) prepopulate(links);
   globalLog = [];
   setText($('log-output'), '');
-  setRunStatus('running');
+  if (!past) setRunStatus('running');
   syncAccordion();
   if (switchTab) selectTab('live');
   es = new EventSource('/api/jobs/' + jobId + '/events');
@@ -775,7 +1441,10 @@ function cleanTrackTitle(s) {
   if (slash >= 0) t = t.slice(slash + 1);
   return t.replace(/\.(mp3|m4a|webm|opus|ogg|wav|flac|mp4|mkv|part)$/i, '');
 }
-function isPlaceholder(title) { return !title || /^Track \d+$/.test(title); }
+// A row whose title nobody knows yet ("Track 7"), marked where it is made: here
+// in ensureTracks, or by the server. Never guessed from the title: a real song
+// called "Track 1" had its name overwritten by the first file name to arrive.
+function isPlaceholder(track) { return !track.title || !!track.placeholder; }
 
 // ── O(1) track bookkeeping ──
 // Every per-event operation is constant time; Array.find()/filter() per event
@@ -811,18 +1480,33 @@ function lookupTrack(info, query) {
   }
   return idx;
 }
+// Running totals for a playlist, so an event costs the same for 20 songs as for
+// 5,000. The header used to recount the whole list each time (#160). Whatever
+// changes a counted field goes through changeTrack.
+function tallyTrack(n, t, by) {
+  n[t.status] = (n[t.status] || 0) + by;
+  if (t.archived) n.archived += by;
+  if (t.copied) n.copied += by;
+  if (t.recovered && t.status === 'downloaded') n.recovered += by;
+}
+function changeTrack(info, track, fields) {
+  tallyTrack(info._counts, track, -1);
+  Object.assign(track, fields);
+  tallyTrack(info._counts, track, 1);
+  info.tracks_done = info._counts.downloaded;
+}
 function initTrackIndex(info) {
   info._titleIndex = new Map();
   info._idIndex = new Map();
   info._dirty = new Set();
-  info._doneCount = 0;
+  info._counts = { downloaded: 0, archived: 0, copied: 0, recovered: 0 };
   info._pendingCursor = 0;
   info.tracks.forEach((t, i) => {
     addTrackKeys(info, t, i);
     if (t.id) info._idIndex.set(t.id, i);
-    if (t.status === 'downloaded') info._doneCount++;
+    tallyTrack(info._counts, t, 1);
   });
-  info.tracks_done = info._doneCount;
+  info.tracks_done = info._counts.downloaded;
 }
 // Grow the placeholder list to n rows (a playlist can learn its length in
 // pieces — progress events arriving before any track list).
@@ -831,30 +1515,31 @@ function ensureTracks(info, n) {
   if (!info.tracks) info.tracks = [];
   const before = info.tracks.length;
   if (n > before) {
-    for (let i = before; i < n; i++) info.tracks.push({ num: i + 1, title: `Track ${i + 1}`, artists: [], status: 'pending' });
+    for (let i = before; i < n; i++) info.tracks.push({ num: i + 1, title: `Track ${i + 1}`, placeholder: true, artists: [], status: 'pending' });
     if (!info._titleIndex) initTrackIndex(info);
-    else for (let i = before; i < n; i++) addTrackKeys(info, info.tracks[i], i);
+    else for (let i = before; i < n; i++) { addTrackKeys(info, info.tracks[i], i); tallyTrack(info._counts, info.tracks[i], 1); }
     info._trackSigSalt = (info._trackSigSalt || 0) + 1;
   }
   if ((info.tracks_total || 0) < info.tracks.length) info.tracks_total = info.tracks.length;
 }
+// The songs a playlist should have: the ignored ones are listed, and not counted (#40).
+function wanted(info) { return Math.max(0, (info.tracks_total || 0) - ((info._counts && info._counts.ignored) || 0)); }
 function nextPending(info) {
   const tracks = info.tracks;
   let i = info._pendingCursor || 0;
-  while (i < tracks.length && tracks[i].status === 'downloaded') i++;
+  while (i < tracks.length && ['downloaded', 'ignored'].includes(tracks[i].status)) i++;
   info._pendingCursor = i;
   return i < tracks.length ? tracks[i] : null;
 }
 function setTrackStatus(info, track, status) {
   if (!track || track.status === status) return;
-  if (track.status === 'downloaded' && status !== 'downloaded') info._doneCount--;
-  if (status === 'downloaded' && track.status !== 'downloaded') info._doneCount++;
-  track.status = status;
-  info.tracks_done = info._doneCount;
+  changeTrack(info, track, { status });
   if (info._dirty) info._dirty.add(track.num);
 }
 function setTrackTitle(info, track, title) {
-  if (!track || !title || track.title === title) return;
+  if (!track || !title) return;
+  track.placeholder = false;
+  if (track.title === title) return;
   track.title = title;
   if (info._titleIndex) addTrackKeys(info, track, track.num - 1);
   if (info._dirty) info._dirty.add(track.num);
@@ -867,14 +1552,14 @@ function finalizeTrackStates(provider, linkId, info) {
   for (const t of info.tracks) {
     if (t.status === 'downloading' || t.status === 'retrying') {
       if (stoppedEarly) setTrackStatus(info, t, 'pending');
-      else { if (!t.error) t.error = 'Download failed'; setTrackStatus(info, t, 'failed'); }
+      else setTrackStatus(info, t, 'failed');
     }
   }
   updateTrackStatusDOM(provider, linkId, info);
 }
 // Playlist outcome codes from the server (src/models.py).
 function linkStatusFromCode(code) {
-  return code === 0 ? 'complete' : code === 2 ? 'partial' : code === 3 ? 'cancelled' : 'failed';
+  return code === 0 ? 'completed' : code === 2 ? 'partial' : code === 3 ? 'cancelled' : code === 4 ? 'gone' : 'failed';
 }
 
 function handleLiveEvent(d) {
@@ -929,7 +1614,7 @@ function handleLiveEvent(d) {
     if (d.event === 'log') { pushPlaylistLog(d.provider, d.link, d.line); return; }
     applyTrackEvent(info, d);
     if (info.tracks && info.tracks.length && !info.tracks_total) info.tracks_total = info.tracks.length;
-    if (info._tallyDone !== undefined) info.tracks_done = Math.max(info._doneCount || 0, info._tallyDone);
+    if (info._tallyDone !== undefined) info.tracks_done = Math.max(info._counts ? info._counts.downloaded : 0, info._tallyDone);
     updateTrackStatusDOM(d.provider, d.link, info);
     scheduleRender();
     return;
@@ -941,9 +1626,9 @@ function handleLiveEvent(d) {
     if (d.workers) p.workers = d.workers;
     if (t === 'provider.cooldown') {
       p.cooldownUntil = Date.now() + (d.seconds || 0) * 1000;
-      p.cooldownReason = d.reason || '';
+      p.cooldownReason = saidWhy(d.reason);
       startCooldownTicker();
-      announce(`${(PROVIDER_BRANDS[d.provider] || {}).label || d.provider} is rate-limiting. Downloads resume in ${fmtClock(d.seconds * 1000)}.`);
+      if (!liveState.past) announce(`${(PROVIDER_BRANDS[d.provider] || {}).label || d.provider} is rate-limiting. Downloads resume in ${fmtClock(d.seconds * 1000)}.`);
     }
     scheduleRender();
     return;
@@ -959,13 +1644,13 @@ function applyTrackEvent(info, d) {
     info._currentItem = d.current;
     ensureTracks(info, d.total);
     const tr = info.tracks[d.current - 1];
-    info.current_title = tr && !isPlaceholder(tr.title) ? tr.title : `Track ${d.current} of ${d.total}`;
+    info.current_title = tr && !isPlaceholder(tr) ? tr.title : `Track ${d.current} of ${d.total}`;
     setTrackStatus(info, tr, 'downloading');
   } else if (d.event === 'track_active') {
     const title = cleanTrackTitle(d.filename || '');
     if (title) info.current_title = title;
     const tr = info.tracks && info._currentItem ? info.tracks[info._currentItem - 1] : null;
-    if (tr) { if (isPlaceholder(tr.title)) setTrackTitle(info, tr, title); setTrackStatus(info, tr, 'downloading'); }
+    if (tr) { if (isPlaceholder(tr)) setTrackTitle(info, tr, title); setTrackStatus(info, tr, 'downloading'); }
   } else if (d.event === 'track_complete') {
     const title = cleanTrackTitle(d.filename || d.title || '');
     if (d.index) ensureTracks(info, d.index);
@@ -984,11 +1669,11 @@ function applyTrackEvent(info, d) {
       if (!target || target.status === 'downloaded') target = nextPending(info);
     }
     if (target) {
-      if (isPlaceholder(target.title)) setTrackTitle(info, target, title);
-      if (d.recovered) target.recovered = true;
+      if (isPlaceholder(target)) setTrackTitle(info, target, title);
       if (d.match) target.match = d.match;
-      if (d.copied) target.copied = true;
-      if (d.archived) target.archived = true;
+      changeTrack(info, target, {
+        recovered: target.recovered || !!d.recovered, copied: target.copied || !!d.copied, archived: target.archived || !!d.archived,
+      });
       setTrackStatus(info, target, 'downloaded');
       info.current_title = target.title;
     }
@@ -1014,7 +1699,7 @@ function applyTrackEvent(info, d) {
     if (idx === undefined && d.index) idx = d.index - 1;
     const tr = idx !== undefined && info.tracks ? info.tracks[idx] : null;
     if (tr) {
-      tr.error = d.error || 'Download failed';
+      tr.error = d.error || '';
       if (info._dirty) info._dirty.add(tr.num);
       setTrackStatus(info, tr, d.unavailable ? 'unavailable' : 'failed');
     }
@@ -1029,21 +1714,24 @@ function applyTrackEvent(info, d) {
 function finishLive(d) {
   if (es) { es.close(); es = null; }
   const status = d.status || (d.type === 'job.completed' ? 'completed' : 'failed');
+  const cut = status === 'interrupted' ? 'cancelled' : status;     // a playlist has no word of its own for it
   for (const [prov, pdata] of Object.entries(liveState.providers)) {
     pdata.cooldownUntil = 0;
     for (const [lk, info] of Object.entries(pdata.links)) {
       if (info.status === 'running' || info.status === 'pending') {
-        info.status = status === 'completed' ? 'complete'
-          : status === 'cancelled' ? 'cancelled' : status === 'partial' ? 'partial' : 'failed';
+        info.status = ['completed', 'partial', 'cancelled'].includes(cut) ? cut : 'failed';
       }
       finalizeTrackStates(prov, lk, info);
     }
   }
   syncAccordion();
-  setRunStatus(STATUS_LABEL[status] ? status : 'idle');
   if (d.advice) showAdvice(d.advice);
+  showRunEnd({ ...d, status });
+  if (liveState.past) return;
+  setRunStatus(runWord(status) ? status : 'idle');
+  resultUntil = Date.now() + 60000;
+  if (!$('run-end').hidden) announce($('run-end-title').textContent + '. ' + $('run-end-text').textContent);
   if (d.title) {
-    announce(d.title + '. ' + (d.summary || ''));
     if ('Notification' in window && Notification.permission === 'granted' && document.visibilityState !== 'visible') {
       try { new Notification(d.title, { body: d.summary || '' }); } catch (_) { /* unsupported */ }
     }
@@ -1055,29 +1743,100 @@ function finishLive(d) {
   if (!rawDirty && !$('link-list').contains(document.activeElement)) loadLinks();
 }
 
+// How the run ended, on top of Live until the next one starts (#195). The counts went
+// to a notification and to screen readers; the page itself had a word in the top bar.
+let runEnd = null;
+function showRunEnd(d) {
+  // Without counts it is only the end of a stream whose run the server has let go of
+  runEnd = d && runWord(d.status) && (d.counts || d.status === 'interrupted') ? d : null;
+  $('run-end').hidden = !runEnd;
+  if (!runEnd) return;
+  const [title, text] = runEndWords(runEnd);
+  setAttr($('run-end'), 'data-state', runEnd.status);
+  setIcon($('run-end-icon'), STATES[runEnd.status].icon || 'stop');
+  setText($('run-end-title'), title);
+  setText($('run-end-text'), text);
+  $('run-end-actions').hidden = !(runEnd.counts || {}).failed;
+  renderRunEndTime();
+}
+function runEndWords({ status, counts }) {
+  const c = counts || {};
+  const n = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`;
+  const are = count => `${count.toLocaleString()} ${count === 1 ? 'is' : 'are'}`;
+  if (status === 'interrupted') return [runWord(status), 'What it had downloaded is kept. Start it again for the rest.'];
+  // A playlist that couldn't be read has no songs in the counts
+  const lists = Object.values(liveState.providers).flatMap(p => Object.values(p.links)).filter(l => l.code === 1).length;
+  if (!c.total) {
+    return status === 'failed'
+      ? [lists ? `Finished, with ${n(lists, 'playlist')} failed` : 'The run failed', 'The run log at the bottom says why.']
+      : [runWord(status), 'No songs were counted.'];
+  }
+  let title = runWord(status);
+  let said = '';
+  if (status === 'failed') { said = 'lists'; title = lists ? `Finished, with ${n(lists, 'playlist')} failed` : 'The run failed'; }
+  else if (status === 'partial' && c.failed) { said = 'failed'; title = `Finished, with ${n(c.failed, 'song')} failed`; }
+  else if (status === 'partial' && c.pending) { said = 'pending'; title = `Finished, with ${n(c.pending, 'song')} still to do`; }
+  else if (status === 'partial') title = 'Finished';
+  const parts = [c.done === c.total ? `All ${c.total.toLocaleString()} are downloaded`
+    : `${c.done.toLocaleString()} of ${c.total.toLocaleString()} are downloaded`];
+  if (c.failed && said !== 'failed') parts.push(`${c.failed.toLocaleString()} failed`);
+  if (c.pending && said !== 'pending') parts.push(`${are(c.pending)} still to do`);
+  if (c.unavailable) parts.push(`${are(c.unavailable)} gone at the source`);
+  const more = lists && said !== 'lists' ? ` ${n(lists, 'playlist')} failed.` : '';
+  return [title, `${c.new ? n(c.new, 'new song') : 'No new songs'}. ${parts.join(', ')}.${more}`];
+}
+// When there is nothing of it left to show: one line, from the history
+function renderLastRun(s) {
+  const job = !s.running && !attachedJobId && !s.last_job_id ? s.last_run : null;
+  $('last-run').hidden = !job;
+  if (!job) return;
+  const [title] = runEndWords({ status: job.status, counts: job });
+  setText($('last-run'), `Last run, ${fmtWhen(job.finished_at || job.started_at)}: ${title[0].toLowerCase() + title.slice(1)}.`);
+}
+function inWords(sec) {
+  if (sec < 60) return plural(Math.max(1, Math.round(sec)), 'second');
+  const min = Math.round(sec / 60), h = Math.floor(min / 60);
+  if (!h) return plural(min, 'minute');
+  return h < 24 ? plural(h, 'hour') + (min % 60 ? ' ' + plural(min % 60, 'minute') : '') : plural(Math.floor(h / 24), 'day');
+}
+function renderRunEndTime() {
+  if (!runEnd) return;
+  const { status, started_at: from, finished_at: to } = runEnd;
+  const past = to ? Date.now() / 1000 - to : 0;
+  const how = status === 'cancelled' ? 'stopped' : 'finished';
+  setText($('run-end-when'), !to ? '' : `${liveState.past ? 'Last run, ' + how : how[0].toUpperCase() + how.slice(1)} `
+    + (past < 60 ? 'just now' : `${inWords(past)} ago`) + (from ? `, took ${inWords(to - from)}` : ''));
+}
+$('btn-show-failed').addEventListener('click', async () => {
+  try { renderReport(await api('/api/report/failed')); } catch (e) { toast(e.message, 'bad'); return; }
+  selectTab('library');
+  showReport(true);
+  $('btn-report').focus();        // the button that was pressed is on a hidden tab now
+});
+// This run's playlists only. The Library has a button for each of the others.
+$('btn-retry-run').addEventListener('click', () => launchOnce($('btn-retry-run'), async () => {
+  let report;
+  try { report = await api('/api/report/failed'); } catch (e) { toast(e.message, 'bad'); return; }
+  const ran = liveState.providers;
+  const again = report.filter(g => ((ran[g.provider] || {}).links || {})[g.url] && g.tracks.some(t => t.status === 'failed'));
+  if (again.length) await retryAndRun(again);
+  else toast('None of these playlists has failed songs any more.');
+}));
+
 // Suggestions a run ends with (e.g. "update yt-dlp"), shown under the Live
 // heading with a way to act on them.
-function adviceNotice(text) {
-  const n = mk('p', 'notice');
-  n.appendChild(icon('alert'));
-  const body = mk('span', '', text + ' ');
-  const go = mk('a', '', 'Open System');
-  go.href = '#system';
-  body.appendChild(go);
-  n.appendChild(body);
-  return n;
-}
-function showAdvice(list) {
-  const root = $('run-advice');
-  root.textContent = '';
-  for (const text of list || []) root.appendChild(adviceNotice(text));
-}
+function showAdvice(list) { showNotices($('run-advice'), list); }
 
 $('btn-cancel').addEventListener('click', async () => {
   if (!lastStatus || !lastStatus.current_job_id) return;
-  setRunStatus('stopping');
+  setRunStatus('stopping');         // #run-status reads itself out
+  $('live-heading').focus();        // the Stop button is off now
   try { await api('/api/jobs/' + lastStatus.current_job_id, { method: 'DELETE' }); }
-  catch (e) { toast(e.message, 'bad'); }
+  catch (e) {
+    toast(e.message, 'bad');
+    setRunStatus('running');        // it didn't stop: let Stop be pressed again
+    pollStatus();                   // unless it had just ended by itself
+  }
 });
 
 // ── Live: DOM ───────────────────────────────────────────────────────────
@@ -1101,12 +1860,19 @@ function resetLiveDOM() {
   $('provider-accordion').textContent = '';
 }
 
-const TRACK_ICON = { downloaded: 'check', downloading: 'loader', failed: 'x', unavailable: 'ban', retrying: 'refresh', pending: 'clock' };
-const TRACK_WORD = { downloaded: 'Downloaded', downloading: 'Downloading', failed: 'Failed', unavailable: 'Unavailable', retrying: 'Retrying', pending: 'To do' };
-
+// Records from before #209 say "Download failed", which only repeats the status.
+function reason(t) {
+  if (t.error && t.error !== 'Download failed') return t.error;
+  return t.status === 'failed' ? 'It failed without giving a reason' : 'Not available at the source';
+}
 function trackNote(t) {
-  if (t.status === 'failed' || t.status === 'unavailable') return t.error || (t.status === 'failed' ? 'Download failed' : 'Not available at the source');
-  if (t.recovered && t.match) return `From YouTube: “${t.match.title}” · ${Math.round(t.match.score * 100)}% match`;
+  if (t.status === 'failed' || t.status === 'unavailable') return reason(t);
+  if (t.match && t.match.by_hand) return `You chose “${t.match.title}”`;
+  if (t.recovered && t.match) {
+    const heard = t.match.heard && t.match.heard.as;       // src/acoustid.py
+    return `From YouTube: “${t.match.title}” · ` + (heard ? `may be the wrong song, it sounds like “${heard}”`
+      : `${Math.round(t.match.score * 100)}% match`);
+  }
   if (t.recovered) return 'Recovered by searching YouTube after spotdl’s match failed';
   if (t.copied) return 'Copied from another playlist that already had it';
   return '';
@@ -1116,6 +1882,9 @@ function buildTrackList(info, id) {
   const tracks = info.tracks || [];
   const el = mk('div', 'track-list');
   el.id = id;
+  el.tabIndex = 0;                // it scrolls, so the keyboard has to be able to get to it
+  el.setAttribute('role', 'region');
+  el.setAttribute('aria-label', `Tracks of ${info.name || 'the playlist'}`);
   const header = mk('div', 'track-head');
   el.appendChild(header);
   const rows = {};
@@ -1123,8 +1892,8 @@ function buildTrackList(info, id) {
   for (const t of tracks) {
     const row = mk('div', 'trk');
     row.dataset.s = t.status || 'pending';
-    const ic = icon(TRACK_ICON[t.status] || 'clock');
-    const sr = mk('span', 'sr-only', TRACK_WORD[t.status] || 'To do');
+    const ic = icon(trackState(t).icon);
+    const sr = mk('span', 'sr-only', trackState(t).track);
     const num = mk('span', 'trk-num num', String(t.num));
     const title = mk('span', 'trk-title', t.title || '');
     const artist = mk('span', 'trk-artist', (t.artists || []).join(', '));
@@ -1153,21 +1922,14 @@ function getTrackList(provider, linkId, info, id) {
 }
 
 function renderTrackHeader(entry, info) {
-  let done = 0, bad = 0, na = 0, had = 0, copied = 0, youtube = 0;
-  for (const t of info.tracks) {
-    if (t.status === 'downloaded') done++;
-    else if (t.status === 'failed') bad++;
-    else if (t.status === 'unavailable') na++;
-    if (t.archived) had++;
-    if (t.copied) copied++;
-    if (t.recovered && t.status === 'downloaded') youtube++;
-  }
-  const parts = [`${done} of ${info.tracks.length} downloaded`];
-  if (had) parts.push(`${had} from earlier runs`);
-  if (copied) parts.push(`${copied} copied from other playlists`);
-  if (youtube) parts.push(`${youtube} found on YouTube`);
-  if (bad) parts.push(`${bad} failed`);
-  if (na) parts.push(`${na} unavailable`);
+  const n = info._counts;
+  const parts = [`${n.downloaded} of ${info.tracks.length - (n.ignored || 0)} downloaded`];
+  if (n.archived) parts.push(`${n.archived} from earlier runs`);
+  if (n.copied) parts.push(`${n.copied} copied from other playlists`);
+  if (n.recovered) parts.push(`${n.recovered} found on YouTube`);
+  if (n.failed) parts.push(`${n.failed} failed`);
+  if (n.unavailable) parts.push(`${n.unavailable} unavailable`);
+  if (n.ignored) parts.push(`${n.ignored} ignored`);
   setText(entry.header, parts.join(' · '));
 }
 
@@ -1182,8 +1944,8 @@ function updateTrackStatusDOM(provider, linkId, info) {
       if (!ref || !t) continue;
       const s = t.status || 'pending';
       if (ref.row.dataset.s !== s) ref.row.dataset.s = s;
-      setIcon(ref.ic, TRACK_ICON[s] || 'clock');
-      setText(ref.sr, TRACK_WORD[s] || 'To do');
+      setIcon(ref.ic, trackState(t).icon);
+      setText(ref.sr, trackState(t).track);
       if (t.title) setText(ref.title, t.title);
       const note = trackNote(t);
       setText(ref.note, note);
@@ -1245,8 +2007,9 @@ function ensureCard(provider, linkId) {
   toggle.addEventListener('click', () => toggleTracks(provider, linkId));
 
   const main = mk('div', 'pl-main');
-  const name = mk('a', 'pl-name');
-  if (/^https?:\/\//i.test(linkId)) { name.href = linkId; name.target = '_blank'; name.rel = 'noopener noreferrer'; }
+  const name = /^https?:\/\//i.test(linkId) ? extLink(linkId, '', 'pl-name') : mk('a', 'pl-name');
+  name.id = 'pl-' + n;
+  root.setAttribute('aria-labelledby', name.id);
   const sub = mk('div', 'pl-sub');
   const state = mk('span', 'pl-state');
   const stateIcon = icon('clock');
@@ -1258,6 +2021,8 @@ function ensureCard(provider, linkId) {
 
   const progress = mk('div', 'progress');
   const bar = mk('div', 'bar');
+  bar.setAttribute('role', 'progressbar');
+  bar.setAttribute('aria-labelledby', name.id);
   const fill = mk('div', 'fill');
   bar.appendChild(fill);
   const count = mk('span', 'num');
@@ -1278,15 +2043,10 @@ function ensureCard(provider, linkId) {
   root.append(line, logPane);
   pEntry.body.appendChild(root);
 
-  card = { root, toggle, name, stateIcon, stateText, now, fill, count, logBtn, logPane, tracksId: 'tracks-' + n };
+  card = { root, toggle, name, stateIcon, stateText, now, bar, fill, count, logBtn, logPane, tracksId: 'tracks-' + n };
   pEntry.cards[linkId] = card;
   return card;
 }
-
-const CARD_STATE = {
-  running: ['loader', 'Downloading'], pending: ['clock', 'Queued'], complete: ['check', 'Done'],
-  failed: ['x', 'Failed'], partial: ['alert', ''], cancelled: ['stop', ''],
-};
 
 function syncAccordion() {
   const provs = liveState.providers;
@@ -1301,10 +2061,10 @@ function syncAccordion() {
     const pEntry = ensureProviderSection(p);
     const links = Object.values(data.links);
     const count = s => links.filter(l => l.status === s).length;
-    const running = count('running'), pending = count('pending'), done = count('complete');
-    const failed = count('failed'), incomplete = count('partial') + count('cancelled');
-    const totalTracks = links.reduce((s, l) => s + (l.tracks_total || 0), 0);
-    const doneTracks = links.reduce((s, l) => s + (l.status === 'complete' ? (l.tracks_total || l.tracks_done || 0) : (l.tracks_done || 0)), 0);
+    const running = count('running'), pending = count('pending'), done = count('completed');
+    const failed = count('failed'), incomplete = count('partial') + count('cancelled'), gone = count('gone');
+    const totalTracks = links.reduce((s, l) => s + wanted(l), 0);
+    const doneTracks = links.reduce((s, l) => s + (l.status === 'completed' ? (wanted(l) || l.tracks_done || 0) : (l.tracks_done || 0)), 0);
 
     const expanded = data.expanded !== false;
     setAttr(pEntry.toggle, 'aria-expanded', String(expanded));
@@ -1314,19 +2074,19 @@ function syncAccordion() {
     const coolLeft = (data.cooldownUntil || 0) - Date.now();
     if (coolLeft > 0) {
       pEntry.rate.className = 'lane-rate cooling';
-      setText(pEntry.rate, `Rate-limited — resuming in ${fmtClock(coolLeft)}` + (data.rate ? ` at ${Math.round(data.rate)}/min` : ''));
-      if (pEntry.rate.title !== data.cooldownReason) pEntry.rate.title = data.cooldownReason || '';
+      setText(pEntry.rate, `Rate-limited${data.cooldownReason || ''} — resuming in ${fmtClock(coolLeft)}` + (data.rate ? ` at ${Math.round(data.rate)}/min` : ''));
     } else {
       pEntry.rate.className = 'lane-rate';
       setText(pEntry.rate, data.rate ? `${Math.round(data.rate)} tracks/min` + (data.workers ? ` · ${data.workers} at a time` : '') : '');
     }
 
-    const [cls, label] = running ? ['running', `${running} downloading`]
-      : pending ? ['', `${pending} queued`]
-      : failed && !done ? ['bad', `${failed} failed`]
-      : incomplete ? ['warn', `${incomplete} incomplete`]
-      : ['ok', `${done}/${links.length} done`];
-    pEntry.state.className = 'lane-state' + (cls ? ' ' + cls : '');
+    const [state, label] = running ? ['running', `${running} downloading`]
+      : pending ? ['pending', `${pending} queued`]
+      : failed && !done ? ['failed', `${failed} failed`]
+      : incomplete ? ['partial', `${incomplete} not finished`]
+      : gone ? ['completed', (done ? `${done}/${links.length - gone} done · ` : '') + `${gone} gone`]
+      : ['completed', `${done}/${links.length} done`];
+    pEntry.state.className = 'lane-state ' + state;
     setText(pEntry.state, label);
 
     for (const [linkId, info] of Object.entries(data.links)) {
@@ -1336,20 +2096,21 @@ function syncAccordion() {
       setAttr(card.root, 'data-state', info.status);
       setText(card.name, info.name || linkId);
 
-      // "Left" is only counted for a finished card; per render it'd be O(tracks).
-      const stopped = info.status === 'partial' || info.status === 'cancelled';
-      const left = stopped && hasTracks ? tracks.filter(t => t.status !== 'downloaded' && t.status !== 'unavailable').length : 0;
-      const [ic, word] = CARD_STATE[info.status] || CARD_STATE.pending;
-      setIcon(card.stateIcon, ic);
-      setText(card.stateText, info.status === 'partial' ? `${left || 'Some'} left — run again to finish`
-        : info.status === 'cancelled' ? `Stopped — ${left} left` : word);
+      const left = hasTracks ? tracks.length - info._counts.downloaded - (info._counts.unavailable || 0) - (info._counts.ignored || 0) : 0;
+      const shown = STATES[info.status] || STATES.pending;
+      setIcon(card.stateIcon, shown.icon);
+      setText(card.stateText, info.status === 'partial' ? `${left ? `${left} to do` : 'Not finished'} — run again to finish`
+        : info.status === 'cancelled' ? `Stopped — ${left} to do` : shown.playlist);
       setText(card.now, info.status === 'running' && info.current_title ? info.current_title : '');
 
-      const pct = info.tracks_total > 0
-        ? Math.min(100, Math.round((info.tracks_done || 0) / info.tracks_total * 100))
-        : (info.status === 'complete' ? 100 : 0);
+      const total = wanted(info);
+      const pct = total > 0
+        ? Math.min(100, Math.round((info.tracks_done || 0) / total * 100))
+        : (info.status === 'completed' ? 100 : 0);
       setWidth(card.fill, pct);
-      setText(card.count, `${info.tracks_done || 0}/${info.tracks_total || '?'}`);
+      setAttr(card.bar, 'aria-valuenow', String(pct));
+      setAttr(card.bar, 'aria-valuetext', `${info.tracks_done || 0} of ${total || 'an unknown number of'} tracks`);
+      setText(card.count, `${info.tracks_done || 0}/${total || '?'}`);
 
       card.toggle.disabled = !hasTracks;
       const label2 = info.name || 'playlist';
@@ -1427,27 +2188,49 @@ async function loadLibrary(force) {
     if (d.removed_files) totals += ` · ${plural(d.removed_files, 'removed song')} kept in _removed`;
     setText($('lib-totals'), totals);
   } catch (e) { toast(e.message, 'bad'); return; }
+  renderFirstSteps();
   renderLibrary();
   loadReportCount();
+  loadMatches();
 }
 
 function renderLibrary() {
   const root = $('file-list');
+  // Built again after every reset: without this the keyboard was back at the top
+  // of the page each time, 20 rows away (#204).
+  const at = root.contains(document.activeElement) && document.activeElement;
+  const back = at && { row: at.closest('.lib-row')?.dataset.key, what: at.dataset.act };
+  drawLibrary(root);
+  if (!back) return;
+  const row = [...root.children].find(r => back.row && r.dataset.key === back.row);
+  const buttons = row ? [...row.querySelectorAll('button:not([disabled])')] : [];
+  (buttons.find(b => b.dataset.act === back.what) || buttons[0] || $('library-heading')).focus();
+}
+function drawLibrary(root) {
   root.textContent = '';
   const q = $('lib-search').value.trim().toLowerCase();
   const items = q ? libItems.filter(i => (i.name || '').toLowerCase().includes(q) || (i.folder || '').toLowerCase().includes(q)) : libItems;
-  $('btn-reset-all').disabled = !libItems.some(i => i.key) || runState === 'running';
+  $('btn-reset-all').disabled = !libItems.some(i => i.key) || isBusy();
   if (!items.length) {
     root.appendChild(mk('p', 'empty', q ? 'No playlists match that search.' : 'Nothing downloaded yet.'));
     return;
   }
   for (const it of items) root.appendChild(libraryRow(it));
 }
-$('lib-search').addEventListener('input', renderLibrary);
+let searchTimer = null;
+$('lib-search').addEventListener('input', () => {
+  renderLibrary();
+  clearTimeout(searchTimer);        // said once they stop typing, not at each letter
+  searchTimer = setTimeout(() => {
+    const n = $('file-list').querySelectorAll('.lib-row').length;
+    announce(n ? `${plural(n, 'playlist')} shown` : 'No playlists match that search');
+  }, 600);
+});
 
 function libraryRow(it) {
   const row = mk('div', 'lib-row');
-  row.dataset.state = !it.key ? 'pending' : it.left ? 'partial' : 'complete';
+  row.dataset.key = `${it.provider || ''}/${it.key || it.folder}`;
+  row.dataset.state = !it.key || it.gone_at ? 'pending' : it.left ? 'partial' : 'completed';
 
   if (it.cover) {
     const img = mk('img', 'cover');
@@ -1464,23 +2247,25 @@ function libraryRow(it) {
   const main = mk('div', 'lib-main');
   const name = mk(it.has_folder ? 'a' : 'span', 'lib-name', it.name || it.folder);
   if (it.has_folder) name.href = '/playlist/' + encodeURIComponent(it.folder);
+  name.title = name.textContent;        // a long one is cut
   main.appendChild(name);
   const meta = mk('div', 'lib-meta');
   if (it.provider) meta.appendChild(mk('span', '', PROVIDER_BRANDS[it.provider]?.label || it.provider));
+  if (it.gone_at) {
+    const gone = mk('span', 'left', `Gone at ${PROVIDER_BRANDS[it.provider]?.label || it.provider}, deleted or made private. Files kept, runs skip it`);
+    meta.appendChild(gone);
+  }
   if (it.key) {
     meta.appendChild(mk('span', 'num', `${it.done}/${it.total} done`));
     if (it.pending) meta.appendChild(mk('span', 'left', `${it.pending} to do`));
     if (it.failed) meta.appendChild(mk('span', 'bad', `${it.failed} failed`));
     if (it.unavailable) meta.appendChild(mk('span', '', `${it.unavailable} unavailable`));
+    if (it.ignored) meta.appendChild(mk('span', '', `${it.ignored} ignored`));
     if (it.removed) {
-      const rm = mk('span', '', `${it.removed} removed`);
-      rm.title = 'No longer in the source playlist. The files were moved to _removed, not deleted, and come back if the songs are added again.';
-      meta.appendChild(rm);
+      meta.appendChild(mk('span', '', `${it.removed} removed, kept in _removed`));
     }
   } else {
-    const nt = mk('span', '', 'Not tracked yet');
-    nt.title = 'Downloaded before progress records existed — it gets one the next time it runs';
-    meta.appendChild(nt);
+    meta.appendChild(mk('span', '', 'Not tracked yet: that starts with its next run'));
   }
   meta.appendChild(mk('span', 'num', `${plural(it.files, 'file')} · ${fmtBytes(it.size_bytes)}`));
   main.appendChild(meta);
@@ -1490,7 +2275,7 @@ function libraryRow(it) {
   if (it.key && it.total) {
     const bar = mk('div', 'bar');
     const fill = mk('div', 'fill');
-    fill.style.width = Math.round(it.done / it.total * 100) + '%';
+    setWidth(fill, Math.round(it.done / it.total * 100));
     bar.appendChild(fill);
     progress.appendChild(bar);
   }
@@ -1498,23 +2283,31 @@ function libraryRow(it) {
 
   const actions = mk('div', 'lib-actions');
   if (it.key && it.url) {
-    const go = mk('button', 'btn btn-sm', it.left ? 'Resume' : 'Check for new');
+    const go = mk('button', 'btn btn-sm', it.gone_at ? 'Check again' : it.left ? 'Resume' : 'Check for new');
     go.type = 'button';
-    go.title = it.left ? `Download the ${it.left} track(s) still to do` : 'Re-check the playlist and fetch anything added since';
-    go.addEventListener('click', () => launchJob(it.url, [it.provider]));
+    go.dataset.act = 'go';
+    const at = ` at ${speedName(selectedSpeed())} speed`;
+    go.title = it.gone_at ? `See if the playlist is back at ${PROVIDER_BRANDS[it.provider]?.label || it.provider}` : it.left ? `Download the ${plural(it.left, 'track')} still to do${at}` : `Re-check the playlist and fetch anything added since${at}`;
+    go.addEventListener('click', () => launchOnce(go, () => launchJob(it.url, [it.provider])));
     actions.appendChild(go);
-    if (it.failed || it.unavailable) {
+    if (!it.gone_at && (it.failed || it.unavailable)) {
       const retry = mk('button', 'btn btn-sm btn-ghost', 'Retry failed');
       retry.type = 'button';
-      retry.title = 'Try the failed and unavailable tracks again';
-      retry.addEventListener('click', () => retryAndRun([it]));
+      retry.dataset.act = 'retry';
+      retry.title = 'Try the failed and unavailable tracks again' + at;
+      retry.addEventListener('click', () => launchOnce(retry, () => retryAndRun([it])));
       actions.appendChild(retry);
     }
-    const reset = mk('button', 'btn btn-sm btn-ghost-danger', 'Reset');
-    reset.type = 'button';
-    reset.addEventListener('click', () => resetProgress([{ provider: it.provider, key: it.key }], it.name));
-    actions.appendChild(reset);
+    if (!it.gone_at) {      // a reset would only forget songs that nothing can download again
+      const reset = mk('button', 'btn btn-sm btn-ghost-danger', 'Reset');
+      reset.type = 'button';
+      reset.dataset.act = 'reset';
+      reset.addEventListener('click', () => resetProgress([{ provider: it.provider, key: it.key }], it.name));
+      actions.appendChild(reset);
+    }
   }
+  // A screen reader's list of buttons said Reset eight times, and not of what (#322)
+  for (const b of actions.children) b.setAttribute('aria-label', `${b.textContent}: ${it.name}`);
   row.appendChild(actions);
   return row;
 }
@@ -1523,24 +2316,31 @@ async function retryAndRun(items) {
   try {
     const r = await api('/api/state/retry', { method: 'POST', body: { targets: items.map(i => ({ provider: i.provider, key: i.key })) } });
     toast(`Retrying ${plural(r.tracks, 'track')}.`);
-  } catch (e) { toast(e.status === 409 ? 'Wait for the current download to finish first.' : e.message, 'bad'); return; }
+  } catch (e) { toast(e.message, 'bad'); return; }
   const byProvider = [...new Set(items.map(i => i.provider))];
-  launchJob(items.map(i => i.url).join('\n'), byProvider);
+  await launchJob(items.map(i => i.url).join('\n'), byProvider);
 }
 
-// Reset keeps the MP3s: each one is replaced only once its re-download has
+// Reset keeps the files: each one is replaced only once its re-download has
 // completely finished, so a rate-limited run never leaves fewer files.
 async function resetProgress(targets, name) {
+  const items = libItems.filter(i => i.key && (targets ? targets.some(t => t.provider === i.provider && t.key === i.key) : !i.gone_at));
+  const songs = items.reduce((s, i) => s + i.done, 0);
+  // Two links to one playlist share its folder, so a folder's size can be more than this one's songs.
+  const bytes = items.reduce((s, i) => s + (i.files ? i.size_bytes * Math.min(1, i.done / i.files) : 0), 0);
+  const cost = songs
+    ? `The next run downloads ${songs.toLocaleString()} ${songs === 1 ? 'song' : 'songs'} (about ${fmtBytes(bytes)}) again and replaces the files you have. Each file stays until its replacement has fully downloaded.`
+    : 'Nothing here is downloaded yet, so the next run only tries every song again.';
   const ok = await confirmDialog({
     title: targets ? `Reset “${name}”?` : 'Reset every playlist?',
-    body: 'The next run re-downloads every track and overwrites the existing MP3s. Files stay where they are until each replacement has fully downloaded.',
+    body: cost,
     ok: 'Reset',
   });
   if (!ok) return;
   try {
     const r = await api('/api/state/reset', { method: 'POST', body: targets ? { targets } : {} });
     toast(`Reset ${plural(r.reset, 'playlist')}. Run it again to re-download.`);
-  } catch (e) { toast(e.status === 409 ? 'Wait for the current download to finish first.' : e.message, 'bad'); }
+  } catch (e) { toast(e.message, 'bad'); }
   loadLibrary(true);
 }
 $('btn-reset-all').addEventListener('click', () => resetProgress(null));
@@ -1554,38 +2354,42 @@ async function loadReportCount() {
     setText($('btn-report-label'), n ? `Failed tracks (${n})` : 'Failed tracks');
     const badge = $('failed-count');
     badge.hidden = !n;
-    setText(badge, String(n));
-    badge.setAttribute('aria-label', `${n} failed tracks`);
+    // Said in words, or the tab reads "Library 21". A label on a plain span isn't read (#201).
+    setText(badge.firstChild, String(n));
+    setText(badge.lastChild, `, ${plural(n, 'failed track')}`);
     if (reportOpen) renderReport(report);
   } catch (_) { /* non-essential */ }
 }
-$('btn-report').addEventListener('click', async () => {
-  reportOpen = !reportOpen;
-  setAttr($('btn-report'), 'aria-expanded', String(reportOpen));
-  $('failed-report').hidden = !reportOpen;
-  if (reportOpen) renderReport(await api('/api/report/failed'));
-});
-function searchLink(label, url) {
-  const a = mk('a', '', label);
-  a.href = url;
-  a.target = '_blank';
-  a.rel = 'noopener noreferrer';
-  return a;
+function showReport(open) {
+  reportOpen = open;
+  setAttr($('btn-report'), 'aria-expanded', String(open));
+  $('failed-report').hidden = !open;
 }
+$('btn-report').addEventListener('click', async () => {
+  if (reportOpen) { showReport(false); return; }
+  // Opened only once there is something to show: a failed request used to
+  // leave an empty panel and say nothing.
+  try { renderReport(await api('/api/report/failed')); } catch (e) { toast(e.message, 'bad'); return; }
+  showReport(true);
+});
 function renderReport(report) {
   const root = $('failed-report');
+  const at = [...root.querySelectorAll('a, button')].indexOf(document.activeElement);
+  drawReport(root, report);
+  if (at >= 0) (root.querySelectorAll('a, button')[at] || $('btn-report')).focus();
+}
+function drawReport(root, report) {
   root.textContent = '';
   const head = mk('div', 'report-head');
   const total = report.reduce((s, r) => s + r.tracks.length, 0);
   head.appendChild(mk('h2', '', total ? `${plural(total, 'track')} couldn’t be downloaded` : 'Nothing failed'));
   const actions = mk('div', 'actions');
-  const txt = mk('a', 'btn btn-sm btn-ghost');
-  txt.href = '/api/report/failed.txt';
-  txt.target = '_blank';
+  const txt = extLink('/api/report/failed.txt', '', 'btn btn-sm btn-ghost');
   txt.append(icon('file'), document.createTextNode('Open as text'));
   actions.appendChild(txt);
   head.appendChild(actions);
   root.appendChild(head);
+  if (total) root.appendChild(mk('p', 'muted', 'Press Retry these to try a playlist’s songs once more. One that keeps failing is often gone at the source: its links look for another copy.'));
   for (const g of report) {
     const group = mk('div', 'report-group');
     const h = mk('h3');
@@ -1593,21 +2397,102 @@ function renderReport(report) {
     const retry = mk('button', 'btn btn-sm btn-ghost', 'Retry these');
     retry.type = 'button';
     retry.style.marginLeft = 'auto';
-    retry.addEventListener('click', () => retryAndRun([g]));
+    retry.setAttribute('aria-label', `Retry these: ${g.name || g.url}`);
+    retry.addEventListener('click', () => launchOnce(retry, () => retryAndRun([g])));
     h.appendChild(retry);
     group.appendChild(h);
     for (const t of g.tracks) {
       const row = mk('div', 'report-track');
       row.appendChild(mk('span', 'num', String(t.index)));
-      row.appendChild(mk('span', '', [t.artists[0], t.title].filter(Boolean).join(' – ')));
-      const q = encodeURIComponent(t.query);
-      row.appendChild(searchLink('YouTube', 'https://www.youtube.com/results?search_query=' + q));
-      row.appendChild(searchLink('SoundCloud', 'https://soundcloud.com/search?q=' + q));
-      row.appendChild(mk('span', 'why', (t.status === 'unavailable' ? 'Unavailable: ' : '') + t.error));
+      const song = [(t.artists || [])[0], t.title].filter(Boolean).join(' – ');
+      row.appendChild(mk('span', 'report-song', song));
+      for (const [url, site] of [[t.youtube_url, 'YouTube'], [t.soundcloud_url, 'SoundCloud']]) {
+        const a = extLink(url, site);
+        a.setAttribute('aria-label', `Search ${site} for ${song} (opens in a new tab)`);
+        row.appendChild(a);
+      }
+      row.appendChild(mk('span', 'why', (t.status === 'unavailable' && !/available/i.test(reason(t)) ? 'Unavailable: ' : '') + reason(t)));
       group.appendChild(row);
     }
     root.appendChild(group);
   }
+}
+
+// Check matches: songs YouTube had something close for, but nothing sure enough to take
+// without asking. "Use this" is the playlist page's "Use another source" with that link.
+let matchesOpen = false;
+async function loadMatches() {
+  let songs;
+  try { songs = await api('/api/matches'); } catch (_) { return; }       // non-essential
+  const button = $('btn-matches');
+  button.hidden = !songs.length;
+  setText(button.lastChild, `Check matches (${songs.length})`);
+  if (!songs.length) showMatches(false);
+  // Not under somebody's hands: a song being downloaded, or a button the keyboard is on
+  else if (!$('match-list').querySelector(':disabled') && !$('match-list').contains(document.activeElement)) drawMatches(songs);
+}
+function showMatches(open) {
+  matchesOpen = open;
+  setAttr($('btn-matches'), 'aria-expanded', String(open));
+  $('match-list').hidden = !open;
+}
+$('btn-matches').addEventListener('click', () => showMatches(!matchesOpen));
+function drawMatches(songs) {
+  const root = $('match-list');
+  root.textContent = '';
+  root.appendChild(mk('h2', '', `${plural(songs.length, 'song')} to check`));
+  root.appendChild(mk('p', 'muted', 'YouTube had something close, but not close enough to download without asking you.'));
+  for (const s of songs) {
+    const song = mk('div', 'match'), want = mk('div', 'match-want'), facts = [s.artist, s.length ? fmtClock(s.length * 1000) : '', s.playlist];
+    want.append(mk('h3', '', s.title), mk('span', 'muted', facts.filter(Boolean).join(' · ')));
+    const none = mk('button', 'as-link', 'None of these');
+    none.type = 'button';
+    none.setAttribute('aria-label', `None of these is ${s.title}`);
+    none.addEventListener('click', () => answerMatch(song, none, async () => {
+      await api('/api/state/song', { method: 'POST', body: { folder: s.folder, provider: s.provider, key: s.key, do: 'none' } });
+      toast(`“${s.title}” stays missing. Those videos aren’t offered for it again.`);
+    }));
+    want.appendChild(none);
+    song.appendChild(want);
+    for (const c of s.candidates) {
+      const row = mk('div', 'match-row'), use = mk('button', 'btn btn-sm', 'Use this');
+      use.type = 'button';
+      use.setAttribute('aria-label', `Use this for ${s.title}: ${c.title}`);
+      use.addEventListener('click', () => answerMatch(song, use, async () => {
+        setText(use, 'Downloading…');
+        await api('/api/state/song/link', { method: 'POST', body: { folder: s.folder, provider: s.provider, key: s.key, url: c.url, ...selectedSound() } });
+        toast(`“${s.title}” is downloaded, in ${s.playlist}.`);
+        loadLibrary(true);
+      }, () => setText(use, 'Use this')));
+      const about = [c.length ? fmtClock(c.length * 1000) : '', c.differs];
+      row.append(extLink(c.url, c.title), mk('span', 'muted', c.channel), mk('span', 'muted', about.filter(Boolean).join(' · ')), use);
+      song.appendChild(row);
+    }
+    root.appendChild(song);
+  }
+}
+// One answer for a song: it leaves the list, or says why it couldn't.
+async function answerMatch(song, button, work, undo) {
+  const buttons = song.querySelectorAll('button');
+  song.querySelector('.bad')?.remove();
+  for (const b of buttons) b.disabled = true;
+  try { await work(); } catch (e) {
+    const said = mk('p', 'bad', e.message);
+    said.setAttribute('role', 'alert');
+    song.appendChild(said);
+    for (const b of buttons) b.disabled = false;
+    undo?.();
+    button.focus();
+    return;
+  }
+  const next = song.nextElementSibling || (song.previousElementSibling?.matches('.match') ? song.previousElementSibling : null);
+  song.remove();
+  const left = $('match-list').querySelectorAll('.match').length;
+  setText($('btn-matches').lastChild, `Check matches (${left})`);
+  setText($('match-list').firstChild, `${plural(left, 'song')} to check`);
+  if (next) next.querySelector('button').focus();
+  else { showMatches(false); $('btn-matches').hidden = true; $('btn-report').focus(); }
+  loadReportCount();
 }
 
 // ── History ─────────────────────────────────────────────────────────────
@@ -1621,28 +2506,113 @@ async function loadHistory() {
   const table = mk('table', 'table');
   const thead = mk('thead');
   const hr = mk('tr');
-  for (const h of ['Started', 'Result', 'Playlists', 'Tracks', 'Speed', 'Took']) hr.appendChild(mk('th', '', h));
+  const heads = ['Started', 'Result', 'Playlists', 'Tracks', 'Speed', 'Took'];
+  for (const h of heads) hr.appendChild(mk('th', '', h));
   thead.appendChild(hr);
   table.appendChild(thead);
   const tbody = mk('tbody');
   for (const j of jobs) {
-    const tr = mk('tr');
-    tr.appendChild(mk('td', 'num', new Date(j.created_at * 1000).toLocaleString()));
+    const tr = mk('tr'), when = fmtWhen(j.created_at), over = j.finished_at && j.started_at;
+    tr.appendChild(mk('td', 'num', over ? undefined : when));
+    if (over) tr.firstChild.appendChild(runOpener(j.job_id, when, tr));
     const st = mk('td');
-    st.appendChild(mk('span', 'status-chip ' + j.status, STATUS_LABEL[j.status] || j.status));
+    st.appendChild(mk('span', 'status-chip ' + j.status, runWord(j.status) || j.status));
     tr.appendChild(st);
     tr.appendChild(mk('td', 'num', String((j.links || []).length)));
     const tracks = j.total
-      ? `${j.done}/${j.total}` + (j.failed ? ` · ${j.failed} failed` : '') + (j.pending ? ` · ${j.pending} left` : '')
+      ? `${j.done}/${j.total}` + (j.failed ? ` · ${j.failed} failed` : '') + (j.pending ? ` · ${j.pending} to do` : '')
       : '—';
     tr.appendChild(mk('td', 'num', tracks));
-    tr.appendChild(mk('td', '', j.speed || (j.parallel ? 'parallel' : 'sequential')));
+    tr.appendChild(mk('td', '', speedName(j.speed)));
     const took = j.finished_at ? j.finished_at - (j.started_at || j.created_at) : null;
     tr.appendChild(mk('td', 'num', fmtDuration(took)));
+    [...tr.cells].forEach((td, i) => { if (i > 1) td.dataset.label = heads[i]; });     // a phone shows these, not the head
     tbody.appendChild(tr);
   }
   table.appendChild(tbody);
   root.appendChild(table);
+}
+
+// A run opens to what it did in each playlist: the songs that were new, came from
+// YouTube, failed, or left.
+const openRuns = new Set();         // stay open when the list is drawn again
+function runOpener(id, when, tr) {
+  const button = mk('button', 'run-open');
+  button.type = 'button';
+  button.append(icon('chevron'), mk('span', '', when));
+  setAttr(button, 'aria-expanded', 'false');
+  setAttr(button, 'aria-controls', 'run-' + id);
+  button.addEventListener('click', () => toggleRun(id, button, tr));
+  if (openRuns.has(id)) queueMicrotask(() => toggleRun(id, button, tr));
+  return button;
+}
+async function toggleRun(id, button, tr) {
+  const there = $('run-' + id);
+  if (there) {
+    openRuns.delete(id);
+    there.remove();
+    tr.classList.remove('open');
+    setAttr(button, 'aria-expanded', 'false');
+    return;
+  }
+  openRuns.add(id);
+  const row = mk('tr', 'run-detail'), cell = mk('td'), panel = mk('div', 'report');
+  row.id = 'run-' + id;
+  cell.colSpan = tr.cells.length;
+  panel.appendChild(mk('p', 'muted', 'Loading…'));
+  cell.appendChild(panel);
+  row.appendChild(cell);
+  tr.after(row);
+  tr.classList.add('open');
+  setAttr(button, 'aria-expanded', 'true');
+  let playlists, kept;
+  try { ({ playlists, kept } = await api(`/api/jobs/${id}/changes`)); } catch (e) { setText(panel.firstChild, e.message); return; }
+  if (!kept) {
+    setText(panel.firstChild, 'This run is from an older version, which didn’t keep the songs it changed.' + (playlists.length ? ' Its playlists as they are now:' : ''));
+    for (const p of playlists) panel.appendChild(runPlaylist(p));
+    return;
+  }
+  panel.textContent = '';
+  const changed = playlists.filter(p => ['new', 'youtube', 'missing', 'removed'].some(k => p[k].count));
+  for (const p of changed) panel.appendChild(runPlaylist(p));
+  const same = playlists.length - changed.length;
+  if (same || !playlists.length) panel.appendChild(mk('p', 'muted', !playlists.length ? 'This run ended before it had read a playlist.'
+    : changed.length ? `Nothing changed in the other ${same === 1 ? 'playlist' : same + ' playlists'}.`
+    : `Nothing changed in ${same === 1 ? 'the playlist' : `any of the ${same} playlists`}.`));
+}
+function runPlaylist(p) {
+  const box = mk('div', 'run-playlist'), top = mk('div', 'run-top');
+  const counts = [`${p.done}/${p.total}`, p.failed ? `${p.failed} failed` : '', p.pending ? `${p.pending} to do` : ''];
+  top.append(brandMark(p.provider, 18), mk('h2', '', p.name || p.url), mk('span', 'muted', counts.filter(Boolean).join(' · ')));
+  if (p.retry) {
+    const retry = mk('button', 'btn btn-sm', 'Retry failed');
+    retry.type = 'button';
+    retry.setAttribute('aria-label', `Retry failed: ${p.name || p.url}`);
+    retry.addEventListener('click', () => launchOnce(retry, () => retryAndRun([p])));
+    top.appendChild(retry);
+  }
+  const songs = mk('dl');
+  for (const [k, word] of [['new', 'new'], ['youtube', 'from YouTube'], ['missing', 'failed'], ['removed', 'removed']]) {
+    const { count, names } = p[k] || {};
+    if (!count) continue;
+    const dd = mk('dd', '', names.slice(0, 3).join(', '));
+    const rest = names.length - 3;
+    if (rest > 0) {
+      const more = mk('button', 'as-link', `and ${count - 3} more`);
+      more.type = 'button';
+      more.addEventListener('click', () => {
+        dd.textContent = names.join(', ') + (count > names.length ? ` and ${count - names.length} more` : '');
+        dd.tabIndex = -1;
+        dd.focus();
+      });
+      dd.append(' ', more);
+    }
+    if (k === 'removed') dd.append('. Kept in _removed');
+    songs.append(mk('dt', '', `${count} ${word}`), dd);
+  }
+  box.appendChild(top);
+  if (songs.children.length) box.appendChild(songs);
+  return box;
 }
 
 // ── System ──────────────────────────────────────────────────────────────
@@ -1653,8 +2623,10 @@ async function loadSystem(check) {
   const dl = $('sys-facts');
   dl.textContent = '';
   const fact = (k, val) => { dl.appendChild(mk('dt', '', k)); dl.appendChild(mk('dd', 'num', val)); };
+  fact('Songs are saved in', v.songs_folder);
   let yt = v.yt_dlp || '—';
   if (v.restart_required) yt += ` (running ${v.yt_dlp_loaded} until the app restarts)`;
+  if (v.ytdlp_days) yt += `, ${v.ytdlp_days} days old`;
   if (v.yt_dlp_latest) yt += v.yt_dlp_latest === v.yt_dlp ? ' — up to date' : ` — ${v.yt_dlp_latest} available`;
   fact('yt-dlp', yt);
   fact('spotdl', v.spotdl ? `${v.spotdl} (its yt-dlp: ${v.spotdl_yt_dlp || '—'})` : (v.spotdl_found ? 'found' : 'not installed'));
@@ -1663,33 +2635,120 @@ async function loadSystem(check) {
   fact('Volume levelling', v.level && v.level.enabled
     ? `On · ${String(v.level.target_lufs).replace('-', '−')} LUFS, lossless`
     : 'Off');
+  for (const [name, text] of Object.entries(v.settings || {})) fact(name, text);
   fact('Python', v.python);
-  const health = $('sys-health');
-  health.textContent = '';
-  for (const h of v.health || []) {
-    const n = mk('p', 'notice');
-    n.appendChild(icon('alert'));
-    n.appendChild(mk('span', '', h.message.replace(' (System → Update yt-dlp)', '')));
-    health.appendChild(n);
-  }
+  showNotices($('sys-health'), v.notices);
   renderNotifyButton();
+  loadLevelling();
+  loadRemoved();
 }
+// Songs that left their playlists: how many, where, and which can go (#141)
+let removedSongs = null;
+async function loadRemoved() {
+  try { removedSongs = await api('/api/system/removed'); } catch (e) { setText($('removed-text'), e.message); return; }
+  const r = removedSongs;
+  setText($('removed-text'), r.songs
+    ? `${plural(r.songs, 'song')} (${fmtBytes(r.bytes)}) that left their playlists are kept in _removed, in the songs’ folder. A song that is added to its playlist again comes back from there.`
+    : 'Songs that leave a playlist are kept in _removed, in the songs’ folder, not deleted. There are none now.');
+  $('removed-some').hidden = !r.songs;
+  $('removed-folders').replaceChildren(...r.folders.map(f => {
+    const li = mk('li');
+    const at = f.name === '.' ? mk('span', '', '_removed') : mk('a', '', f.name);
+    if (f.name !== '.') at.href = '/playlist/' + encodeURIComponent('_removed/' + f.name);
+    li.append(at, mk('span', 'muted', `${plural(f.songs, 'song')} · ${fmtBytes(f.bytes)}`));
+    return li;
+  }));
+  renderRemovedAge();
+}
+function removedAge() { return document.querySelector('input[name="removed-age"]:checked'); }
+function renderRemovedAge() {
+  const old = removedSongs.older[removedAge().value];
+  setText($('btn-empty-removed').lastChild, old.songs ? `Delete ${plural(old.songs, 'song')}` : 'None that old');
+  $('btn-empty-removed').disabled = !old.songs;
+}
+document.querySelectorAll('input[name="removed-age"]').forEach(r => r.addEventListener('change', renderRemovedAge));
+$('btn-empty-removed').addEventListener('click', async () => {
+  const days = Number(removedAge().value), old = removedSongs.older[days];
+  const ok = await confirmDialog({
+    title: `Delete ${plural(old.songs, 'removed song')}?`,
+    body: `They left their playlists more than ${removedAge().nextSibling.textContent} ago. This frees ${fmtBytes(old.bytes)} and can’t be undone. Songs in your playlists stay as they are.`,
+    ok: 'Delete for good',
+  });
+  if (!ok) return;
+  const out = $('removed-result');
+  try {
+    const r = await api('/api/system/empty-removed', { method: 'POST', body: { days } });
+    out.className = 'result ' + (r.failed ? 'bad' : 'ok');
+    setText(out, `Deleted ${plural(r.removed, 'song')}, freed ${fmtBytes(r.freed_bytes)}.` + (r.failed
+      ? ` ${plural(r.failed, 'song')} couldn’t be deleted. Close them in your player or CopyTrans, then try again.` : ''));
+  } catch (e) { toast(e.message, 'bad'); }
+  loadRemoved();
+});
+let _levelTimer = 0;
+async function loadLevelling() {
+  clearTimeout(_levelTimer);
+  let v;
+  try { v = await api('/api/system/levelling'); } catch (e) { setText($('level-text'), e.message); return; }
+  setText($('level-text'), v.enabled
+    ? 'Every song is turned up or down to the same loudness, without re-encoding it. To undo that, set LEVEL_VOLUME=0 in .env and restart the app: a button here then gives every song its own volume back.'
+    : v.songs ? `Levelling is off, but ${plural(v.songs, 'song')} still ${v.songs === 1 ? 'has' : 'have'} the volume it gave them. They can get their own back, exactly as downloaded. Songs already on your phone don’t change: copy them again.`
+    : 'Levelling is off, and every song has its own volume.');
+  $('btn-unlevel').hidden = v.enabled || !(v.songs || v.running);
+  $('btn-unlevel').disabled = v.running;
+  const out = $('level-result');
+  out.className = 'result' + (v.running || !v.total ? '' : v.failed ? ' bad' : ' ok');
+  if (v.running) {
+    setText(out, 'Turning songs back…');
+    setText($('level-text'), `${v.done} of ${plural(v.total, 'song')} checked.`);
+    if (!$('panel-system').hidden) _levelTimer = setTimeout(loadLevelling, 1000);
+  } else if (v.total) {
+    setText(out, `Turned back ${plural(v.restored, 'song')}.` + (v.failed
+      ? ` ${plural(v.failed, 'song')} couldn’t be changed. Close them in your player or CopyTrans, then try again.` : ''));
+  }
+}
+$('btn-unlevel').addEventListener('click', async () => {
+  const ok = await confirmDialog({
+    title: 'Give every song its own volume back?',
+    body: 'Loud songs will be loud again and quiet ones quiet. Nothing is downloaded or re-encoded. Downloads wait until it is done.',
+    ok: 'Remove levelling',
+  });
+  if (!ok) return;
+  try { await api('/api/system/remove-levelling', { method: 'POST' }); } catch (e) { toast(e.message, 'bad'); }
+  loadLevelling();
+});
+async function updateYtdlp() {
+  try {
+    const r = await api('/api/system/update-ytdlp', { method: 'POST' });
+    if (!r.ok) return [false, 'yt-dlp wasn’t updated: ' + r.error];
+    const text = r.before === r.after ? `Already on the latest (${r.after}).` : `Updated ${r.before} → ${r.after}. ${r.restart}`;
+    return r.spotdl && !r.spotdl.ok
+      ? [false, text + ' spotdl’s own copy, which downloads the Spotify playlists, wasn’t updated: ' + r.spotdl.error] : [true, text];
+  } catch (e) { return [false, e.message]; }
+}
+// Said before a run, not only after one that failed (#37)
+let oldYtdlp = null;       // what pressing "Update it" came to: [ok, text]
+function renderOldYtdlp() {
+  const days = lastStatus && lastStatus.ytdlp_days;
+  $('run-old').hidden = !oldYtdlp && !days;
+  setText($('run-old-text'), oldYtdlp ? oldYtdlp[1] : days ? `yt-dlp is ${days} days old. Old versions fail more often.` : '');
+  $('btn-update-old').hidden = !!oldYtdlp && oldYtdlp[0];
+}
+$('btn-update-old').addEventListener('click', async () => {
+  oldYtdlp = [true, 'Updating yt-dlp… this can take a minute.'];
+  renderOldYtdlp();
+  $('run-settings').focus();           // the button is gone while it works
+  oldYtdlp = await updateYtdlp();
+  renderOldYtdlp();
+});
 $('btn-check-update').addEventListener('click', () => loadSystem(true));
 $('btn-update-ytdlp').addEventListener('click', async () => {
   const out = $('update-result');
   out.className = 'result';
   setText(out, 'Updating… this can take a minute.');
   $('btn-update-ytdlp').disabled = true;
-  try {
-    const r = await api('/api/system/update-ytdlp', { method: 'POST' });
-    out.className = 'result ' + (r.ok ? 'ok' : 'bad');
-    setText(out, r.ok
-      ? (r.before === r.after ? `Already on the latest (${r.after}).` : `Updated ${r.before} → ${r.after}. Restart the app to use it.`)
-      : 'Update failed: ' + r.error);
-  } catch (e) {
-    out.className = 'result bad';
-    setText(out, e.status === 409 ? 'Wait for the current download to finish first.' : e.message);
-  }
+  const [ok, text] = await updateYtdlp();
+  out.className = 'result ' + (ok ? 'ok' : 'bad');
+  setText(out, text);
   $('btn-update-ytdlp').disabled = false;
   loadSystem();
 });
@@ -1698,7 +2757,8 @@ $('btn-cleanup').addEventListener('click', async () => {
     const r = await api('/api/system/cleanup', { method: 'POST' });
     const out = $('cleanup-result');
     out.className = 'result ok';
-    setText(out, r.removed ? `Removed ${plural(r.removed, 'file')}, freed ${fmtBytes(r.freed_bytes)}.` : 'Nothing to clean up.');
+    setText(out, (r.removed ? `Removed ${plural(r.removed, 'file')}, freed ${fmtBytes(r.freed_bytes)}.` : 'Nothing to clean up.')
+      + (r.busy ? ' A run is going on, so its files were left alone. Try again after it.' : ''));
   } catch (e) { toast(e.message, 'bad'); }
 });
 function renderNotifyButton() {
@@ -1707,7 +2767,9 @@ function renderNotifyButton() {
   const p = Notification.permission;
   btn.disabled = p !== 'default';
   setText(btn.lastChild, p === 'granted' ? 'Browser notifications on' : p === 'denied' ? 'Blocked in browser settings' : 'Allow browser notifications');
-  $('btn-test-notify').disabled = !(lastStatus && lastStatus.notify_configured);
+  const on = !!(lastStatus && lastStatus.notify_configured);
+  $('btn-test-notify').disabled = !on;
+  if (lastStatus && !on) setText($('notify-result'), 'To send messages to your phone, set NOTIFY_URL in .env and restart the app.');
 }
 $('btn-notify-permission').addEventListener('click', async () => {
   try { await Notification.requestPermission(); } catch (_) { /* ignore */ }
@@ -1718,17 +2780,26 @@ $('btn-test-notify').addEventListener('click', async () => {
   try {
     const r = await api('/api/system/test-notification', { method: 'POST' });
     out.className = 'result ' + (r.sent ? 'ok' : 'bad');
-    setText(out, r.sent ? 'Sent.' : 'Couldn’t reach NOTIFY_URL — check the server log.');
+    setText(out, r.sent ? 'Sent.' : 'It didn’t get through. Check that NOTIFY_URL in .env is right and that this computer is online.');
   } catch (e) { out.className = 'result bad'; setText(out, e.message); }
 });
 
 // ── Start ───────────────────────────────────────────────────────────────
 
+// How much of the window the two bars cover, for what the keyboard scrolls to (#318). The bottom one
+// is higher with its settings open, and gone (0) on the other tabs.
+const barsMoved = new ResizeObserver(() => {
+  const root = document.documentElement.style;
+  root.setProperty('--top-room', document.querySelector('.topbar').offsetHeight + 'px');
+  root.setProperty('--bar-room', $('run-bar').offsetHeight + 'px');
+});
+barsMoved.observe(document.querySelector('.topbar'));
+barsMoved.observe($('run-bar'));
+
 loadLinks();
 selectTab(START_TAB || 'links');
-pollStatus();
 loadReportCount();
-setInterval(pollStatus, 3000);
+keepPolling();
 </script>
 </body>
 </html>

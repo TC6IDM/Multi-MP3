@@ -36,12 +36,6 @@
       "sourceType": "github",
       "skillPath": "plugins/python-development/skills/python-testing-patterns/SKILL.md",
       "computedHash": "66b0f13c33ca5689ce6d59dfc6c441bacf3d017299d8ee3c30a028299e5d28e9"
-    },
-    "yt-dlp": {
-      "source": "lwmxiaobei/yt-dlp-skill",
-      "sourceType": "github",
-      "skillPath": "SKILL.md",
-      "computedHash": "e00cfa7889c5a27c49cbb42a4b42086fe58a324002d566095b1f56b32f36c3b9"
     }
   }
 }

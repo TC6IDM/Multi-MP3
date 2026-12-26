@@ -1,5 +1,32 @@
 # Design audit: Multi-MP3 web UI
 
+## 2026-12-25: the new look, checked for motion, keyboard, screen reader and worst-case text (#317)
+
+A pass with Impeccable's audit and Hallmark's, over all five tabs, the playlist page, the dialogs, the opened
+panels and a pretended run, in Edge on the made-up library: 1280, 640 (200% zoom), 390 and 320 px. No real screen
+reader was used: names, roles and what the live regions say were read from the browser. Nothing was scored again.
+
+| Issue | Found |
+|---|---|
+| #318 | Keyboard focus goes behind the run bar in Links, the player and the top bar |
+| #319 | Removing a playlist in Links loses the keyboard's place |
+| #320 | Body text ignores the browser's text size, and at 200% a phone scrolls sideways |
+| #321 | One very long word widens the playlist page and Check matches |
+| #322 | The Library's buttons are all read out as "Reset" or "Resume", and the player has no name |
+| #323 | In Windows' high contrast the switches, the chosen tab and the chosen speed can't be seen |
+| #324 | A question: on a short window the opened run settings cover the whole list |
+
+Checked and fine:
+
+- **Motion:** nothing moves while a page loads. In a run only the state icons of what is downloading spin, the bars
+  grow, and a message slides in for 220 ms. With reduced motion on, nothing moves and the words still say it.
+- **Keyboard:** the order follows the page, and every stop has a visible ring. The dialogs open on Cancel, close with
+  Escape and give the focus back. The Library, the failed list, Check matches, History and an ignored song keep it.
+- **Screen reader:** no control but the player lacks a name. A run's songs aren't read out one by one, a rate limit is. A wrong
+  link is marked as wrong and its reason read.
+- **Text:** long names, a row of one letter and Hebrew hold on Links, the Library, Live and History at normal size.
+- **Look:** Impeccable's detector is at 0, and none of Hallmark's tells that can be searched for in the stylesheet are back.
+
 ## After the redesign (all 24 items applied)
 
 | | Before | After |
@@ -46,7 +73,7 @@ Item-by-item:
 
 Responsive scores 3 rather than 4 only because touch *gestures* weren't exercised on a real device: layout was checked at 390 px in Chrome's emulation.
 
-The original audit follows, unchanged.
+**From here on it is the original audit, as it was before any of this was changed.** Kept for the record: nothing below is still to do.
 
 ---
 

@@ -5,55 +5,135 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import functools
+import hashlib
 import json
 import logging
 import os
 import secrets
 import threading
+import time
+from collections import Counter
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, quote_plus
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, StreamingResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from src import health, loudness, maintenance
+from src import (
+    __version__,
+    acoustid,
+    events,
+    health,
+    link_check,
+    loudness,
+    maintenance,
+    playlist_page,
+    removed,
+    to_check,
+)
 from src import links as links_file
+from src.chosen import LinkError, song_link, what_went_wrong
 from src.coordinator import Coordinator
 from src.event_bus import EventBus
-from src.job_manager import Job, JobManager
-from src.notify import notify, run_summary
-from src.settings import DEFAULT_SPEED, SPEEDS
-from src.state import FAILED, PENDING, UNAVAILABLE, StateStore
-from src.tidy import REMOVED_DIR
-from src.utils import clean_url, deno_path, get_spotify_creds, provider_for, spotdl_command
+from src.in_use import in_use, is_in_use
+from src.job_manager import QUEUE_LIMIT, Job, JobManager, job_status
+from src.layout import ICONS_DIR, REMOVED_DIR, WEB_DIR, web_file
+from src.match import Want
+from src.models import CODE_FAILED, PROVIDERS
+from src.notify import configured, notify, ping, run_end
+from src.preview import Preview
+from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio, effective, problems
+from src.site_guard import SafeHeaders, SiteGuard
+from src.songfile import MEDIA_TYPES, is_song
+from src.state import DONE, FAILED, IGNORED, PENDING, UNAVAILABLE, StateStore, playlist_key
+from src.tools import deno_path, spotdl_command, use_own_tools
+from src.unlevel import Unleveller, levelled
+from src.utils import get_spotify_creds, provider_for
 from src.web_handler import SSELogHandler
+from src.web_input import (
+    BodyLimit,
+    EmptyRemoved,
+    JobRequest,
+    LinksSave,
+    LinksText,
+    SongChoice,
+    SongLink,
+    Targets,
+    say_what_is_wrong,
+)
 from src.web_progress import WebProgress
 
 load_dotenv()
+use_own_tools()
 
 DEFAULT_OUTPUT = Path(os.getenv("OUTPUT_DIR", "downloads")).resolve()
 DEFAULT_LINKS = Path(os.getenv("LINKS_FILE", "links.txt"))
-PROVIDERS = ("spotify", "youtube", "soundcloud")
 # How long a finished job's event log stays around for a late (re)connect.
 BUS_GRACE_SECONDS = 15 * 60
+# How long a closing server waits for its run to stop. With uvicorn's 5 seconds for
+# open pages it has to fit in docker-compose.yml's stop_grace_period.
+SHUTDOWN_SECONDS = 45
+# The running job's thread, for a server that is closing to wait for.
+_job_thread: threading.Thread | None = None
+_unleveller = Unleveller()
+_fetching = threading.Event()       # one song, from a link given for it on its playlist's page (#41)
+_closing = threading.Event()
+
+
+def _stop_for_good() -> None:
+    """The server is closing: press Stop on the run, and wait for it.
+
+    Its thread used to die with the server in the middle of whatever it was
+    doing. After "docker compose up --build" during a Spotify run, the songs it
+    had set aside stayed out of their folder until the next one (#167).
+    """
+    _closing.set()
+    _unleveller.stop(SHUTDOWN_SECONDS)      # never beside a run, so there is only one to wait for
+    mgr = JobManager()
+    for job in mgr.queued():        # first, or the next one starts when this one ends
+        mgr.cancel_job(job.job_id)
+    mgr.cancel_job()
+    if _job_thread is None or not _job_thread.is_alive():
+        return
+    log = logging.getLogger("uvicorn.error")
+    log.info("⏳ Stopping the run before the server closes")
+    _job_thread.join(SHUTDOWN_SECONDS)
+    if _job_thread.is_alive():
+        log.warning("⚠️ The run didn't stop in time. The next one puts right what it left half done.")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     # Load the job history once here; GET/POST /api/jobs used to re-read and
     # re-parse jobs.json on every request.
-    JobManager().set_history_path(DEFAULT_OUTPUT / ".web" / "jobs.json")
-    # Housekeeping that's always safe at startup: no job can be running yet.
+    JobManager().set_history_path(web_file(DEFAULT_OUTPUT, "jobs.json"))
+    if problem := maintenance.cant_write(DEFAULT_OUTPUT):
+        logging.getLogger("uvicorn.error").error(f"💥 {problem}")
+    # No job of ours can be running yet, and cleanup sees to those of others.
     maintenance.cleanup(DEFAULT_OUTPUT)
+    links_file.create_missing(DEFAULT_LINKS)
+    if _login() is None:
+        logging.getLogger("uvicorn.error").info(
+            "🔓 No login: anyone who can reach this port can use the page. "
+            "Set WEB_USERNAME and WEB_PASSWORD to change that.")
     yield
+    await asyncio.to_thread(_stop_for_good)
 
 
-app = FastAPI(title="Multi-MP3", version="2.1.0", lifespan=lifespan)
+app = FastAPI(title="Multi-MP3", version=__version__, lifespan=lifespan)
+
+
+# A wrong password waits this long for its answer: guessing takes for ever, and
+# somebody who mistyped theirs hardly notices.
+WRONG_LOGIN_SECONDS = 1.0
 
 
 class BasicAuth:
@@ -76,15 +156,27 @@ class BasicAuth:
             user, _, pw = base64.b64decode(header[6:]).decode("utf-8").partition(":")
         except (binascii.Error, UnicodeDecodeError):
             return False
-        return secrets.compare_digest(user, self.username) and secrets.compare_digest(pw, self.password)
+        # As bytes: compare_digest refuses text with an accent in it, so a password
+        # like "pässword" could never sign in (#144). Both every time: stopping at a
+        # wrong name would tell a stranger, by the time taken, which one was wrong.
+        right_user = secrets.compare_digest(user.encode(), self.username.encode())
+        right_password = secrets.compare_digest(pw.encode(), self.password.encode())
+        return right_user and right_password
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
-        if scope["type"] != "http":
+        if scope["type"] == "lifespan":
             await self.app(scope, receive, send)
             return
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
-        if self._ok(headers.get("authorization", "")):
+        given = headers.get("authorization", "")
+        if self._ok(given):
             await self.app(scope, receive, send)
+            return
+        if given:                       # a browser's first request has none: that one is asked at once
+            await asyncio.sleep(WRONG_LOGIN_SECONDS)
+        if scope["type"] == "websocket":
+            # There are none yet. One added later would have been open to everybody.
+            await send({"type": "websocket.close", "code": 1008})
             return
         await send({"type": "http.response.start", "status": 401, "headers": [
             (b"www-authenticate", b'Basic realm="Multi-MP3", charset="UTF-8"'),
@@ -92,8 +184,26 @@ class BasicAuth:
         await send({"type": "http.response.body", "body": b"Login required"})
 
 
-if os.getenv("WEB_USERNAME") and os.getenv("WEB_PASSWORD"):
-    app.add_middleware(BasicAuth, username=os.environ["WEB_USERNAME"], password=os.environ["WEB_PASSWORD"])
+def _login() -> tuple[str, str] | None:
+    """The user name and password to ask for, or None for no login."""
+    user, password = os.getenv("WEB_USERNAME", ""), os.getenv("WEB_PASSWORD", "")
+    if user and password:
+        return user, password
+    if user or password:
+        # A typo in one of the two names used to mean no login at all, and not a
+        # word about it (#143). SystemExit, so it ends in this line and no traceback.
+        there, missing = ("WEB_USERNAME", "WEB_PASSWORD") if user else ("WEB_PASSWORD", "WEB_USERNAME")
+        raise SystemExit(f"🛑 Not starting: {there} is set but {missing} isn't, so the page would be open to "
+                         f"everyone. Set {missing} too, or clear both for no login.")
+    return None
+
+
+app.add_exception_handler(RequestValidationError, say_what_is_wrong)
+app.add_middleware(BodyLimit)
+if login := _login():
+    app.add_middleware(BasicAuth, username=login[0], password=login[1])
+app.add_middleware(SiteGuard)       # after the others, so it looks at a request before they do
+app.add_middleware(SafeHeaders)     # last: on every answer, the refusals too
 
 # ── Static files & templates ─────────────────────────────────────────
 static_dir = Path(__file__).parent / "static"
@@ -104,23 +214,22 @@ if static_dir.exists():
 
 # ── Helpers ──────────────────────────────────────────────────────────
 
-def _get_jinja2():
-    try:
-        from jinja2 import Environment, FileSystemLoader, select_autoescape
-        return Environment(loader=FileSystemLoader(str(templates_dir)),
-                           autoescape=select_autoescape(["html"]))
-    except ImportError:
-        return None
+# Made once: each request used to read and compile its whole template again. So a
+# change to a template needs a restart, like one to the code.
+_templates = Environment(loader=FileSystemLoader(str(templates_dir)), autoescape=select_autoescape(["html"]),
+                         auto_reload=False)
 
 
 def render_template(template: str, **kwargs: Any) -> HTMLResponse:
     # The parameter was called `name`, which collided with the playlist page's
     # own `name=` context variable — every playlist page was a TypeError.
-    env = _get_jinja2()
-    if env is None:
-        return HTMLResponse("<h1>Jinja2 not installed</h1>", status_code=500)
-    tmpl = env.get_template(template)
-    return HTMLResponse(tmpl.render(**kwargs))
+    tmpl = _templates.get_template(template)
+    # Only the page's own script runs, so a song title that got into the HTML as
+    # markup would do nothing. The style="" attributes need 'unsafe-inline'.
+    nonce = secrets.token_urlsafe(16)
+    return HTMLResponse(tmpl.render(**kwargs, nonce=nonce), headers={"Content-Security-Policy": (
+        f"default-src 'self'; script-src 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")})
 
 
 def _safe_path(rel: str, root: Path | None = None) -> Path:
@@ -141,14 +250,21 @@ def _safe_path(rel: str, root: Path | None = None) -> Path:
     return path
 
 
+def _library_path(rel: str) -> Path:
+    """_safe_path, for the playlist folders only. The app's own files sit beside
+    them under dot-names, and the file routes handed those out too: the run
+    history and every progress record, labelled as audio (#146). The folders in
+    _removed/ are open, for the links on System (#141)."""
+    path = _safe_path(rel)
+    parts = path.relative_to(DEFAULT_OUTPUT.resolve()).parts
+    if any(p.startswith(".") for p in parts) or [p.casefold() for p in parts] == [REMOVED_DIR.casefold()]:
+        raise HTTPException(status_code=404, detail="Not found")
+    return path
+
+
 def parse_link_text(text: str) -> list[str]:
-    """Parse links from plain text input."""
-    links: list[str] = []
-    for line in text.splitlines():
-        url = clean_url(line)
-        if url:
-            links.append(url)
-    return links
+    """The links a run of this text downloads."""
+    return [e.url for e in links_file.to_run(text)]
 
 
 def parse_link_counts(text: str) -> dict[str, int]:
@@ -157,7 +273,7 @@ def parse_link_counts(text: str) -> dict[str, int]:
     Shared by the saved-links response and the dashboard's live preview so the
     preview can never disagree with what starting a job would actually pick up.
     """
-    counts = {"spotify": 0, "youtube": 0, "soundcloud": 0}
+    counts = dict.fromkeys(PROVIDERS, 0)
     for url in parse_link_text(text):
         provider = provider_for(url)
         if provider in counts:
@@ -174,17 +290,13 @@ def _group_links(links: list[str], providers: list[str]) -> dict[str, list[str]]
     return grouped
 
 
-def _buses() -> dict[str, EventBus]:
-    buses: dict[str, EventBus] | None = getattr(app.state, "buses", None)
-    if buses is None:
-        buses = {}
-        app.state.buses = buses
-    return buses
+# Each run's event log, until BUS_GRACE_SECONDS after its end
+_buses: dict[str, EventBus] = {}
 
 
 def _cover_for(folder: str, name: str) -> str | None:
     """URL of a playlist's cover image, if one was saved."""
-    icons = DEFAULT_OUTPUT / ".icons"
+    icons = DEFAULT_OUTPUT / ICONS_DIR
     stems = [Path(folder).name if folder else "", name,
              # Older Spotify runs saved covers under an alphanumeric-only name.
              "".join(c for c in name if c.isalnum() or c in (" ", "-", "_")).rstrip()]
@@ -199,16 +311,28 @@ def _cover_for(folder: str, name: str) -> str | None:
 
 # ── Running jobs ─────────────────────────────────────────────────────
 
+def _open_bus(job: Job) -> None:
+    """A fresh event log, there before the job says "running": a page that
+    polled in between found no stream and took the run for finished."""
+    _buses[job.job_id] = EventBus()
+
+
 def _launch(job: Job) -> None:
-    """Start a job's thread with a fresh event log."""
-    bus = EventBus()
-    _buses()[job.job_id] = bus
-    threading.Thread(target=run_download_job, args=(job, DEFAULT_OUTPUT, bus),
-                     daemon=True, name=f"job-{job.job_id}").start()
+    """Start a job's thread, on the event log _open_bus made for it."""
+    global _job_thread
+    _stop_preview()             # it would spend the run's requests, and be out of date
+    _job_thread = threading.Thread(target=run_download_job, args=(job, DEFAULT_OUTPUT, _buses[job.job_id]),
+                                   daemon=True, name=f"job-{job.job_id}")
+    _job_thread.start()
 
 
 def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
-    """Background thread: run the coordinator, then hand over to the next queued job."""
+    """Background thread: run the coordinator, then hand over to the next queued job.
+
+    Whatever breaks, the job ends. A full disk used to stop the thread before
+    its first download: the job stayed "running" until a restart, with every
+    later run queued behind it (#148).
+    """
     mgr = JobManager()
     job_id = job.job_id
 
@@ -219,91 +343,169 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
     logger.addHandler(SSELogHandler(bus))
     logger.addHandler(logging.StreamHandler())
 
-    # The link list rides on the first event so a page that connects (or
-    # reconnects) later can lay out every playlist before replaying progress.
-    bus.push(json.dumps({"type": "job.started", "job_id": job_id, "speed": job.speed,
-                         "links": _group_links(job.links, job.providers)}))
-
-    input_file = output_dir / ".web" / f"input_{job_id}.txt"
-    input_file.parent.mkdir(parents=True, exist_ok=True)
-    input_file.write_text("\n".join(job.links), encoding="utf-8")
-
-    client_id, client_secret = get_spotify_creds(logger)
-    coord = Coordinator(output_dir, logger, client_id, client_secret,
-                        speed=job.speed, progress=WebProgress(bus), cancel_event=mgr.cancel_event)
+    exit_code = CODE_FAILED
+    totals: dict[str, int] = {}
+    advice: list[str] = []
+    changes: list[dict[str, Any]] | None = None
+    input_file = web_file(output_dir, f"input_{job_id}.txt")
     try:
-        exit_code = coord.process_all(input_file, job.providers)
+        # The link list rides on the first event so a page that connects (or
+        # reconnects) later can lay out every playlist before replaying progress.
+        bus.push(events.JOB_STARTED, job_id=job_id, speed=job.speed,
+                 links=_group_links(job.links, job.providers))
+        input_file.parent.mkdir(parents=True, exist_ok=True)
+        input_file.write_text("\n".join(job.links), encoding="utf-8")
+        client_id, client_secret = get_spotify_creds(logger)
+        coord = Coordinator(output_dir, logger, client_id, client_secret, speed=job.speed,
+                            quality=job.quality, format=job.format, progress=WebProgress(bus),
+                            cancel_event=mgr.cancel_event)
+        try:
+            exit_code = coord.process_all(input_file, job.providers)
+        finally:
+            totals, advice, changes = coord.totals(), coord.advice, coord.changes()
     except Exception as e:
-        logger.error(f"Job crashed: {e}")
-        exit_code = 1
+        exit_code = CODE_FAILED
+        logger.exception(f"💥 The run stopped: {e}")
     finally:
-        input_file.unlink(missing_ok=True)
+        with suppress(OSError):
+            input_file.unlink(missing_ok=True)
+        _end_job(job, exit_code, totals, advice, bus, logger, changes)
 
-    counts = coord.totals()
-    finished = mgr.complete_job(exit_code, counts)
-    status = finished.status if finished else ("completed" if exit_code == 0 else "failed")
-    title, message = run_summary(status, counts)
-    # "Update yt-dlp"-type suggestions ride along to the phone and the Live tab.
-    notify(title, "\n".join([message, *coord.advice]), logger)
-    bus.push(json.dumps({
-        "type": "job.completed" if status == "completed" else f"job.{status}",
-        "job_id": job_id, "exit_code": exit_code, "status": status,
-        "summary": message, "title": title, "advice": coord.advice,
-    }))
+
+def _end_job(job: Job, exit_code: int, totals: dict[str, int], advice: list[str], bus: EventBus,
+             logger: logging.Logger, changes: list[dict[str, Any]] | None = None) -> None:
+    """Tell the page how the run ended, and start the next one."""
+    mgr = JobManager()
+    job_id = job.job_id
+    finished = mgr.complete_job(job_id, exit_code, totals, changes)
+    end = run_end(finished.status if finished else job_status(exit_code), totals, advice)
+    bus.push(events.JOB_ENDED[end.status], job_id=job_id, exit_code=exit_code, status=end.status,
+             summary=end.summary, title=end.title, counts=totals,
+             started_at=job.started_at, finished_at=job.finished_at,
+             advice=[maintenance.notice(text, "system") for text in end.advice])
     bus.close()
-    timer = threading.Timer(BUS_GRACE_SECONDS, lambda: _buses().pop(job_id, None))
+    timer = threading.Timer(BUS_GRACE_SECONDS, lambda: _buses.pop(job_id, None))
     timer.daemon = True
     timer.start()
 
-    nxt = mgr.start_next()
+    nxt = mgr.start_next(on_start=_open_bus)
     if nxt is not None:
         _launch(nxt)
+    # Last: it used to come first, and a slow ntfy server kept the page and the
+    # next run waiting for it (#136).
+    ping(end, logger)
+    # Python keeps every logger it ever made, and through its handler each one
+    # kept its run's whole event log, tens of MB, until the server restarted (#149).
+    for handler in list(logger.handlers):
+        logger.removeHandler(handler)
+        handler.close()
 
 
 # ── Pages ────────────────────────────────────────────────────────────
 
 @app.get("/", response_class=HTMLResponse)
-async def index():
+def index():
     return render_template("index.html")
 
 
 @app.get("/playlist/{name:path}", response_class=HTMLResponse)
-def playlist_page(name: str):
-    playlist_dir = _safe_path(name)
-    tracks: list[dict[str, Any]] = []
-    if playlist_dir.is_dir():
-        for f in sorted(playlist_dir.iterdir()):
-            if f.suffix.lower() == ".mp3":
-                tracks.append({
-                    "name": f.stem,
-                    "path": f.relative_to(DEFAULT_OUTPUT).as_posix(),
-                    "size_mb": round(f.stat().st_size / (1024 * 1024), 1),
-                })
-    total_mb = round(sum(t["size_mb"] for t in tracks), 1)
-    return render_template("playlist.html", name=name, tracks=tracks, total_mb=total_mb,
+def show_playlist(name: str):
+    try:
+        playlist_dir = _library_path(name)
+        if playlist_dir == DEFAULT_OUTPUT:
+            raise FileNotFoundError(name)
+        # Listed, not asked is_dir() first: Windows says no to a folder whose
+        # name ends in a space, and lists it all the same.
+        store = StateStore(DEFAULT_OUTPUT)
+        folder = playlist_dir.relative_to(DEFAULT_OUTPUT).as_posix()
+        records = playlist_page.records_of(store, folder)
+        try:
+            files = sorted(playlist_dir.iterdir())
+        except OSError:
+            if not records:
+                raise
+            files = []                  # known, and nothing downloaded yet
+    except (HTTPException, OSError):
+        # It used to be an empty playlist by whatever name the address had (#162)
+        page = render_template("playlist.html", missing=True, name="Playlist not found", songs=[])
+        page.status_code = 404
+        return page
+    songs = playlist_page.rows(DEFAULT_OUTPUT, files, records)
+    counts = Counter(s.status for s in songs)
+    counts["found"] = sum(s.found for s in songs)
+    total_mb = round(sum(s.size for s in songs) / (1024 * 1024))
+    top, _, left = name.partition("/")
+    if top.casefold() == REMOVED_DIR.casefold():
+        name = f"{left}: removed songs"
+    return render_template("playlist.html", name=name, folder=folder, songs=songs, total_mb=total_mb, counts=counts,
+                           record=records[0].summary() if records else None,
                            cover=_cover_for(name, name))
 
 
 # ── Status & links ───────────────────────────────────────────────────
 
+@functools.lru_cache(maxsize=1)
+def _spotdl_found(_minute: int) -> bool:
+    """Looked for once a minute, not at every poll of every open page (#159)."""
+    return bool(spotdl_command())
+
+
+def _songs_folder() -> str:
+    """Where the songs go, in words that mean something to the person: a path inside Docker doesn't."""
+    return "downloads, in the app's folder" if maintenance.in_docker() else str(DEFAULT_OUTPUT)
+
+
+def _last_run() -> str | None:
+    """The run that ended last, while its event log is still here: a refreshed page
+    shows it again instead of an empty Live tab (#155)."""
+    mgr = JobManager()
+    ended = [job for job_id, bus in list(_buses.items()) if bus.closed and (job := mgr.get_job(job_id))]
+    return max(ended, key=lambda job: job.finished_at or 0).job_id if ended else None
+
+
 @app.get("/api/status")
-async def api_status():
+def api_status():
     mgr = JobManager()
     job = mgr.get_job(mgr.current_job_id) if mgr.current_job_id else None
+    last = mgr.last_ended()
+    spotdl, deno = _spotdl_found(int(time.monotonic() // 60)), bool(deno_path())
     return {
         "running": mgr.is_running(),
         "current_job_id": mgr.current_job_id,
         "current_status": job.status if job else None,
+        "last_job_id": _last_run(),
+        "last_run": last.to_dict() if last else None,
         "queue": [{"job_id": j.job_id, "links": len(j.links), "providers": j.providers,
                    "speed": j.speed, "created_at": j.created_at} for j in mgr.queued()],
-        "spotdl": bool(spotdl_command()),
-        "deno": bool(deno_path()),
+        "queue_paused": mgr.queue_paused,
+        "songs_folder": _songs_folder(),
+        "ytdlp_days": maintenance.ytdlp_days_old(),
+        "spotdl": spotdl,
+        "deno": deno,
+        "notices": maintenance.missing_tools(spotdl, deno),
         "providers": list(PROVIDERS),
         "speeds": list(SPEEDS),
-        "default_speed": DEFAULT_SPEED,
-        "output_dir": str(DEFAULT_OUTPUT),
-        "notify_configured": bool(os.getenv("NOTIFY_URL", "").strip()),
+        "qualities": list(QUALITIES),
+        "default_quality": audio().quality,
+        "default_format": audio().format,
+        "mb_a_minute": {"m4a": audio(format="m4a").mb_a_minute,
+                        **{q: audio(q, "mp3").mb_a_minute for q in QUALITIES}},
+        "notify_configured": configured(),
     }
+
+
+def _read_links() -> str:
+    return DEFAULT_LINKS.read_text(encoding="utf-8") if DEFAULT_LINKS.is_file() else ""
+
+
+def _links_version(text: str) -> str:
+    """Changes whenever links.txt does. A save names the version it was made on."""
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _links_data(text: str) -> dict[str, Any]:
+    return {"text": text, "version": _links_version(text), "parsed": parse_link_counts(text),
+            "entries": _link_entries(text)}
 
 
 def _link_entries(text: str) -> list[dict[str, Any]]:
@@ -311,63 +513,81 @@ def _link_entries(text: str) -> list[dict[str, Any]]:
     store = StateStore(DEFAULT_OUTPUT)
     out = []
     for e in links_file.entries(text):
-        st = store.load(e.provider, e.key)
-        s = st.summary() if st is not None else None
+        s = store.summary(e.provider, e.key)
         out.append({**e.to_dict(), "record": None if s is None else {
             "name": s["name"], "total": s["total"], "done": s["done"], "left": s["left"],
-            "failed": s["failed"], "unavailable": s["unavailable"]}})
+            "failed": s["failed"], "unavailable": s["unavailable"], "gone": bool(s["gone_at"])}})
     return out
 
 
 @app.get("/api/links")
 def api_get_links():
-    text = DEFAULT_LINKS.read_text(encoding="utf-8") if DEFAULT_LINKS.is_file() else ""
-    return {"text": text, "parsed": parse_link_counts(text), "entries": _link_entries(text)}
+    return _links_data(_read_links())
 
 
 @app.post("/api/links/parse")
-async def api_parse_links(data: dict[str, str]):
+def api_parse_links(data: LinksText):
     """Count links in text the dashboard hasn't saved yet.
 
     The preview re-counts as the box is typed in, so it works on the posted
     text rather than the file on disk.
     """
-    return {"parsed": parse_link_counts(data.get("text", ""))}
+    return {"parsed": parse_link_counts(data.text)}
+
+
+@app.post("/api/links/check")
+def api_check_links(data: LinksText):
+    """What was put in the field that adds a playlist: its links, each with what is
+    behind it (src/link_check.py), and the lines that are none, with the reason."""
+    found, rejected = links_file.pasted(data.text)
+    checks = link_check.check(found, DEFAULT_OUTPUT, logging.getLogger("multi-mp3"), JobManager().is_running())
+    return {"links": [{**e.to_dict(), "check": c} for e, c in zip(found, checks)], "rejected": rejected}
 
 
 @app.put("/api/links")
-def api_put_links(data: dict[str, Any]):
-    """Save links.txt — raw text, or the Dashboard's list of entries."""
-    if "entries" in data:
-        current = DEFAULT_LINKS.read_text(encoding="utf-8") if DEFAULT_LINKS.is_file() else ""
-        entries = data.get("entries")
-        if not isinstance(entries, list):
-            raise HTTPException(status_code=400, detail="entries must be a list")
-        text = links_file.apply_edits(current, entries)
+def api_put_links(data: LinksSave):
+    """Save links.txt — raw text, or the Dashboard's list of entries.
+
+    Only if the file is still the one the page saw (`version`, from the GET).
+    Its entries are told apart by line number: after a line was added by hand,
+    a save from an older page deleted one playlist and doubled another (#116).
+    """
+    current = _read_links()
+    if data.version != _links_version(current):
+        return JSONResponse(status_code=409, content={
+            "detail": "links.txt was changed somewhere else since this page read it.", **_links_data(current)})
+    if data.entries is not None:
+        text = links_file.apply_edits(current, [e.model_dump() for e in data.entries])
     else:
-        text = str(data.get("text", ""))
-    DEFAULT_LINKS.write_text(text, encoding="utf-8")
-    return {"saved": True, "text": text, "parsed": parse_link_counts(text),
-            "entries": _link_entries(text)}
+        text = data.text or ""
+    links_file.save(DEFAULT_LINKS, text, backups=DEFAULT_OUTPUT / WEB_DIR)
+    return {"saved": True, **_links_data(text)}
 
 
 # ── Jobs ─────────────────────────────────────────────────────────────
 
+# Held from looking whether something may start until it has: two requests for one
+# run mustn't both find that there is none, and no run may begin under an update.
+_starting = threading.Lock()
+_updating = threading.Event()       # pip is replacing yt-dlp
+
+
 @app.post("/api/jobs")
-async def api_create_job(data: dict[str, Any]):
+def api_create_job(data: JobRequest):
     mgr = JobManager()
-    links_text = data.get("links", "")
-    links = parse_link_text(links_text) if links_text else parse_link_text(
-        DEFAULT_LINKS.read_text(encoding="utf-8") if DEFAULT_LINKS.is_file() else ""
-    )
+    links = parse_link_text(data.links or _read_links())
     if not links:
         raise HTTPException(status_code=400, detail="No valid links provided")
 
-    providers = [p for p in data.get("providers", list(PROVIDERS)) if p in PROVIDERS]
-    speed = data.get("speed")
-    if speed not in SPEEDS:
+    providers = [p for p in data.providers if p in PROVIDERS]
+    speed = data.speed
+    if speed is None or speed not in SPEEDS:
         # Older clients sent a "parallel" flag; off meant one-at-a-time.
-        speed = "careful" if data.get("parallel") is False else DEFAULT_SPEED
+        speed = "careful" if data.parallel is False else DEFAULT_SPEED
+
+    # Recorded as what the run will use, so AUDIO_QUALITY changing while it
+    # waits in the queue doesn't change it.
+    sound = audio(data.quality, data.format)
 
     # Unticking a provider drops its links here rather than only downstream:
     # the coordinator already skipped them, but they still reached the job and
@@ -380,26 +600,118 @@ async def api_create_job(data: dict[str, Any]):
             detail=f"No links for the selected provider(s): {', '.join(providers) or 'none'}",
         )
 
-    job = mgr.create_job(links, providers, speed)
-    if job.status == "running":
-        _launch(job)
+    if problem := maintenance.cant_write(DEFAULT_OUTPUT):
+        raise HTTPException(status_code=503, detail=problem)
+    with _starting:
+        _refuse_while_changing()
+        if not mgr.is_running():
+            _refuse_beside_another()
+        existing = mgr.same_job(links, providers, speed, sound.quality, sound.format)
+        if existing is None and len(mgr.queued()) >= QUEUE_LIMIT:
+            raise HTTPException(status_code=409, detail=f"{QUEUE_LIMIT} runs are already waiting. "
+                                                        "Start this one when some of them are done.")
+        if existing is None:
+            job = mgr.create_job(links, providers, speed, sound.quality, sound.format, on_start=_open_bus)
+            started = job if job.status == "running" else None
+        else:
+            job = existing
+            # Start pressed on a run that waits behind a Stop: that one goes first.
+            started = mgr.resume_queue(job.job_id, on_start=_open_bus) if mgr.queue_paused else None
+        if started is not None:
+            _launch(started)
     return {
         "job_id": job.job_id,
+        "existing": existing is not None,       # it was already running or queued: nothing new was made
         "status": job.status,
         "position": mgr.queue_position(job.job_id),
         "speed": speed,
+        "quality": sound.quality,
+        "format": sound.format,
         "links": grouped,
         "total_links": len(links),
     }
 
 
+# The last look at what a run would do (src/preview.py): one at a time, and gone with the server.
+_preview: Preview | None = None
+
+
+def _stop_preview() -> None:
+    if _preview is not None:
+        _preview.cancel.set()
+
+
+@app.post("/api/preview")
+def api_start_preview(data: JobRequest):
+    """What a run with these settings would download, copy, rename and move. Changes nothing."""
+    global _preview
+    links = _group_links(parse_link_text(data.links or _read_links()), data.providers)
+    if not any(links.values()):
+        raise HTTPException(status_code=400, detail="No links for the selected services")
+    with _starting:
+        _refuse_while_changing()
+        if JobManager().is_running():
+            raise HTTPException(status_code=409, detail="A run is going. A preview can be made when it is done.")
+        _refuse_beside_another()
+        _stop_preview()
+        speed = data.speed if data.speed in SPEEDS else DEFAULT_SPEED
+        _preview = Preview(DEFAULT_OUTPUT, links, speed, data.quality, data.format)
+        _preview.start()
+        return _preview.as_dict()
+
+
+@app.get("/api/preview/{preview_id}")
+def api_preview(preview_id: str):
+    if _preview is None or _preview.id != preview_id:
+        raise HTTPException(status_code=404, detail="That preview is gone. Make a new one.")
+    return _preview.as_dict()
+
+
+@app.delete("/api/preview/{preview_id}")
+def api_stop_preview(preview_id: str):
+    if _preview is not None and _preview.id == preview_id:
+        _preview.cancel.set()
+    return {"ok": True}
+
+
 @app.get("/api/jobs")
-async def api_list_jobs():
+def api_list_jobs():
     return JobManager().get_jobs()
 
 
+@app.get("/api/jobs/{job_id}/changes")
+def api_job_changes(job_id: str):
+    """What a run did in each playlist (#36). `kept` is false for a run from before that was
+    written down: then these are its playlists as they are now. `retry`: is there anything
+    left to retry today, whatever failed back then (#211)."""
+    job = JobManager().get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="That run isn’t in the history any more.")
+    now = {(s["provider"], s["key"]): s for s in StateStore(DEFAULT_OUTPUT).summaries()}
+    playlists = job.changes
+    if playlists is None:
+        its = [(p, playlist_key(p, url)) for p, urls in _group_links(job.links, job.providers).items() for url in urls]
+        playlists = [now[k] for k in dict.fromkeys(its) if k in now]
+    return {"kept": job.changes is not None,
+            "playlists": [{**p, "retry": bool(s and (s["failed"] or s["unavailable"]))}
+                          for p in playlists for s in [now.get((p["provider"], p["key"]))]]}
+
+
+@app.post("/api/queue/resume")
+def api_resume_queue():
+    """Go on with the runs that Stop left waiting."""
+    with _starting:
+        _refuse_while_changing()
+        if not JobManager().is_running():
+            _refuse_beside_another()
+        started = JobManager().resume_queue(on_start=_open_bus)
+        if started is not None:
+            _launch(started)
+    return {"started": started.job_id if started else None}
+
+
 @app.get("/api/jobs/{job_id}")
-async def api_get_job(job_id: str):
+def api_get_job(job_id: str):
     job = JobManager().get_job(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -407,11 +719,17 @@ async def api_get_job(job_id: str):
 
 
 @app.delete("/api/jobs/{job_id}")
-async def api_cancel_job(job_id: str):
-    """Stop the running job, or take a queued one off the queue."""
+def api_cancel_job(job_id: str):
+    """Stop the running job and pause the queue, or take a queued one off it."""
     if not JobManager().cancel_job(job_id):
         raise HTTPException(status_code=400, detail="That job isn't running or queued")
     return {"cancelling": True}
+
+
+def _done_event(job_id: str, **extra: str) -> str:
+    """The last message of every stream. "unknown": this server has no such job."""
+    job = JobManager().get_job(job_id)
+    return f"data: {json.dumps({'type': events.DONE, 'status': job.status if job else 'unknown', **extra})}\n\n"
 
 
 @app.get("/api/jobs/{job_id}/events")
@@ -423,14 +741,10 @@ async def api_job_events(job_id: str, request: Request) -> StreamingResponse:
     `id:`, and EventSource's automatic reconnect sends the last one back as
     Last-Event-ID, so a dropped connection resumes without duplicates.
     """
-    bus = _buses().get(job_id)
-    mgr = JobManager()
+    bus = _buses.get(job_id)
     if bus is None:
-        job = mgr.get_job(job_id)
-        status = job.status if job else "unknown"
-
         async def gone() -> AsyncGenerator[str, None]:
-            yield f"data: {json.dumps({'type': 'done', 'status': status, 'reason': 'no stream'})}\n\n"
+            yield _done_event(job_id, reason="no stream")
         return StreamingResponse(gone(), media_type="text/event-stream")
 
     try:
@@ -453,9 +767,7 @@ async def api_job_events(job_id: str, request: Request) -> StreamingResponse:
                 await asyncio.sleep(0)       # a long replay mustn't hog the loop
                 continue
             if bus.closed and cursor >= bus.last_seq:
-                job = mgr.get_job(job_id)
-                status = job.status if job else "completed"
-                yield f"data: {json.dumps({'type': 'done', 'status': status})}\n\n"
+                yield _done_event(job_id)
                 break
             if await request.is_disconnected():
                 break
@@ -478,27 +790,38 @@ def _refuse_while_running() -> None:
     # Records are written by the running job from its own in-memory copy, so
     # an edit made here meanwhile would be silently overwritten.
     if JobManager().is_running():
-        raise HTTPException(status_code=409, detail="Wait for the current download to finish")
+        raise HTTPException(status_code=409, detail="Wait for the current download to finish first.")
+    _refuse_while_changing()
+    _refuse_beside_another()
 
 
-def _targets(data: dict[str, Any] | None) -> list[tuple[str, str]] | None:
-    targets = (data or {}).get("targets")
-    if targets is None:
-        return None
-    if not isinstance(targets, list):
-        raise HTTPException(status_code=400, detail="targets must be a list")
-    return [(str(t.get("provider", "")), str(t.get("key", ""))) for t in targets if isinstance(t, dict)]
+def _refuse_beside_another() -> None:
+    """The daily sync, a command line or another copy of the app, at work in this folder.
+    Each keeps the records in its own memory, and would write them over the other's."""
+    if is_in_use(DEFAULT_OUTPUT):
+        raise HTTPException(status_code=409, detail="Another run is downloading into this folder: the daily sync, "
+                                                    "or one in another window. Wait for it to finish first.")
+
+
+def _refuse_while_changing() -> None:
+    if _updating.is_set():
+        # A run that starts now would load a half-written yt-dlp
+        raise HTTPException(status_code=409, detail="yt-dlp is being updated. Try again in a minute.")
+    if _fetching.is_set():
+        raise HTTPException(status_code=409, detail="A song is being downloaded from its own link. "
+                                                    "Try again in a minute.")
+    if _unleveller.running:
+        raise HTTPException(status_code=409, detail="Songs are being turned back to their own volume. "
+                                                    "Wait for that to finish first.")
 
 
 @app.get("/api/state")
 def api_state():
     """Every playlist's progress record, summarised."""
-    items = []
-    for st in StateStore(DEFAULT_OUTPUT).all():
-        s = st.summary()
+    items = StateStore(DEFAULT_OUTPUT).summaries()
+    for s in items:
         folder = s.get("folder") or ""
         s["has_folder"] = bool(folder) and (DEFAULT_OUTPUT / folder).is_dir()
-        items.append(s)
     items.sort(key=lambda s: (s.get("name") or "").lower())
     return items
 
@@ -512,18 +835,18 @@ def api_state_detail(provider: str, key: str):
 
 
 @app.post("/api/state/reset")
-def api_state_reset(data: dict[str, Any] | None = None):
+def api_state_reset(data: Targets | None = None):
     """Forget saved progress so the next run re-downloads (and overwrites).
 
     Body: {"targets": [{"provider": "...", "key": "..."}]} for specific
     playlists, or no targets for every playlist.
     """
     _refuse_while_running()
-    return {"reset": StateStore(DEFAULT_OUTPUT).reset(_targets(data))}
+    return {"reset": StateStore(DEFAULT_OUTPUT).reset(data.pairs() if data else None)}
 
 
 @app.post("/api/state/retry")
-def api_state_retry(data: dict[str, Any] | None = None):
+def api_state_retry(data: Targets | None = None):
     """Give failed and unavailable tracks another go on the next run.
 
     A normal run already retries failures; this also brings back tracks that
@@ -532,7 +855,7 @@ def api_state_retry(data: dict[str, Any] | None = None):
     """
     _refuse_while_running()
     store = StateStore(DEFAULT_OUTPUT)
-    targets = _targets(data)
+    targets = data.pairs() if data else None
     states = store.all() if targets is None else [s for s in (store.load(p, k) for p, k in targets) if s]
     count = 0
     for st in states:
@@ -540,28 +863,97 @@ def api_state_retry(data: dict[str, Any] | None = None):
             if t.get("status") in (FAILED, UNAVAILABLE):
                 st.mark(t["key"], PENDING, error="", save=False)
                 count += 1
+        st.look_again()
         st.save()
     return {"tracks": count, "playlists": len(states)}
 
 
+@app.post("/api/state/song")
+def api_state_song(data: SongChoice):
+    """Leave one missing song out for good, or give it another go on the next run (#40)."""
+    _refuse_while_running()
+    # In every record of that playlist: under two links it has two
+    found = [(st, t) for st in playlist_page.records_of(StateStore(DEFAULT_OUTPUT), data.folder)
+             if st.provider == data.provider and (t := st.track(data.key)) is not None
+             and not (t.get("status") == DONE and (path := st.file_path(t)) and path.is_file())]
+    if not found:
+        raise HTTPException(status_code=404, detail="That song isn’t missing any more. Reload the page.")
+    for st, t in found:
+        if data.do == "ignore":
+            st.mark(t["key"], IGNORED, save=False)
+        elif data.do == "none":
+            to_check.none_of_these(st, t)
+        else:
+            st.mark(t["key"], PENDING, error="", save=False)
+        st.save()
+    return {"playlists": len(found)}
+
+
+@app.post("/api/state/song/link")
+def api_state_song_link(data: SongLink):
+    """Download one song from another place, over the one that is there if there is one (#41).
+    Answers when it is done: a few seconds, mostly."""
+    try:
+        url = song_link(data.url)
+    except LinkError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if problem := maintenance.cant_write(DEFAULT_OUTPUT):
+        raise HTTPException(status_code=503, detail=problem)
+    log = logging.getLogger("multi-mp3")
+    with _starting:                 # so that no run starts meanwhile
+        _refuse_while_running()
+        _fetching.set()
+    try:
+        with in_use(DEFAULT_OUTPUT):
+            run = Coordinator(DEFAULT_OUTPUT, log, cancel_event=_closing, quality=data.quality, format=data.format)
+            records = [st for st in playlist_page.records_of(run.store, data.folder)
+                       if st.provider == data.provider and st.track(data.key) is not None]
+            if not records:
+                raise HTTPException(status_code=404, detail="That song isn’t in this playlist any more. "
+                                                            "Reload the page.")
+            run.use_link(records, data.key, url)
+    except HTTPException:
+        raise
+    except Exception as e:
+        log.warning(f"⚠️ Couldn't download a song from {url}: {e}")
+        raise HTTPException(status_code=502, detail=what_went_wrong(e, url))
+    finally:
+        _fetching.clear()
+    return {"ok": True}
+
+
+def _report_track(t: dict[str, Any]) -> dict[str, Any]:
+    artists = t.get("artists") or []
+    # The words the app itself searches YouTube with.
+    query = Want(title=t.get("title") or "", artists=artists).query
+    return {
+        "index": t.get("index"), "title": t.get("title") or f"Track {t.get('index')}",
+        "artists": artists, "status": t.get("status"), "error": t.get("error") or "", "query": query,
+        "youtube_url": f"https://www.youtube.com/results?search_query={quote_plus(query)}",
+        "soundcloud_url": f"https://soundcloud.com/search?q={quote_plus(query)}",
+    }
+
+
 def _failed_report() -> list[dict[str, Any]]:
     report = []
-    for st in StateStore(DEFAULT_OUTPUT).all():
-        bad = [t for t in st.ordered() if t.get("status") in (FAILED, UNAVAILABLE)]
+    store = StateStore(DEFAULT_OUTPUT)
+    for s in store.summaries():
+        st = store.load(s["provider"], s["key"]) if s["failed"] or s["unavailable"] else None
+        bad = [t for t in st.ordered() if t.get("status") in (FAILED, UNAVAILABLE)] if st is not None else []
         if not bad:
             continue
-        s = st.summary()
         report.append({
             "provider": s["provider"], "key": s["key"], "name": s["name"], "url": s["url"],
-            "tracks": [{
-                "index": t.get("index"), "title": t.get("title") or f"Track {t.get('index')}",
-                "artists": t.get("artists") or [], "status": t.get("status"),
-                "error": t.get("error") or "",
-                "query": " ".join([*(t.get("artists") or [])[:1], t.get("title") or ""]).strip(),
-            } for t in bad],
+            "tracks": [_report_track(t) for t in bad],
         })
     report.sort(key=lambda r: r["name"].lower())
     return report
+
+
+@app.get("/api/matches")
+def api_matches():
+    """The missing songs YouTube has something close for, to choose from (#42)."""
+    return to_check.songs(StateStore(DEFAULT_OUTPUT))
 
 
 @app.get("/api/report/failed")
@@ -578,13 +970,12 @@ def api_failed_report_text():
         lines.append(f"{r['name']}  ({r['provider']}, {len(r['tracks'])} track(s))")
         lines.append(f"  {r['url']}")
         for t in r["tracks"]:
-            q = quote_plus(t["query"])
             lines.append(f"  #{t['index']}  {t['query']}  [{t['status']}: {t['error'][:120]}]")
-            lines.append(f"      YouTube     https://www.youtube.com/results?search_query={q}")
-            lines.append(f"      SoundCloud  https://soundcloud.com/search?q={q}")
+            lines.append(f"      YouTube     {t['youtube_url']}")
+            lines.append(f"      SoundCloud  {t['soundcloud_url']}")
         lines.append("")
     if len(lines) == 2:
-        lines.append("Nothing failed. 🎉")
+        lines.append("Nothing failed.")
     return "\n".join(lines) + "\n"
 
 
@@ -599,8 +990,7 @@ def api_library():
                } if DEFAULT_OUTPUT.is_dir() else {}
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for st in StateStore(DEFAULT_OUTPUT).all():
-        s = st.summary()
+    for s in StateStore(DEFAULT_OUTPUT).summaries():
         folder = s.get("folder") or ""
         d = folders.get(folder)
         files, size = maintenance.folder_stats(d) if d else (0, 0)
@@ -616,23 +1006,17 @@ def api_library():
                       "files": files, "size_bytes": size, "has_folder": True,
                       "cover": _cover_for(name, name)})
     items.sort(key=lambda s: (s.get("name") or "").lower())
-    removed_files = removed_bytes = 0
-    for f in (DEFAULT_OUTPUT / REMOVED_DIR).rglob("*.mp3"):
-        try:
-            removed_bytes += f.stat().st_size
-            removed_files += 1
-        except OSError:
-            pass
+    left = [stat.st_size for _, stat in removed.files(DEFAULT_OUTPUT)]
     return {"items": items,
             "total_bytes": sum(i["size_bytes"] for i in items),
             "total_files": sum(i["files"] for i in items),
             # Songs that left their playlist (kept, not deleted).
-            "removed_files": removed_files, "removed_bytes": removed_bytes}
+            "removed_files": len(left), "removed_bytes": sum(left)}
 
 
 @app.get("/api/covers/{name}")
 def api_cover(name: str):
-    path = _safe_path(name, DEFAULT_OUTPUT / ".icons")
+    path = _safe_path(name, DEFAULT_OUTPUT / ICONS_DIR)
     if not path.is_file():
         raise HTTPException(status_code=404, detail="No cover")
     return FileResponse(str(path), headers={"Cache-Control": "max-age=86400"})
@@ -643,32 +1027,73 @@ def api_cover(name: str):
 @app.get("/api/system")
 def api_system(check: bool = False):
     info = maintenance.versions()
+    info["songs_folder"] = _songs_folder()
     if check:
         info["yt_dlp_latest"] = maintenance.latest_ytdlp()
     # Providers whose last run failed far more than usual — the sign of a
     # yt-dlp that needs updating.
+    info["ytdlp_days"] = maintenance.ytdlp_days_old()
     info["health"] = health.assess(DEFAULT_OUTPUT, info.get("yt_dlp"), info.get("spotdl_yt_dlp"))
     info["level"] = {"enabled": loudness.enabled() and bool(info.get("ffmpeg")),
                      "target_lufs": loudness.target_lufs()}
+    info["settings"] = {**effective(), "New songs": f".{audio().format}"}      # on Balanced
+    info["notices"] = [maintenance.notice(text) for text in (
+        *(h["message"] for h in info["health"]),
+        *(f"In .env: {text} Restart the app after changing it." for text in problems()),
+        *filter(None, [acoustid.trouble()]))]
     return info
 
 
 @app.post("/api/system/update-ytdlp")
 def api_update_ytdlp():
-    _refuse_while_running()
-    return maintenance.update_ytdlp(logging.getLogger("multi-mp3"))
+    with _starting:
+        _refuse_while_running()
+        _updating.set()
+    try:
+        return maintenance.update_ytdlp(logging.getLogger("multi-mp3"))
+    finally:
+        _updating.clear()
 
 
 @app.post("/api/system/cleanup")
 def api_cleanup():
-    return maintenance.cleanup(DEFAULT_OUTPUT, busy=JobManager().is_running())
+    busy = JobManager().is_running() or _fetching.is_set() or _unleveller.running
+    return maintenance.cleanup(DEFAULT_OUTPUT, busy=busy)
+
+
+@app.get("/api/system/removed")
+def api_removed():
+    return removed.summary(StateStore(DEFAULT_OUTPUT))
+
+
+@app.post("/api/system/empty-removed")
+def api_empty_removed(body: EmptyRemoved):
+    with _starting:             # so that no run starts meanwhile
+        _refuse_while_running()
+        return removed.empty(StateStore(DEFAULT_OUTPUT), body.days, logging.getLogger("multi-mp3"))
+
+
+@app.get("/api/system/levelling")
+def api_levelling():
+    return {"enabled": loudness.enabled(), "songs": levelled(StateStore(DEFAULT_OUTPUT)), **_unleveller.status()}
+
+
+@app.post("/api/system/remove-levelling")
+def api_remove_levelling():
+    with _starting:
+        _refuse_while_running()
+        if loudness.enabled():
+            raise HTTPException(status_code=400, detail="Set LEVEL_VOLUME=0 and restart the app first, "
+                                                        "or the next run levels every song again.")
+        _unleveller.start(StateStore(DEFAULT_OUTPUT), logging.getLogger("multi-mp3"))
+    return _unleveller.status()
 
 
 @app.post("/api/system/test-notification")
 def api_test_notification():
-    if not os.getenv("NOTIFY_URL", "").strip():
+    if not configured():
         raise HTTPException(status_code=400, detail="Set NOTIFY_URL first")
-    ok = notify("Multi-MP3", "Test notification — it works.", logging.getLogger("multi-mp3"))
+    ok = notify("Multi-MP3", "Test notification — it works.", logging.getLogger("multi-mp3"), tries=1)
     return {"sent": ok}
 
 
@@ -677,33 +1102,45 @@ def api_test_notification():
 @app.get("/api/files")
 def api_list_files(path: str = ""):
     """List playlist folders in output dir."""
-    base = _safe_path(path) if path else DEFAULT_OUTPUT
+    base = _library_path(path) if path else DEFAULT_OUTPUT
     if not base.is_dir():
         return []
 
     items: list[dict[str, Any]] = []
     for entry in sorted(base.iterdir()):
-        if entry.name.startswith('.'):
+        if entry.name.startswith('.') or (base == DEFAULT_OUTPUT and entry.name == REMOVED_DIR):
             continue
         items.append({
             "name": entry.name,
             "is_dir": entry.is_dir(),
             "size_mb": round(entry.stat().st_size / (1024 * 1024), 1) if entry.is_file() else 0,
             "path": entry.relative_to(DEFAULT_OUTPUT).as_posix(),
-            "mp3_count": len(list(entry.glob("*.mp3"))) if entry.is_dir() else 0,
+            # Every song, .m4a too; the name is from when they were all MP3s.
+            "mp3_count": maintenance.folder_stats(entry)[0] if entry.is_dir() else 0,
         })
     return items
 
 
+@app.get("/api/files/{path:path}/tags")
+def api_song_tags(path: str):
+    """What the song's file says about itself, for its row on the playlist page (#43)."""
+    file_path = _library_path(path)
+    if not is_song(file_path) or not file_path.is_file():
+        raise HTTPException(status_code=404, detail="That song’s file isn’t there any more. Reload the page.")
+    return {"tags": playlist_page.tags(file_path)}
+
+
 @app.get("/api/files/{path:path}/download")
 def api_download_file(path: str):
-    """Stream an MP3 file for playback/download."""
-    file_path = _safe_path(path)
-    if not file_path.is_file():
+    """Stream a song for playback/download."""
+    file_path = _library_path(path)
+    if not is_song(file_path) or not file_path.is_file():
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(
         str(file_path),
-        media_type="audio/mpeg",
+        media_type=MEDIA_TYPES[file_path.suffix.lower()],
         filename=file_path.name,
         content_disposition_type="inline",
+        # Asked for again each time, or the browser goes on playing the song this one replaced (#41)
+        headers={"Cache-Control": "no-cache"},
     )

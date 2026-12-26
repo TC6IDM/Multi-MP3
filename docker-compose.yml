@@ -1,33 +1,72 @@
-version: "3.8"
-
 services:
   web:
     build:
       context: .
-      dockerfile: Dockerfile.web
-    image: playlist-downloader-web:latest
+      target: web
+      args: &user
+        APP_UID: ${APP_UID:-1000}
+    image: multi-mp3-web:latest
+    # This computer only, unless .env says WEB_BIND=0.0.0.0: without a login, anyone
+    # on the same network could reset playlists and fetch the songs (#169).
     ports:
-      - "8080:8080"
+      - "${WEB_BIND:-127.0.0.1}:8080:8080"
     volumes:
-      - ./.spotdl:/root/.config/spotdl
-      - ./links.txt:/app/links.txt
+      - ./.spotdl:/home/app/.config/spotdl
+      # Without a links.txt this stops with an error. The short form made a folder of that name.
+      - type: bind
+        source: ./links.txt
+        target: /app/links.txt
+        bind:
+          create_host_path: false
       - ./downloads:/app/downloads
-      - ./.env:/app/.env:ro
+    # Not a mount: where there is no .env, Docker made a folder of that name, and
+    # copying .env-example to it then failed (#166). Needs Compose 2.24 or later.
+    env_file: &settings
+      - path: .env
+        required: false
+    # These win over .env, which can hold the paths of a run without Docker.
     environment:
       - OUTPUT_DIR=/app/downloads
       - LINKS_FILE=/app/links.txt
+      - SPOTDL_BIN=/opt/spotdl/bin/spotdl
     restart: unless-stopped
+    # Closing presses Stop on the run and waits for it. Docker's own 10 seconds
+    # cut it off in the middle (#167).
+    stop_grace_period: 60s
+    init: true          # clears up after ffmpeg and spotdl processes whose parent is gone
+    healthcheck:
+      # 401 is a healthy server with a login.
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import http.client
+          c = http.client.HTTPConnection("127.0.0.1", 8080, timeout=5)
+          c.request("GET", "/api/status")
+          raise SystemExit(c.getresponse().status not in (200, 401))
+      interval: 60s
+      timeout: 10s
+      start_period: 30s
 
   cli:
     build:
       context: .
-      dockerfile: Dockerfile
-    image: playlist-downloader:latest
+      target: cli
+      args: *user
+    image: multi-mp3-cli:latest
     volumes:
-      - ./.spotdl:/root/.config/spotdl
-      - ./links.txt:/app/input_links.txt:ro
+      - ./.spotdl:/home/app/.config/spotdl
+      - type: bind
+        source: ./links.txt
+        target: /app/input_links.txt
+        read_only: true
+        bind:
+          create_host_path: false
       - ./downloads:/app/music
-      - ./.env:/app/.env:ro
+    env_file: *settings
+    environment:
+      - SPOTDL_BIN=/opt/spotdl/bin/spotdl
     profiles:
       - cli
     command: ["input_links.txt", "/app/music"]

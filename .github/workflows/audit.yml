@@ -1,0 +1,38 @@
+# Known security holes in what the app installs, once a week: yt-dlp, curl-cffi and Pillow
+# read files and pages from strangers, and nothing looked (#179). A failed run is mailed
+# to whoever last changed the schedule below. By hand: Actions, Audit, Run workflow.
+name: Audit
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      AUDIT: uvx pip-audit@2.10.1 --no-deps --disable-pip --progress-spinner off
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          version: "0.14.0"
+      - name: The app (uv.lock)
+        run: |
+          uv export --locked --extra web --no-emit-project --no-hashes -q -o app.txt
+          $AUDIT -r app.txt
+      # Its own environment, which only ever runs the spotdl program: never its web server.
+      # Each hole that can't be reached goes below, with why. Take it out once the fix is in.
+      #   CVE-2026-137940  Pillow's ImageMath can crash on a crafted TIFF. Nothing here uses
+      #                    ImageMath, and there is no fixed Pillow yet (2026-12-24).
+      - name: spotdl's environment (requirements-spotdl.txt)
+        if: always()
+        run: $AUDIT -r requirements-spotdl.txt --ignore-vuln CVE-2026-137940

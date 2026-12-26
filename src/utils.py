@@ -1,87 +1,30 @@
-import functools
 import logging
+import logging.handlers
 import os
 import re
-import shutil
 import sys
+import time
+from contextlib import suppress
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-
-
-@functools.lru_cache(maxsize=1)
-def deno_path() -> str | None:
-    """The deno binary yt-dlp needs for YouTube's JS challenge.
-
-    Prefers the copy the `deno` wheel installs into this venv, so a native run
-    works without a separate install; falls back to whatever is on PATH.
-    """
-    try:
-        import deno
-        path = deno.find_deno_bin()
-        if path and Path(path).is_file():
-            return str(path)
-    except Exception:
-        pass
-    return shutil.which("deno")
-
-
-def subprocess_env() -> dict[str, str]:
-    """Environment for child tools, with deno's directory on PATH.
-
-    spotdl drives its own yt-dlp with `--js-runtimes deno`, which looks deno up
-    on PATH — and a venv's Scripts directory is only on PATH when activated.
-    """
-    env = os.environ.copy()
-    deno = deno_path()
-    if deno:
-        env["PATH"] = str(Path(deno).parent) + os.pathsep + env.get("PATH", "")
-    return env
-
-
-def spotdl_command() -> str | None:
-    """Path to the spotdl executable, which lives in its own virtualenv.
-
-    Every spotdl release pins fastapi<0.104, uvicorn<0.24 and rich<14, so it
-    can't share the app's environment without freezing the web stack. Order:
-    SPOTDL_BIN, then the project's .venv-spotdl, then PATH.
-    """
-    env_bin = os.getenv("SPOTDL_BIN", "").strip()
-    if env_bin:
-        return env_bin
-    for candidate in (PROJECT_ROOT / ".venv-spotdl" / "Scripts" / "spotdl.exe",
-                      PROJECT_ROOT / ".venv-spotdl" / "bin" / "spotdl"):
-        if candidate.is_file():
-            return str(candidate)
-    return shutil.which("spotdl")
-
-
-def spotdl_python() -> str | None:
-    """The Python interpreter of spotdl's virtualenv, for spotdl_runner.py.
-
-    Found next to the spotdl executable (Scripts\\python.exe / bin/python).
-    SPOTDL_PYTHON overrides. None when spotdl wasn't installed into a venv of
-    its own (pipx, a system package) — then spotdl runs plain, without the
-    track-list handshake.
-    """
-    env_py = os.getenv("SPOTDL_PYTHON", "").strip()
-    if env_py:
-        return env_py
-    spotdl = spotdl_command()
-    if not spotdl:
-        return None
-    folder = Path(spotdl).parent
-    for name in ("python.exe", "python3", "python"):
-        candidate = folder / name
-        if candidate.is_file():
-            return str(candidate)
-    return None
+# The command line's log, under downloads/: this many bytes, and this many older ones
+LOG_NAME = "multi-mp3.log"
+LOG_BYTES = 2_000_000
+LOG_FILES = 3
+# What our own web requests say they are: SoundCloud's page and API, and the
+# cover art servers, answer a browser.
+BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
 
 
 def setup_logging(output_dir: Path) -> logging.Logger:
     """Setup logging to console + file."""
     output_dir.mkdir(parents=True, exist_ok=True)
-    log_file = output_dir / "spotdl.log"
+    log_file = output_dir / LOG_NAME
+    old = output_dir / "spotdl.log"         # its name until #139, though every provider writes in it
+    if old.is_file() and not log_file.exists():
+        with suppress(OSError):
+            old.rename(log_file)
 
     # Piped or redirected on Windows, stdout falls back to cp1252, and every
     # emoji in the log ("✅", "⏳") became a logging error instead of a line.
@@ -89,52 +32,75 @@ def setup_logging(output_dir: Path) -> logging.Logger:
     if reconfigure is not None:
         reconfigure(encoding="utf-8", errors="replace")
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format='%(asctime)s | %(levelname)s | %(threadName)s | %(message)s',
-        handlers=[
-            logging.StreamHandler(sys.stdout),
-            logging.FileHandler(log_file, encoding="utf-8")
-        ]
-    )
+    handlers: list[logging.Handler] = [
+        logging.StreamHandler(sys.stdout),
+        # It only ever grew, in the folder that gets copied and backed up
+        logging.handlers.RotatingFileHandler(log_file, maxBytes=LOG_BYTES, backupCount=LOG_FILES, encoding="utf-8"),
+    ]
+    # Not basicConfig: that does nothing once anything else has set up logging,
+    # and then there was no file and no word about it.
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    for handler in handlers:
+        handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(threadName)s | %(message)s"))
+        root.addHandler(handler)
     logger = logging.getLogger(__name__)
     logger.info(f"🚀 Started - Logs: {log_file}")
     return logger
 
 
+def write_safely(path: Path, data: bytes) -> None:
+    """Write via a temp file and a rename, so a crash or a full disk never leaves half a file.
+
+    Windows refuses the rename while something else (the web page reading the
+    Library, say) has the target open, so that is retried briefly.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with tmp.open("wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())    # or a power cut can leave the new name on an empty file
+        for attempt in range(10):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt == 9:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
+    except OSError:
+        with suppress(OSError):
+            tmp.unlink(missing_ok=True)
+        raise
+
+
+# The hosts of each provider, and the one that a phone's address becomes. The apps'
+# Share buttons give the m. and music. ones, which were ignored without a word (#119).
+_LINK_HOSTS = (
+    (r"(?:www\.|m\.|music\.)?youtube\.com|(?:www\.)?youtu\.be", "www.youtube.com"),
+    (r"(?:www\.|m\.)?soundcloud\.com", "soundcloud.com"),
+    (r"(?:open\.)?spotify\.com", "open.spotify.com"),
+    (r"(?:geo\.|embed\.)?music\.apple\.com", "music.apple.com"),
+)
+
+
 def clean_url(line: str) -> str:
-    """Extract a Spotify, SoundCloud, or YouTube URL from a plain or markdown line."""
-    if line.startswith("#"):
+    """Extract a Spotify, Apple Music, SoundCloud, or YouTube URL from a plain or markdown line."""
+    # Stripped first: an indented "#", or one behind the mark an older Notepad puts
+    # at the start of a file, still switches a link off (#115).
+    line = line.strip().lstrip("\ufeff").strip()
+    if not line or line.startswith("#"):
         return ""
-    line = line.strip()
-    if not line:
-        return ""
 
-    # YouTube markdown [text](youtube_url)
-    m_yt_md = re.search(r"\((https?://(?:www\.)?(?:youtube\.com|youtu\.be)/[^\s\)\]]+)\)", line)
-    if m_yt_md:
-        return m_yt_md.group(1)
-
-    # YouTube plain URLs
-    m_yt = re.search(r"https?://(?:www\.)?(?:youtube\.com|youtu\.be)/[^\s\)\]]+", line)
-    if m_yt:
-        return m_yt.group(0)
-
-    # SoundCloud
-    m_sc = re.search(r"https?://(?:www\.)?soundcloud\.com/[^\s\)\]]+", line)
-    if m_sc:
-        return m_sc.group(0)
-
-    # Spotify markdown [text](song_url)
-    m_sp_md = re.search(r"\((https?://(?:open\.)?spotify\.com/[^\s\)\]]+)\)", line)
-    if m_sp_md:
-        return m_sp_md.group(1)
-
-    # Spotify plain URLs
-    m_sp_plain = re.search(r"https?://(?:open\.)?spotify\.com/[^\s\)\]]+", line)
-    if m_sp_plain:
-        return m_sp_plain.group(0)
-
+    for hosts, canonical in _LINK_HOSTS:
+        address = rf"https?://(?:{hosts})/[^\s\)\]]+"
+        # The address of a markdown [text](address) before one in its text.
+        m = re.search(rf"\(({address})\)", line) or re.search(rf"({address})", line)
+        if m:
+            url = m.group(1).rstrip(".,;")          # "…, and https://….": the sentence's, not the link's
+            return re.sub(r"(?<=://)(?:m|music|geo|embed)\.[^/]+", canonical, url, count=1)
     return ""
 
 
@@ -146,57 +112,13 @@ def provider_for(url: str) -> str | None:
     """
     if "spotify.com" in url:
         return "spotify"
+    if "music.apple.com" in url:
+        return "applemusic"
     if "soundcloud.com" in url:
         return "soundcloud"
     if "youtube.com" in url or "youtu.be" in url:
         return "youtube"
     return None
-
-
-def read_links(input_path: Path, logger: logging.Logger) -> dict[str, list[str]]:
-    """Read and categorize all links from the input file by provider."""
-    spotify_links: list[str] = []
-    soundcloud_links: list[str] = []
-    youtube_links: list[str] = []
-    buckets = {
-        "spotify": spotify_links,
-        "soundcloud": soundcloud_links,
-        "youtube": youtube_links,
-    }
-
-    try:
-        with input_path.open("r", encoding="utf-8") as f:
-            for raw in f:
-                url = clean_url(raw)
-                if url:
-                    bucket = buckets.get(provider_for(url) or "")
-                    if bucket is not None:
-                        bucket.append(url)
-
-        total = len(spotify_links) + len(soundcloud_links) + len(youtube_links)
-        logger.info(f"✅ Parsed {total} total links:")
-        logger.info(f"   📀 Spotify: {len(spotify_links)}")
-        logger.info(f"   🔊 SoundCloud: {len(soundcloud_links)}")
-        logger.info(f"   📺 YouTube: {len(youtube_links)}")
-
-        all_links = spotify_links + soundcloud_links + youtube_links
-        for i, link in enumerate(all_links, 1):
-            if "spotify.com" in link:
-                kind = "📀 Spotify"
-            elif "soundcloud.com" in link:
-                kind = "🔊 SoundCloud"
-            else:
-                kind = "📺 YouTube"
-            logger.info(f"   {i}. {kind} {link.split('?')[0]}")
-
-        return {
-            "spotify": spotify_links,
-            "soundcloud": soundcloud_links,
-            "youtube": youtube_links,
-        }
-    except Exception as e:
-        logger.error(f"❌ Failed to read links: {e}")
-        return {"spotify": [], "soundcloud": [], "youtube": []}
 
 
 def get_spotify_creds(logger: logging.Logger) -> tuple[str, str]:

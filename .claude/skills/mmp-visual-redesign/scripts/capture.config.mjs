@@ -1,5 +1,5 @@
 // What capture-gen.mjs needs to know about THIS repo. A sync never touches this file.
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 
 // A throwaway server on the demo library (../demo/seed_demo.py): never 8080 (the owner's) and
 // never the real downloads/ or links.txt. The research run uses 8081; a redesign round uses this.
@@ -22,7 +22,8 @@ export const EXTRA = [];
 /** Nothing is set through localStorage: the theme is the media query, and there is no language. */
 export const storage = () => ({});
 
-// The Live tab mid-run, without a run: capture.steps.js injects this file (see its header).
+// The Live tab mid-run, without a run: capture.steps.js runs this script in the page. Its text, not
+// its path: the page refuses a <script> without its nonce, and the steps can't read a file.
 export const VARS = {
-  liveDemo: fileURLToPath(new URL('../demo/live.js', import.meta.url)).replace(/\\/g, '/'),
+  liveDemo: readFileSync(new URL('../demo/live.js', import.meta.url), 'utf8'),
 };

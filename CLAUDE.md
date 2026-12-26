@@ -1,14 +1,14 @@
 # CLAUDE.md — Multi-MP3
 
-Keeps Spotify, YouTube and SoundCloud playlists downloaded as clean, tagged MP3s
-under `downloads/`. The owner moves the files to their iPhone with CopyTrans and
-plays them in Apple Music, so names and tags matter: `(0001) Song.mp3`, title =
+Keeps Spotify, Apple Music, YouTube and SoundCloud playlists downloaded as clean, tagged songs
+(AAC .m4a, or MP3) under `downloads/`. The owner moves the files to their iPhone with CopyTrans and
+plays them in Apple Music, so names and tags matter: `(0001) Song.m4a`, title =
 the song's name only, sort title (TSOT) = `(0001) Song` so playlists sort in
 order, and even volume (see "Apple Music output"). Two front ends share one
 engine: a CLI (`main.py`) and a FastAPI web UI (`web_app.py`).
 
 The owner runs it on Windows 11, natively (`.venv`) and through Docker
-(`run.ps1`, `docker compose`). Their playlists are in `links.txt`, which they
+(`run.ps1`, `docker compose`). Their playlists are in `links.txt` (not in git since #165), which they
 edit constantly — never rewrite or reformat it except through the Links tab's
 own save path (`src/links.py`, which preserves comments and blank lines).
 
@@ -37,36 +37,38 @@ own save path (`src/links.py`, which preserves comments and blank lines).
 uv sync --extra web --extra dev                 # app env → .venv (pinned by uv.lock)
 uv venv .venv-spotdl
 uv pip install --python .venv-spotdl -r requirements-spotdl.txt
-.venv\Scripts\uvicorn web_app:app --host 0.0.0.0 --port 8080
+.\web.ps1                                       # the web UI: checks the set-up, opens the browser; -Lan, -Port, -NoBrowser
+.\Multi-MP3.cmd                                  # the same as an app: tray.ps1, an icon by the clock
 .venv\Scripts\python main.py links.txt downloads --speed balanced
 
 # Docker (Python 3.13 + uv)
 docker compose up -d --build web
 .\run.ps1 -InputFile links.txt
+.\schedule.ps1                                  # a daily run by Task Scheduler. The owner's to start: it downloads
 ```
 
 Requires `ffmpeg` on PATH. Deno (yt-dlp's JS runtime for YouTube) is the
-`deno` pip wheel — `utils.deno_path()` finds it, `utils.subprocess_env()` puts
+`deno` pip wheel — `tools.deno_path()` finds it, `tools.subprocess_env()` puts
 it on PATH for child tools.
 
 **spotdl lives in its own virtualenv** (`.venv-spotdl/`, `/opt/spotdl` in
-Docker): every spotdl release pins `fastapi<0.104`, `uvicorn<0.24`, `rich<14`.
+Docker): every spotdl release pins `uvicorn<0.24` and `rich<14` (and an old `fastapi`, until 4.6.0).
 The app never imports spotdl; it runs `src/downloaders/spotdl_runner.py` with
-spotdl's Python (`utils.spotdl_python()`), falling back to the plain `spotdl`
+spotdl's Python (`tools.spotdl_python()`), falling back to the plain `spotdl`
 executable (`SPOTDL_BIN`) without the handshake.
 
 ## Verification
 
 ```powershell
-.venv\Scripts\python -m pytest -q                 # tests/ — ~10s, offline
-.venv\Scripts\python -m ruff check src/ main.py web_app.py tests/
-.venv\Scripts\python -m mypy src/ main.py web_app.py --ignore-missing-imports
-.claude\skills\impeccable\scripts\impeccable.cmd detect --json templates/index.html templates/playlist.html static/style.css
+.venv\Scripts\python scripts/check.py             # all four, as CI runs them: lint, types, tests, page (the Impeccable detector)
+.venv\Scripts\python scripts/check.py lint types  # some of them; tests take ~2 min, offline. A warning fails
+.venv\Scripts\python scripts/check.py tests -- -m "not slow"   # 1 min; after -- comes what pytest gets (--cov: what they miss)
+uv run --extra web --extra browser python -X utf8 tests/browser_smoke.py --channel msedge   # every tab, in Edge
 ```
 
-CI runs the same on Python 3.13 via `uv sync --frozen`. The loudness tests
-encode real MP3s with ffmpeg and skip where it's missing; CI installs ffmpeg and sets
-`REQUIRE_FFMPEG=1`, so there they fail instead of skipping. UI changes: check in a
+CI runs the same, and the tests of `.claude/`'s synced scripts, on Python 3.12 (the oldest it supports) and 3.13 (Docker, the owner's `.venv`, and the Windows tests), via `uv sync --locked`, which fails when `uv.lock` no longer fits `pyproject.toml` (#174). The loudness tests
+encode real MP3s with ffmpeg and skip where it's missing; CI (Linux, and Windows for the tests) installs ffmpeg and sets
+`REQUIRE_FFMPEG=1`, so there they fail instead of skipping. Dependabot proposes updates weekly, yt-dlp in both lock files at once (#178), and `audit.yml` looks both up for known holes (#179). UI changes: check in a
 browser at 1280px and 390px, dark and light (`prefers-color-scheme`), and the
 detector must stay at 0 findings. Network-touching checks (a real resolve or a
 small download) are manual, never in the test suite.
@@ -76,10 +78,11 @@ small download) are manual, never in the test suite.
 ```
 main.py / web_app.py
   └─ Coordinator (src/coordinator.py)       one lane per provider, all concurrent
-       ├─ Spotify    → SpotifyDownloader → spotdl_runner.py (spotdl's venv)
+       ├─ Spotify    → SpotifyLane → SpotifyDownloader → spotdl_runner.py (spotdl's venv)
        │                 handshake: spotdl prints the song list, we answer with
-       │                 URLs to skip, it downloads only the rest
+       │                 which to skip, it downloads only the rest
        ├─ YouTube    ─┐
+       ├─ Apple Music ┤    (only the list is Apple's: every song goes to YouTubeMatcher)
        └─ SoundCloud ─┴─ YtDlpEngine (in-process yt-dlp, worker pool)
                               └─ AdaptiveRateLimiter (one per provider)
        YouTubeMatcher (downloaders/youtube.py + src/match.py): songs the source
@@ -89,7 +92,7 @@ main.py / web_app.py
        then copied (and retagged) into the others
        tidy_playlist (src/tidy.py): each playlist's files renamed to "(0001) Song",
        leavers moved to _removed/ — on resolve, and for Spotify after reconcile
-       Finisher (src/tidy.py): background pool writing tags + levelling volume
+       Finisher (src/finisher.py): background pool writing tags + levelling volume
        (src/loudness.py); the run waits for it at the end
        health (src/health.py): per-provider failure rate → "update yt-dlp" advice
   progress → WebProgress → EventBus (replayable, seq-numbered) → SSE → index.html
@@ -99,27 +102,65 @@ main.py / web_app.py
 
 | File | Role |
 |---|---|
-| `src/coordinator.py` | Lanes, Spotify flow (handshake → record → tidy → copy duplicates → set aside → spotdl → recovery → reconcile → restore → tidy → finish), cancel, the Finisher, health advice. |
+| `src/coordinator.py` | Starts one lane per provider, cancel, the Finisher, totals, health advice. |
+| `src/lanes.py` | What both kinds of lane do the same way: the page's track list, a playlist's first and last log line. |
 | `src/state.py` | Per-playlist records — the source of truth for "done / still to do". Reset lives here. |
+| `src/models.py` | The providers and their names, the outcome codes, `LinkResult`. |
+| `src/settings.py` | Speed and quality presets; `read_env` and the tables with every variable's default and range. |
+| `src/tools.py` | Finding the programs we run (`deno_path`, `spotdl_python`), and `subprocess_env`: what they see of our settings. |
+| `src/utils.py` | Logging, `write_safely`, `clean_url` / `provider_for`. |
 | `src/ratelimit.py` | Adaptive token bucket shared by all workers of a provider; AIMD + global cooldown. |
-| `src/dedupe.py` | Done-track index across all records; copy + retag into another playlist. |
-| `src/tidy.py` | Clean titles, `(0001) Song.mp3` names, tags (`plan_for`), folder tidying + `_removed/`, background `Finisher`. |
+| `src/dedupe.py` | Done-track index across all records; copy + retag into another playlist. Spotify's songs also go into SoundCloud and YouTube playlists (`find_song`, #50; `spotify_id` on the track), never the other way. |
+| `src/naming.py` | Clean titles, `(0001) Song.mp3` names, tags: `plan_for` a track. |
+| `src/tidy.py` | A folder made to match its record: renames, `_removed/`, matching files to tracks. |
+| `src/finisher.py` | `finish_file` (tags, lyrics, volume in one rewrite) and the background `Finisher`. |
+| `src/playlist_file.py` | The `.m3u8` beside each playlist's folder, after tidy (#45). |
+| `src/layout.py` / `src/covers.py` | The names under `downloads/` (every other module asks it), and fetching a playlist's cover. |
+| `src/in_use.py` | Tells every other process that a run is writing here. Cleanup asks it, and the page, before it starts anything beside the daily sync (#15). |
+| `src/folders.py` | Which folder a playlist gets when another has its name (`claim_folder`). |
+| `src/songfile.py` | Which files count as songs (`.mp3`, `.m4a`), and reading/writing their tags in either container. |
 | `src/loudness.py` | Lossless levelling: ffmpeg ebur128 measure, MP3 global_gain shift (mp3gain's method). |
+| `src/unlevel.py` | System's "Remove levelling": every song on record back to its own volume, exactly. |
+| `src/aac.py` / `src/aac_tables.py` | The same for .m4a: walks the AAC bitstream to find each global gain (aacgain's method). |
+| `src/lyrics.py` | Lyrics from LRCLIB for every song (#51), asked by the Finisher once per file (`lyrics` on the track: true, false = none). spotdl's own search is off (`--lyrics` with nothing after it): its sites answer nothing, at 5 s a song, and `synced` puts timestamps in an .m4a. |
+| `src/acoustid.py` | Is a song our own YouTube search found really that song (#46)? `fpcalc` makes a fingerprint, AcoustID names it, `verdict` compares; asked by the Finisher once per file, noted as `match.heard` on the track. Only a doubt (`as`) is told, and the file stays. The list to go through is #42. |
 | `src/match.py` | Pure scoring of YouTube search results against a wanted song (title, length, artist, version words); `ACCEPT` threshold. |
 | `src/health.py` | Per-provider failure history in `.cache/health.json` → "update yt-dlp" advice. |
 | `src/links.py` | links.txt ⇄ entries (label, on/off, markdown) preserving raw lines. |
+| `src/link_check.py` | The Links tab's Check (#33): name, songs and cover of a pasted link, one request each through `YtDlpEngine.peek`. Never asks Spotify, nor SoundCloud during a run. |
+| `src/chosen.py` | "Use another source" (#41): one song from a link a person gave, downloaded at once by `Coordinator.use_link`, no run. Kept as `chosen` on the track, so after a reset both lanes take it from there (`YtDlpEngine.fetch_one`), and from nowhere else when that fails. |
+| `src/to_check.py` | The Library's "Check matches" (#42): a search that isn't sure keeps its best three on the track (`close`, from a score of 0.5 up). "Use this" is `chosen`; "None of these" adds them to `not_these`, which `find` leaves out from then on. |
+| `src/playlist_page.py` | The rows of a playlist's page (#206): the files in its folder, with the names and places its record has for them. |
+| `src/run_report.py` | What a run did in each playlist, names included (#36): kept with the job in `jobs.json` (`changes`), shown under its row in History. |
+| `src/preview.py` | What a run would do (#34): Preview and `--dry-run`. The lanes' own `plan()`, in a temporary copy of `downloads/` with empty files for songs, so the real folder is only read. |
 | `src/event_bus.py` | Replayable log: every event has a seq; readers keep cursors. |
+| `src/events.py` | Every event type, and which ones may be shed. |
+| `src/web_progress.py` / `src/tui.py` | What a run reports as it goes (`DownloadProgress`): to the EventBus for the page, or the CLI's `--tui` bars. |
+| `src/web_handler.py` | A run's log lines, to its EventBus. |
 | `src/job_manager.py` | Singleton: current job, FIFO queue, cancel event, history. |
+| `setup.ps1` / `installer/` | Everything the app needs into its own folder (`.tools/`, both environments), and Inno Setup's wrapper around it for people without a terminal (#269). `installer.yml` builds, installs, updates and uninstalls it on a throwaway Windows, and after a merge into `main` its `release` job, the only one in the repo that may write, publishes it (#281). A new top-level file the app needs goes in `multi-mp3.iss` too (a test compares). Both propose `Documents\Multi-MP3` for the songs (`Music` where OneDrive has Documents); a set-up with a `.env` or a `downloads` folder keeps its own (#282). |
+| `src/desktop.py` | The server behind `tray.ps1`'s icon by the clock (#28). Stops when its standard input closes: Windows can't send Ctrl-C to a program without a window. That input is kept from the programs it starts, which would hang on it. |
+| `src/site_guard.py` | Refuses requests from other websites (Origin) and under names that aren't ours (Host), and puts the security headers on every answer. A page's own `<script>` needs `nonce="{{ nonce }}"`, and inline `on…=` handlers don't run. |
+| `src/web_input.py` | The size of a request (1 MB) and the shape of each JSON body; a wrong one gets a 422 in a sentence. |
 | `src/notify.py` | ntfy / Discord ping on run end (`NOTIFY_URL`). |
+| `src/removed.py` | System's "Removed songs" (#141): what is in `_removed/`, and deleting what left over N days ago. A stray counts from the day it was first seen there (`.cache/removed-seen.json`), never from its file date. |
 | `src/maintenance.py` | Versions, one-click yt-dlp update (pip, or uv in uv-built envs), cleanup. |
 | `src/downloaders/ytdlp_engine.py` | yt-dlp as a library: resolve → reconcile → queue → workers → staging → promote. |
-| `src/downloaders/spotify.py` | spotdl command, track list from songs, file matching, set-aside/restore, reconcile. |
+| `src/downloaders/spotify.py` | spotdl command, track list from songs, file matching, set-aside/restore, reconcile, YouTube-search recovery. |
+| `src/downloaders/spotify_lane.py` | The Spotify flow: handshake → record → tidy → copy duplicates → set aside → spotdl → recovery → reconcile → restore → tidy → finish. |
+| `src/downloaders/spotify_page.py` | A link's songs from Spotify's embed page, for when spotdl never got as far as listing them (#48): `SpotifyLane._without_spotdl` then searches YouTube for each one still to do. |
 | `src/downloaders/spotdl_runner.py` | Runs inside spotdl's venv; must not import `src`. |
 | `src/downloaders/soundcloud.py` | client_id resolution/cache, title + length backfill, engine profile. |
+| `src/downloaders/applemusic.py` | Apple Music engine profile (#47): `read_playlist` gets the songs from the shared playlist's page, and the engine searches YouTube for each (failure kind `search`). At YouTube's pace, on its limiter. |
+| `src/downloaders/page.py` | Fetching a service's web page and the JSON in it, for the two above. |
 | `src/downloaders/youtube.py` | YouTube engine profile (`youtube_args`), and `YouTubeMatcher`: search → score → download, for the fallback and Spotify recovery. |
-| `src/downloaders/base.py` | Subprocess runner (spotdl) with handshake, YouTube-search recovery, kill-tree. |
+| `src/downloaders/sponsorblock.py` | `open_ydl`: a YoutubeDL that asks SponsorBlock what to cut, and never fails because of it. |
+| `src/downloaders/base.py` | Subprocess runner (spotdl) with handshake, kill-tree. |
+| `src/downloaders/spotdl_output.py` | What spotdl's lines mean (`SpotdlOutput.parse`), its errors file, the handshake's markers. |
+| `main.py` | The command line: a run, `--status` and `--reset`. |
 | `web_app.py` | REST + SSE + pages. User paths go through `_safe_path()`. Optional `BasicAuth` (pure ASGI). |
 | `templates/index.html` / `static/style.css` | The SPA (vanilla JS) and its single token-based stylesheet. |
+| `templates/_*.html` | What the pages share: the start of the head, the icon sprite, the brand mark. |
 
 ### Event protocol (backend → UI)
 
@@ -130,10 +171,10 @@ connection replays from 0 (that's how a refreshed page rebuilds the Live tab),
 - `job.started {links: {provider: [urls]}, speed}` — lays out every playlist.
 - `link.started {provider, link, name, total_tracks, queued}` — `queued: true`
   when resolved, again without it when the first track starts.
-- `link.metadata {provider, link, tracks:[{num,title,artists,id,status,error}]}`
+- `link.metadata {provider, link, tracks:[{num,title,placeholder,artists,id,status,error}]}`
   — full list with saved statuses; Spotify re-sends it after reconciling.
 - `link.complete {provider, link, name, code}` — 0 done, 1 failed, 2 partial,
-  3 cancelled (`src/models.py`).
+  3 cancelled, 4 gone at the source (`src/models.py`).
 - `track.progress {provider, link, event, ...}` — `track`, `track_active`,
   `track_complete` (engine: exact `index`; may carry `copied`/`recovered`, and
   `match {url,title,channel,score}` when the file came from a YouTube search),
@@ -142,10 +183,11 @@ connection replays from 0 (that's how a refreshed page rebuilds the Live tab),
 - `track.log {provider, link, line}` — per-playlist output. Sheddable.
 - `provider.cooldown {provider, seconds, rate, reason}` / `provider.rate`.
 - `log {message}` — global log.
-- `job.completed|partial|failed|cancelled {status, title, summary, advice}`, then `done`.
+- `job.completed|partial|failed|cancelled {status, title, summary, counts, started_at, finished_at, advice}`,
+  then `done`.
 
-`EventBus` only keeps every event for types in `_CONTROL_MARKERS` (log lines
-are capped); a new state-carrying type must be added there.
+The types are listed once, in `src/events.py`: `EventBus` keeps every state event and
+caps the log lines. Add a new type there and to `handleLiveEvent`; the tests check both.
 
 ### UI rules (`index.html`)
 
@@ -156,7 +198,7 @@ are capped); a new state-carrying type must be added there.
 - **Accessibility:** expanders are `<button aria-expanded aria-controls>`, tabs
   are a real `tablist` with arrow keys, status changes go through
   `#run-status` / `announce()`, failure reasons are visible text (not
-  tooltips), touch targets ≥44px on coarse pointers. Lighthouse a11y is 100.
+  tooltips), touch targets ≥44px on coarse pointers (the From and speed chips 40px; `tests/browser_smoke.py` measures them). Lighthouse a11y is 100.
 
 ### Design system (`static/style.css`)
 
@@ -168,7 +210,8 @@ Committed direction, verified with the Impeccable and Hallmark audits
   accent (deliberately none of the provider brand colours), `--ok` / `--warn` /
   `--bad` only for state. All pairs ≥4.5:1 in both themes.
 - **Type:** Bricolage Grotesque (headings, controls), system UI (dense lists),
-  JetBrains Mono only for numbers/logs. Fonts self-hosted in `static/fonts`.
+  JetBrains Mono only for counters that tick, columns of numbers and logs, never
+  for a number inside a line of text (#257). Fonts self-hosted in `static/fonts`.
 - **Icons:** the inline SVG sprite (Lucide geometry) + real provider logos.
   No emoji or Unicode glyphs as icons in the UI.
 - **Banned (Hallmark/Impeccable tells):** coloured side stripes, gradients,
@@ -182,15 +225,17 @@ Committed direction, verified with the Impeccable and Hallmark audits
 ```
 downloads/
 ├── <Playlist>/(0001) Song.mp3          every provider (Spotify albums: track number)
+├── <Playlist>.m3u8                     its songs in order, relative paths (ours only if it has our mark)
 ├── _removed/<Playlist>/                songs that left the source playlist
-├── .state/<provider>/<slug>-<hash>.json  progress records
+├── multi-mp3.log                       command-line runs, 2 MB and three older ones (was spotdl.log)
+├── .state/<provider>/<slug>-<hash>.json  progress records (.bak: before the last save; .corrupt-<time>: a damaged one, kept)
 ├── .archive/      legacy SoundCloud archives — imported into .state once
-├── .cache/        soundcloud-client-id.txt, ratelimit-<provider>.json, yt-dlp/
+├── .cache/        soundcloud-client-id.txt, ratelimit-<provider>[-careful].json, yt-dlp/
 ├── .partial/      engine staging (<provider>/) + spotify-set-aside/<key>/
 ├── .metadata/     playlist JSON
 ├── .icons/        cover art (Spotify: first song's art; engine: playlist thumbnail)
 ├── .errors/       spotdl --save-errors files
-└── .web/          jobs.json + per-job input files (deleted when the job ends)
+└── .web/          jobs.json, links.txt.bak1-3 (before each save from the Links tab) + per-job input files (deleted when the job ends) + running-<id>.lock, one per run, so no other process cleans up after it (`src/in_use.py`)
 ```
 
 Folder names must stay byte-identical to what earlier versions produced, or a
@@ -198,18 +243,29 @@ run re-downloads the whole playlist into a new folder. The engine computes them
 with yt-dlp's own `%(playlist)s` / `%(playlist_title)s` templates; a dry run
 against the real library confirmed every folder matches.
 
+Two playlists of one name (`src/folders.py`): the older record keeps the plain
+folder, the other gets `Music (2)` for good. Only the folder is suffixed, never the
+album tag. `claim_folder` runs under `store.folder_lock` with the tidying after it,
+and hands tidy the `foreign` files (other records' own), which are copied, never
+moved, renamed or replaced. One playlist under two links (two records) still shares.
+spotdl is told the suffixed folder in the handshake's reply.
+
 File names are free to change. The engine still downloads with the old outtmpl
 (that template is what computes the folder), spotdl still writes
 `NNN Title - Artist.mp3`, and `tidy` renames to the final name. Files from
 earlier versions are renamed the first time their playlist runs.
 
-### Apple Music output (`src/tidy.py`, `src/loudness.py`)
+### Apple Music output (`src/naming.py`, `src/finisher.py`, `src/loudness.py`)
 
 - **Plan per track** (`plan_for`): TIT2 = clean title (`clean_title` strips
   "(Official Video)", "[FREE DL]", ".wav", splits "Artist - Song"), TSOT =
   `(0001) Song`, engine providers also TALB = playlist, TPE2 = playlist
   uploader, TRCK = position. Spotify keeps spotdl's album/track tags. The plan's
   `sig` is stored on the track (`tagged`) so unchanged tracks cost nothing.
+- **Tags are named by ID3 frame everywhere** (plans, records); `src/songfile.py` maps them
+  to MP4 atoms for an .m4a (TSOT is `sonm`, the gain marker a freeform atom). It tells the
+  two apart by content, because tags are written to temp files whose suffix says nothing.
+  Ask `is_song()`, never `suffix == ".mp3"`.
 - **Tags stay ID3v2.3** (what the library and iTunes use). mutagen's v2.3
   conversion deletes TSOT, so `write_tags` loads with `translate=False` and
   saves in the tag's own version. Never use `update_to_v23()`.
@@ -217,9 +273,21 @@ earlier versions are renamed the first time their playlist runs.
   −14 LUFS, capped by sample peak when turning up; granules with gain < 56 are
   inaudible and clamped. Every change is re-measured before the swap, and the
   original mtime is kept. `TXXX:MULTIMP3_GAIN` marks a file as done (record:
-  `gain`). New engine downloads are finished in staging before `_promote`;
+  `gain`). A measurement that fails raises `MeasureError` and marks nothing, so the next
+  run tries again; only real silence is `+0` (#120). After three such runs the song is left alone
+  until its file or its tags change (`stuck` on the track, #133). New engine downloads are finished in staging before `_promote`;
   everything else goes through the `Finisher` pool, which the run waits for at
   the end (Stop leaves the rest for next run).
+- **Undoing it** (#131): the marker holds all steps applied and the target, so another
+  `LEVEL_TARGET_LUFS` levels a song again from where it is, and "Remove levelling" on System
+  takes the steps off again. Only with `LEVEL_VOLUME=0`: the next run would put them back.
+  Nothing else may write meanwhile, so runs and resets are refused until it is done.
+- **Levelling an .m4a** (`src/aac.py`): the second channel's gain sits after the first
+  channel's last Huffman codeword, so each frame has to be read, ~1.5 s of pure Python a
+  song. That was slower than two providers download, and it held up the web page, so it runs
+  in up to four helper processes that live as long as the run (`shift_gain_apart`, #18).
+  AAC-LC, mono or stereo, 32 kHz and up; anything else raises `UnsupportedError` before a
+  byte changes and is marked `+0 (left as is: …)`.
 - **Matching files to tracks** (`match_files`) needs the number *and* a name
   that fits the title. Number-only matching handed files to whatever song had
   moved into that position, and tidying would retitle them as the wrong song.
@@ -255,7 +323,7 @@ until its replacement is complete. This bit us once:
   `.copying` temp files.
 - **Renames** (`tidy._move`) use `os.rename`, which refuses to overwrite on
   Windows, plus a unique-name fallback. Nothing tidy does deletes a file:
-  strays go to `_removed/`. The one delete is `replace_superseded`, the old copy
+  strays go to `_removed/`, which only the owner empties (System, behind a confirm). The one delete is `replace_superseded`, the old copy
   of a re-downloaded track under its old name, only after the new file is in
   place and only if no other track owns it.
 - **Reset keeps each track's `file`**, so a re-download under a new name
@@ -294,14 +362,33 @@ until its replacement is complete. This bit us once:
   carries title, channel, length and views. YouTube Music's search URL returns
   titles only (no artist, no length) — useless for matching. A query with a
   swear word in it returns *nothing*, so the second query leaves those out.
+- The searches and their downloads go through the YouTube lane's own limiter (`Coordinator._matcher`,
+  `YouTubeMatcher.turn`). Only "nothing close found" makes a song unavailable for good; a YouTube that
+  refuses or a dropped connection leaves it failed, so the next run looks again (#65).
 - Recovery used to take `ytsearch1:` on trust. Never go back to a blind first
   result: it's often a music video with a skit, or a slowed + reverb edit.
+
+**Apple Music** (#47)
+- The shared playlist's page has everything as JSON (`serialized-server-data`), `trackCount` included. When it
+  lists fewer songs than that, none on record counts as gone (`with_known`). Its audio is encrypted: never touch it.
+- `subtitleLinks` has the artists one by one; `artistName` joins them with commas and "&", which can't be undone.
+- **Bandcamp** is not here because it answers yt-dlp with a bot check (yt-dlp#17618). Don't work around that.
+
+**A playlist that is gone** (#38)
+- A 404, "does not exist" or "is private" for the whole playlist sets `gone_at` on its record: said once,
+  then skipped, files kept. A run of that one playlist alone, Retry, or a reset looks again. A link with no
+  record yet stays a failure (more likely a typo).
+- spotdl says "not available or not accessible" for every odd answer, so `spotdl_runner.py` reads Spotify's
+  own `NotFound` (`tell_when_gone`). YouTube answers a malformed list id with HTTP 400, which isn't "gone".
 
 **Spotify**
 - **spotdl is the primary source** — no Spotify developer app needed. Spotify
   refuses development-mode apps whose owner lacks Premium (`403 … Active
   premium subscription required`), so the app no longer calls Spotify's API
   itself; `CLIENTID`/`CLIENTSECRET` are optional pass-throughs.
+- **spotdl gets a second try** when it ends before listing the songs (#285): one timeout sent a 67-song playlist to the
+  YouTube search. **Without spotdl** (#48) the list is Spotify's embed page: the first 100 songs, and nothing says there are
+  more. Never take a song that isn't on it for one that left the playlist (`with_known`).
 - The track list comes from `spotdl_runner.py`'s handshake inside the same
   spotdl run. A separate `spotdl save` took 25+ min for 137 songs — never add a
   second metadata pass.
@@ -320,27 +407,45 @@ until its replacement is complete. This bit us once:
 
 ## Configuration (env / `.env`)
 
+README's table is written by `scripts/settings_table.py`: a new variable goes there, in `.env-example` and here (#184).
+
 | Variable | Default | Purpose |
 |---|---|---|
-| `OUTPUT_DIR` / `LINKS_FILE` | `downloads` / `links.txt` | Web UI paths |
-| `NOTIFY_URL` | — | ntfy topic or Discord webhook |
+| `OUTPUT_DIR` / `LINKS_FILE` | `downloads` / `links.txt` | The page's paths, and the command line's when it isn't told (the daily sync, #269) |
+| `NOTIFY_URL` / `NOTIFY_TOKEN` | — | ntfy topic or Discord webhook / access token for an ntfy server that asks for one |
 | `WEB_USERNAME` / `WEB_PASSWORD` | — | Optional login |
+| `WEB_BIND` | 127.0.0.1 | Compose only: the address the web UI's port is published on; `0.0.0.0` = the network (#169) |
+| `ALLOWED_HOSTS` | — | Extra names the page may be opened under (`src/site_guard.py`) |
 | `SPOTDL_BIN` / `SPOTDL_PYTHON` | auto | spotdl executable / its venv's Python |
 | `CLIENTID` / `CLIENTSECRET` | — | Optional, passed to spotdl |
 | `SPOTIFY_WORKERS` / `SPOTIFY_THREADS` | 2 / 6 | Playlists at once / spotdl `--threads` |
 | `YOUTUBE_WORKERS` / `_RATE` / `_MAX_RATE` | 3 / 30 / 60 | Engine workers, start + max tracks/min |
 | `SOUNDCLOUD_WORKERS` / `_RATE` / `_MAX_RATE` | 3 / 20 / 40 | Same for SoundCloud |
+| `APPLEMUSIC_WORKERS` | 3 | Apple Music songs searched for at once, at YouTube's rate |
+| `SOUNDCLOUD_MIN_RATE` / `YOUTUBE_MIN_RATE` | 4 / 6 | The slowest the limiter backs off to, tracks/min |
 | `SOUNDCLOUD_MAX_ATTEMPTS` / `YOUTUBE_MAX_ATTEMPTS` | 3 | Tries per track before failed |
 | `SOUNDCLOUD_CLIENT_ID` / `_TIMEOUT` / `_AUTH_TOKEN` | — / 90 / — | client-id override, lookup timeout, OAuth |
-| `LEVEL_VOLUME` / `LEVEL_TARGET_LUFS` / `LEVEL_WORKERS` | 1 / −14 / ≤4 | Lossless volume levelling on/off, target, parallel ffmpeg |
+| `YOUTUBE_YTDLP_OPTS` / `SOUNDCLOUD_YTDLP_OPTS` | — | yt-dlp options as JSON, merged under the engine's own (#54). Never log their values: a proxy can hold a password |
+| `YOUTUBE_SPONSORBLOCK` | 1 | Cut the non-music parts out of music videos (#53). `sponsorblock.py` wraps yt-dlp's own step, which fails the song when the service is down |
+| `YOUTUBE_COOKIES` | — | A cookies.txt for age-restricted videos (#52), relative to the cwd or `downloads/`. Each yt-dlp instance gets a copy in memory: given the file, yt-dlp rewrites it |
+| `AUDIO_QUALITY` / `AUDIO_FORMAT` | standard / m4a | `small`, `standard`, `best` (MP3 only); the map is `_QUALITY` in `src/settings.py`. Format: `mp3` or `m4a`, see below |
+| `LYRICS` | 1 | Look up lyrics on/off (`src/lyrics.py`) |
+| `ACOUSTID_KEY` / `ACOUSTID_USER_KEY` | — | The application's key and the person's (`src/acoustid.py`). From 2027 AcoustID refuses a lookup without the second |
+| `LEVEL_VOLUME` / `LEVEL_TARGET_LUFS` / `LEVEL_WORKERS` | 1 / −14 / half the cores, ≤4 | Lossless volume levelling on/off, target (−30 to −5), parallel ffmpeg (1 to 16) |
 
-**Format:** MP3 only for now, but AAC/.m4a is coming. The owner tested AAC .m4a
-(and Apple Lossless) through CopyTrans → Apple Music on 2026-12-19: plays, clean
-title, artist, album, cover, and the sort title (`sonm`) keeps playlist order
-(#16). AAC is SoundCloud's and YouTube's native codec, so keeping it skips the
-lossy MP3 re-encode and is ~35-45% smaller. The build is #218 (engine + tags),
-#219 (levelling AAC) and #220 (spotdl) under #29; MP3 stays the default until
-they land, existing MP3s are never converted.
+Numbers, choices and switches go through `settings.read_env`, whose tables hold each one's default and range:
+add a new one there. A value that makes no sense means the default, and `problems()` says so at the start of
+a run and on System (#132).
+
+**Format:** AAC .m4a since #219; `AUDIO_FORMAT=mp3` goes back to MP3. The owner tested AAC
+.m4a (and Apple Lossless) through CopyTrans → Apple Music on 2026-12-19: plays, clean title,
+artist, album, cover, and the sort title (`sonm`) keeps playlist order (#16), and said to make
+it the default once the engine and tags (#218), spotdl (#220) and levelling (#219) were built.
+AAC is SoundCloud's (160 kbps) and YouTube's (128 kbps) native codec, so keeping it skips a
+lossy re-encode and is ~35-45% smaller. spotdl gets `--format m4a --bitrate disable`: any
+bitrate there makes it encode again. Existing MP3s are never converted, and a playlist can hold
+both. A source with no AAC is encoded to it (never Opus: Apple Music can't play it), except an
+MP3-only SoundCloud track, which stays an MP3. `--quality` only matters for MP3 and that encode.
 
 ## Windows notes
 
@@ -373,16 +478,18 @@ logged 2026-10-10, became #4 to #18).
 
 | Skill | Use it for |
 |---|---|
-| `impeccable` | `audit`, `polish`, … and the `detect` command above; read `reference/craft-floor.md` before UI edits |
+| `impeccable` | `audit`, `polish`, … (its detector is `check.py page`); read `reference/craft-floor.md` before UI edits |
 | `hallmark` | `hallmark audit <target>` — anti-AI-slop punch list |
 | `frontend-design` | General frontend design guidance |
 | `fastapi` | FastAPI idioms for `web_app.py` |
 | `python-testing-patterns` | pytest patterns for `tests/` |
-| `yt-dlp` | User-facing download helper; triggers on video URLs — not a dev reference |
 | `find-skills` | `npx skills find <query>` |
 | `mmp-issues` | Log, pick up, finish and close GitHub issues; the Inbox; this repo's `config.mjs` |
 | `mmp-sprint` | Work the board unattended within the usage budget |
 | `mmp-untangle` | A read-only pass over one area, which logs each fix as an issue |
+| `mmp-research` | An overnight look for what to fix or add, filed as issues |
+| `mmp-visual-redesign` | Redesign a screen: mock-ups, the owner's pick, then build it (`design-archive/`) |
+| `mmp-new-skill` | Start a skill, or share one through claude-workflow |
 | `mmp-workflow-sync` | Release claude-workflow and sync every repo |
 
 ## Shared workflow library (claude-workflow)

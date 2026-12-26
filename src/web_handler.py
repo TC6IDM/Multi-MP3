@@ -1,18 +1,18 @@
-"""Custom logging handler that pushes records to a thread-safe bus for SSE streaming."""
+"""A run's log lines, sent to its EventBus for the page's Run log."""
 
 from __future__ import annotations
 
-import json
 import logging
 import time
 
 from src.event_bus import EventBus
+from src.events import LOG
 
 
 class SSELogHandler(logging.Handler):
     """Pushes formatted log records into an EventBus for SSE streaming.
 
-    Uses EventBus (deque + lock) rather than asyncio.Queue because log records
+    Uses EventBus (lists + lock) rather than asyncio.Queue because log records
     are emitted from download worker threads, and asyncio.Queue is not
     thread-safe.
     """
@@ -25,12 +25,6 @@ class SSELogHandler(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         try:
             msg = self.format(record)
-            payload = json.dumps({
-                "type": "log",
-                "ts": time.time(),
-                "level": record.levelname,
-                "message": msg,
-            })
-            self._bus.push(payload)
+            self._bus.push(LOG, ts=time.time(), level=record.levelname, message=msg)
         except Exception:
             self.handleError(record)

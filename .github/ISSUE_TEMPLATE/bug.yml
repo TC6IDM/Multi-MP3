@@ -5,7 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Rough is fine. Claude adds the priority, size, milestone and sub-issues.
+        Rough is fine. Everybody can read this page, so leave out passwords, tokens and links to private playlists. A screenshot shows your playlist names: crop it if you mind.
+
+        Could somebody use it to get at other people's files or computer? [Report it in private](https://github.com/TC6IDM/Multi-MP3/security/advisories/new) instead.
   - type: textarea
     id: what
     attributes:
@@ -22,3 +24,23 @@ body:
     id: steps
     attributes:
       label: Steps to see it again (optional)
+  - type: dropdown
+    id: how
+    attributes:
+      label: How you run it
+      options:
+        - "Docker"
+        - "Without Docker, on Windows"
+        - "Without Docker, on Mac or Linux"
+        - "Not sure"
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: Copy them from the System tab. Most download problems depend on the yt-dlp version.
+  - type: textarea
+    id: log
+    attributes:
+      label: What the log said (optional)
+      description: The lines around the problem, from "Run log" on the Live tab or downloads/multi-mp3.log.
+      render: text

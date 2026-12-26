@@ -1,0 +1,78 @@
+# The Windows installer (#269): built, installed, opened and uninstalled whenever something
+# it depends on changes. After a merge into main it also goes on the Releases page (#281).
+name: Installer
+
+on:
+  pull_request:
+    branches: [main]
+    paths: [installer/**, "*.ps1", Multi-MP3.cmd, src/desktop.py, src/tools.py, uv.lock, requirements-spotdl.txt, .github/workflows/installer.yml]
+  push:
+    branches: [main]
+    # All that the installer carries: without a change in it, a release would be the same program again
+    paths: [installer/**, "*.ps1", Multi-MP3.cmd, main.py, web_app.py, src/**, templates/**, static/**, pyproject.toml, uv.lock, requirements-spotdl.txt, README.md, LICENSE, .env-example, links.example.txt]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-${{ github.ref }}
+  # Two merges at once: a release is never cut off halfway, and the second has the first one's work in it
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Build
+        id: build
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $version = [version][regex]::Match((Get-Content src/__init__.py -Raw), '__version__ = "(.+?)"').Groups[1].Value
+          # Out already: the next number that is free
+          $out = @(git ls-remote --tags --refs origin)
+          if ($LASTEXITCODE) { exit 1 }
+          while ($out -match "refs/tags/v$([regex]::Escape($version))$") {
+            $version = [version]::new($version.Major, $version.Minor, $version.Build + 1)
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          & $iscc "/DVersion=$version" installer/multi-mp3.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install it, open it, update it, uninstall it
+        shell: powershell
+        run: ./installer/try.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Multi-MP3-setup
+          path: dist/Multi-MP3-setup.exe
+          if-no-files-found: error
+
+  # The only job in this repo that may write (tests/test_ci.py). So it takes nothing from the
+  # repo and runs nothing of it: it puts the file that was just tried on a release.
+  release:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Multi-MP3-setup
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          NOTES: >-
+            For Windows 10 and 11: download **Multi-MP3-setup.exe** below and open it. Windows doesn't know the
+            program yet and warns about it: More info → Run anyway. Over an older version it keeps your playlists,
+            settings and music.
+        run: >-
+          gh release create "v$VERSION" Multi-MP3-setup.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
+          --title "Multi-MP3 $VERSION" --notes "$NOTES" --generate-notes

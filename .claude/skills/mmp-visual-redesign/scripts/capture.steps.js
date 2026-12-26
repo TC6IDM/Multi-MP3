@@ -31,7 +31,7 @@
     await h.step('04-live', async () => {
       await fresh('/#live');
       await p.waitForFunction(() => typeof handleLiveEvent === 'function' && attachedJobId === 'demo-live');
-      await p.addScriptTag({ path: h.CFG.vars.liveDemo });
+      await p.evaluate(h.CFG.vars.liveDemo);
       await h.call(() => mmpDemoLive());
     });
     await h.step('05-live-playlist-open', async () => {

@@ -2,19 +2,34 @@
 
 The file stays plain text you can still edit by hand: one link per line, an
 optional label after it (or a Markdown `[label](url)`), and a leading `#` to
-switch a link off. Comments and blank lines are kept exactly where they were,
-so the grouping you've given the file survives the Dashboard editing it.
+switch a link off. Every line the Dashboard didn't change is written back exactly
+as it was, links included: a note before a link used to be moved behind it by
+any save (#117).
+
+Everything that reads links.txt goes through parse(): the Links tab, a run from
+the page and one from the command line. Each used to have its own reader, and a
+playlist the tab showed as switched off was downloaded all the same (#115).
 """
 
 from __future__ import annotations
 
+import difflib
+import errno
+import logging
+import os
 import re
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
+from src.models import PROVIDER_LABELS, PROVIDERS
 from src.state import playlist_key
-from src.utils import clean_url, provider_for
+from src.utils import clean_url, provider_for, write_safely
 
 _MD_LINK = re.compile(r"^\[(?P<label>[^\]]*)\]\((?P<url>[^)\s]+)\)\s*(?P<rest>.*)$")
+
+BACKUPS = 3
+EXAMPLE = Path(__file__).parent.parent / "links.example.txt"
+_ICONS = {"spotify": "📀", "applemusic": "🍎", "youtube": "📺", "soundcloud": "🔊"}
 
 
 @dataclass
@@ -26,16 +41,23 @@ class LinkEntry:
     enabled: bool
     markdown: bool       # written back as [label](url)
     key: str             # the playlist's record key
+    raw: str = ""        # the line as it is in the file
 
     def to_dict(self) -> dict[str, object]:
-        return asdict(self)
+        d = asdict(self)
+        del d["raw"]
+        return d
+
+    def same_as(self, other: LinkEntry) -> bool:
+        return ((self.url, self.label.split(), self.enabled, self.markdown)
+                == (other.url, other.label.split(), other.enabled, other.markdown))
 
 
 def parse(text: str) -> list[LinkEntry | str]:
     """Each line → a LinkEntry, or the raw line itself (comments, blanks)."""
     out: list[LinkEntry | str] = []
-    for i, raw in enumerate(text.splitlines()):
-        stripped = raw.strip()
+    for i, raw in enumerate(text.split("\n")):
+        stripped = raw.strip().lstrip("\ufeff").strip()     # the mark an older Notepad starts a file with
         enabled = not stripped.startswith("#")
         body = stripped.lstrip("#").strip()
         url = clean_url(body) if body else ""
@@ -50,12 +72,94 @@ def parse(text: str) -> list[LinkEntry | str]:
             label = body.replace(url, "", 1).strip()
             markdown = False
         out.append(LinkEntry(line=i, url=url, provider=provider, label=label, enabled=enabled,
-                             markdown=markdown, key=playlist_key(provider, url)))
+                             markdown=markdown, key=playlist_key(provider, url), raw=raw))
     return out
 
 
 def entries(text: str) -> list[LinkEntry]:
     return [e for e in parse(text) if isinstance(e, LinkEntry)]
+
+
+_SITES = ("spotify.com", "music.apple.com", "youtube.com", "youtu.be", "soundcloud.com")
+_SHORT = ("on.soundcloud.com", "spotify.link", "spoti.fi", "apple.co")
+
+
+def pasted(text: str) -> tuple[list[LinkEntry], list[dict[str, str]]]:
+    """What was put in the Links tab's field: its links, and each line that is none, with the reason.
+
+    A line is read as in links.txt, so its label comes along. Links copied one per
+    line became one long address, and a rejected one was wiped (#198).
+    """
+    lines: list[str] = []
+    for line in text.splitlines():
+        words = line.split()
+        lines += words if sum("://" in w for w in words) > 1 else [" ".join(words)]
+    found: list[LinkEntry] = []
+    rejected: list[dict[str, str]] = []
+    for line in lines:
+        # Typed over from somewhere, or copied from a browser that leaves the https:// off
+        links = entries(line) or ([] if "://" in line else entries(f"https://{line}"))
+        for e in links:
+            e.label = e.label.strip(" ,;")
+        found += links
+        if not links and line and not (line.startswith("#") and "://" not in line):
+            rejected.append({"text": line, "why": _why_not(line)})
+    return found, rejected
+
+
+def _why_not(line: str) -> str:
+    m = re.match(r"(?:https?://)?(?:www\.|m\.)?([^/\s]+)", line, re.IGNORECASE)
+    host = m.group(1).lower() if m else ""
+    if host in _SHORT:
+        return "That’s a short link. Open it in your browser, and paste the address it leads to."
+    why = "That isn’t a Spotify, Apple Music, YouTube or SoundCloud link."
+    near = difflib.get_close_matches(host, _SITES, 1, 0.8)
+    return f"{why} Did you mean {near[0]}?" if near and near[0] != host else why
+
+
+def to_run(text: str) -> list[LinkEntry]:
+    """The links a run downloads: those switched on, each playlist once."""
+    first: dict[tuple[str, str], LinkEntry] = {}
+    for e in entries(text):
+        if e.enabled:
+            first.setdefault((e.provider, e.key), e)
+    return list(first.values())
+
+
+def once_each(provider: str, urls: list[str], logger: logging.Logger) -> list[str]:
+    """Without the links to a playlist that is already in the list.
+
+    One playlist in a run twice, by a line pasted twice or with and without its
+    "?si=…", downloaded most songs twice, sometimes into one file at once (#64).
+    """
+    first: dict[str, str] = {}
+    for url in urls:
+        key = playlist_key(provider, url)
+        if key in first:
+            logger.warning(f"📎 {url} is a playlist this run already has — skipped")
+        else:
+            first[key] = url
+    return list(first.values())
+
+
+def read_links(path: Path, logger: logging.Logger) -> dict[str, list[str]]:
+    """The links of a file that are switched on, by provider."""
+    links: dict[str, list[str]] = {p: [] for p in PROVIDERS}
+    try:
+        found = [e for e in entries(path.read_text(encoding="utf-8")) if e.enabled]
+    except (OSError, ValueError) as e:
+        logger.error(f"❌ Failed to read links: {e}")
+        return links
+    for entry in found:
+        links[entry.provider].append(entry.url)
+    links = {p: once_each(p, urls, logger) for p, urls in links.items()}
+    logger.info(f"✅ Parsed {sum(map(len, links.values()))} total links:")
+    for provider, urls in links.items():
+        logger.info(f"   {_ICONS[provider]} {PROVIDER_LABELS[provider]}: {len(urls)}")
+    everything = [(p, url) for p, urls in links.items() for url in urls]
+    for i, (provider, url) in enumerate(everything, 1):
+        logger.info(f"   {i}. {_ICONS[provider]} {PROVIDER_LABELS[provider]} {url.split('?')[0]}")
+    return links
 
 
 def render_entry(e: LinkEntry) -> str:
@@ -96,10 +200,57 @@ def apply_edits(text: str, edited: list[dict[str, object]]) -> str:
 
     lines: list[str] = []
     for i, e in enumerate(parsed):
-        if isinstance(e, LinkEntry):
-            if i in wanted:
-                lines.append(render_entry(wanted[i]))
-        else:
+        if not isinstance(e, LinkEntry):
             lines.append(e)
-    lines.extend(render_entry(e) for e in added)
-    return "\n".join(lines) + ("\n" if lines else "")
+        elif i in wanted:
+            lines.append(e.raw if e.same_as(wanted[i]) else render_entry(wanted[i]))
+    if added:
+        if lines and not lines[-1]:
+            lines.pop()             # what follows the file's last line break
+        lines += [*map(render_entry, added), ""]
+    return "\n".join(lines)
+
+
+def create_missing(path: Path) -> bool:
+    """A first links.txt, from the example beside the app. True if it was made.
+
+    links.txt isn't in the repo any more: a fresh copy came with the owner's own
+    playlists and downloaded those (#165). One that is there is never touched.
+    """
+    try:
+        example = EXAMPLE.read_bytes()
+        with path.open("xb") as f:
+            f.write(example)
+    except OSError:         # there already, no example (Docker), or nowhere to write it
+        return False
+    return True
+
+
+def save(path: Path, text: str, backups: Path) -> None:
+    """Write links.txt with the line breaks it already has, Windows' or not.
+
+    What it was goes to `backups` first (links.txt.bak1 is the newest): this is
+    the one file here that nobody but the owner can make again.
+    """
+    try:
+        old = path.read_bytes()
+    except FileNotFoundError:
+        old = b""
+    newline = ("\r\n" if b"\r\n" in old else "\n") if b"\n" in old else os.linesep
+    new = text.replace("\r\n", "\n").replace("\n", newline).encode("utf-8")
+    if new == old:
+        return
+    if old:
+        names = [backups / f"{path.name}.bak{i}" for i in range(1, BACKUPS + 1)]
+        for older, newer in reversed(list(zip(names[1:], names, strict=False))):
+            if newer.exists():
+                newer.replace(older)
+        write_safely(names[0], old)
+    try:
+        write_safely(path, new)
+    except OSError as e:
+        # Under docker compose links.txt is a mount of its own, and nothing can
+        # take a mount's place. Written directly then: the backup is there.
+        if e.errno not in (errno.EBUSY, errno.EXDEV):
+            raise
+        path.write_bytes(new)
