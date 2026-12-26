@@ -109,9 +109,17 @@ def visit(page: Page, url: str, filled: str, problems: Problems) -> None:
 
 def fits(page: Page, problems: Problems) -> None:
     # Not innerWidth: a phone zooms out to what sticks out, and innerWidth grows with it (#257)
-    wide = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+    wide = page.evaluate("Math.max(...[document.documentElement, ...document.querySelectorAll('dialog[open]')]"
+                         ".map(e => e.scrollWidth - e.clientWidth))")
     if wide > 0:
         problems.add(f"wider than the screen by {wide}px")
+
+
+def long_word(page: Page, which: str, problems: Problems) -> None:
+    """A name that is one word longer than the screen breaks, and the page stays as wide as it was (#321)."""
+    page.locator(which).first.evaluate(
+        "e => { [...e.childNodes].find(n => n.nodeType === 3 && n.data.trim()).data = 'W'.repeat(90); }")
+    fits(page, problems)
 
 
 def in_sight(page: Page, problems: Problems, stops: int = 60) -> None:
@@ -480,6 +488,7 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
         problems.add(f"search links that don't say for what: {names[:4]}")
     big_enough(page, "#failed-report .report-track a, #failed-report button", 44, problems)
     fits(page, problems)
+    long_word(page, ".report-group h3", problems)
 
     problems.where = f"{view}, the matches to check"
     page.route("**/api/matches", lambda r: r.fulfill(json=MATCHES))
@@ -499,6 +508,10 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
         problems.add("the keyboard lost its place after a song was checked")
     page.get_by_role("button", name=re.compile("^None of these is Hollow")).click()
     page.locator("#btn-matches").wait_for(state="hidden")
+    page.evaluate("loadMatches()")
+    page.get_by_role("button", name="Check matches (2)").click()
+    long_word(page, ".match-want h3", problems)
+    page.locator("#btn-matches").click()
     for route in ("**/api/matches", "**/api/state/song", "**/api/state/song/link"):
         page.unroute(route)
 
@@ -532,6 +545,7 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     big_enough(page, "dialog button, #panel-library button", 44, problems)
     if "downloads" not in str(page.locator("dialog").evaluate("d => d.ariaDescribedByElements[0].textContent")):
         problems.add("the question isn't read out, only its title")
+    long_word(page, "dialog h2", problems)
     page.keyboard.press("Escape")               # and never OK
 
     problems.where = f"{view}, after a reset"   # of the made-up library
@@ -547,6 +561,7 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.locator("main button, main a").first.wait_for()
     fits(page, problems)
     page.goto(f"{base}/playlist/GYM%20ROTATION")
+    long_word(page, "h1", problems)
     names = page.locator(".song-title").all_text_contents()
     if not names or any(re.match(r"\(\d+\)", name) for name in names):
         problems.add(f"the songs are listed by their files' names: {names[:3]}")
