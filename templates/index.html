@@ -2306,6 +2306,8 @@ function libraryRow(it) {
       actions.appendChild(reset);
     }
   }
+  // A screen reader's list of buttons said Reset eight times, and not of what (#322)
+  for (const b of actions.children) b.setAttribute('aria-label', `${b.textContent}: ${it.name}`);
   row.appendChild(actions);
   return row;
 }
@@ -2395,6 +2397,7 @@ function drawReport(root, report) {
     const retry = mk('button', 'btn btn-sm btn-ghost', 'Retry these');
     retry.type = 'button';
     retry.style.marginLeft = 'auto';
+    retry.setAttribute('aria-label', `Retry these: ${g.name || g.url}`);
     retry.addEventListener('click', () => launchOnce(retry, () => retryAndRun([g])));
     h.appendChild(retry);
     group.appendChild(h);

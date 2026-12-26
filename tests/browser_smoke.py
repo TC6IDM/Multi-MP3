@@ -467,6 +467,10 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     visit(page, f"{base}/#library", TABS["library"], problems)
     page.locator("#btn-report").click()
     page.locator("#failed-report a").first.wait_for()
+    said = page.locator("#panel-library button:visible").evaluate_all(
+        "els => els.map(e => e.getAttribute('aria-label') || e.textContent.trim())")
+    if twice := {name for name in said if said.count(name) > 1}:
+        problems.add(f"buttons that don't say for which playlist: {sorted(twice)}")
     if (page.locator("#failed-count").bounding_box() or {"height": 99})["height"] > 24:
         problems.add("the number on the Library tab is broken over two lines")
     page.locator("#panel-library .segmented label", has_text="Careful").click()
