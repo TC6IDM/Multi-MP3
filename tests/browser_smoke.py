@@ -112,7 +112,22 @@ def fits(page: Page, problems: Problems) -> None:
     wide = page.evaluate("Math.max(...[document.documentElement, ...document.querySelectorAll('dialog[open]')]"
                          ".map(e => e.scrollWidth - e.clientWidth))")
     if wide > 0:
-        problems.add(f"wider than the screen by {wide}px")
+        # Which one: from CI's log alone, "by 4px" was a search through the whole tab
+        what = page.evaluate("""() => {
+            let end = 0, what = 'nothing with text in it';
+            for (const e of document.querySelectorAll('body *')) {
+                if (!e.checkVisibility() || e.closest('.tabs, .sr-only')) continue;
+                for (const n of e.childNodes) {
+                    if (n.nodeType !== 3 || !n.data.trim()) continue;
+                    const r = document.createRange();
+                    r.selectNodeContents(n);
+                    const right = r.getBoundingClientRect().right;
+                    if (right <= end) continue;
+                    [end, what] = [right, `${e.tagName} ${e.id || e.className} “${n.data.trim().slice(0, 40)}”`];
+                }
+            }
+            return what; }""")
+        problems.add(f"wider than the screen by {wide}px, furthest out: {what}")
 
 
 def long_word(page: Page, which: str, problems: Problems) -> None:
@@ -801,11 +816,16 @@ def high_contrast(p: Playwright, channel: str, base: str, problems: Problems) ->
 
 
 def large_text(p: Playwright, channel: str, base: str, problems: Problems) -> None:
-    """The browser's own text size at 200%, on a phone: all of it grows, and nothing goes off the side (#320)."""
+    """The browser's own text size at 200%, on a phone: all of it grows, and nothing goes off the side (#320).
+
+    In a wide font, whatever this computer has: Linux's is a fifth wider than Windows', so this
+    passed here and failed in CI for two days."""
     print("text at 200%")
     browser = p.chromium.launch(channel=channel, args=["--blink-settings=defaultFontSize=32"])
     for width in (320, 390):
         page = browser.new_page(viewport={"width": width, "height": 844}, has_touch=True, is_mobile=True)
+        page.add_init_script("""addEventListener('DOMContentLoaded', () =>
+            document.documentElement.style.setProperty('--font-text', 'Verdana, "DejaVu Sans"'))""")
         for tab, filled in TABS.items():
             problems.where = f"{width}px, text at 200%, {tab}"
             visit(page, f"{base}/#{tab}", filled, problems)

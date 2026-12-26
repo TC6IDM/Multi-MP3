@@ -825,6 +825,8 @@ main.has-player { padding-bottom: var(--player-room); --bar-room: var(--player-r
   .link-row .link-run { grid-row: 3; grid-column: 3 / -1; justify-self: start; }     /* it took the name's room */
   #btn-preview .icon { display: none; }
   .table tr { grid-template-columns: minmax(0, 1fr); }
+  .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }       /* the labels left the values one letter's room */
+  .facts dd { margin-bottom: 8px; }
   .run-top { grid-template-columns: 18px minmax(0, 1fr); }
   .run-top > .btn { grid-column: 2; grid-row: auto; justify-self: start; }
 }

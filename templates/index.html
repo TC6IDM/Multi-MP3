@@ -2619,9 +2619,12 @@ function againButton(g, t, song, why) {
 // Check matches: songs YouTube had something close for, but nothing sure enough to take
 // without asking. "Use this" is the playlist page's "Use another source" with that link.
 let matchesOpen = false;
+let matchesAsked = 0;
 async function loadMatches() {
+  const mine = ++matchesAsked;
   let songs;
   try { songs = await api('/api/matches'); } catch (_) { return; }       // non-essential
+  if (mine !== matchesAsked) return;        // an older answer that came late hid the button again
   const button = $('btn-matches');
   button.hidden = !songs.length;
   setText(button.lastChild, `Check matches (${songs.length})`);
