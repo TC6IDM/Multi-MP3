@@ -108,7 +108,7 @@ main.py / web_app.py
 | `src/models.py` | The providers and their names, the outcome codes, `LinkResult`. |
 | `src/settings.py` | Speed and quality presets; `read_env` and the tables with every variable's default and range. |
 | `src/tools.py` | Finding the programs we run (`deno_path`, `spotdl_python`), and `subprocess_env`: what they see of our settings. |
-| `src/utils.py` | Logging, `write_safely`, `clean_url` / `provider_for`. |
+| `src/utils.py` | Logging, `write_safely`, `disk_is_full`, `clean_url` / `provider_for`. |
 | `src/ratelimit.py` | Adaptive token bucket shared by all workers of a provider; AIMD + global cooldown. |
 | `src/dedupe.py` | Done-track index across all records; copy + retag into another playlist. Spotify's songs also go into SoundCloud and YouTube playlists (`find_song`, #50; `spotify_id` on the track), never the other way. |
 | `src/naming.py` | Clean titles, `(0001) Song.mp3` names, tags: `plan_for` a track. |
@@ -117,7 +117,7 @@ main.py / web_app.py
 | `src/playlist_file.py` | The `.m3u8` beside each playlist's folder, after tidy (#45). |
 | `src/layout.py` / `src/covers.py` | The names under `downloads/` (every other module asks it), and fetching a playlist's cover. |
 | `src/in_use.py` | Tells every other process that a run is writing here. Cleanup asks it, and the page, before it starts anything beside the daily sync (#15). |
-| `src/folders.py` | Which folder a playlist gets when another has its name (`claim_folder`). |
+| `src/folders.py` | Which folder a playlist gets when another has its name (`claim_folder`), or when its name can't be a folder (`usable_folder`, #303). |
 | `src/songfile.py` | Which files count as songs (`.mp3`, `.m4a`), and reading/writing their tags in either container. |
 | `src/loudness.py` | Lossless levelling: ffmpeg ebur128 measure, MP3 global_gain shift (mp3gain's method). |
 | `src/unlevel.py` | System's "Remove levelling": every song on record back to its own volume, exactly. |
@@ -244,6 +244,10 @@ Folder names must stay byte-identical to what earlier versions produced, or a
 run re-downloads the whole playlist into a new folder. The engine computes them
 with yt-dlp's own `%(playlist)s` / `%(playlist_title)s` templates; a dry run
 against the real library confirmed every folder matches.
+
+A name that never worked is changed (`usable_folder`, #303): "..", "???" on Spotify, one of our own
+folders ("_removed"), over 255 letters, and on Windows "nul" or a new folder ending in dots.
+A full disk (`disk_is_full`, the `full` failure kind) stops the lane: what is left stays to do.
 
 Two playlists of one name (`src/folders.py`): the older record keeps the plain
 folder, the other gets `Music (2)` for good. Only the folder is suffixed, never the

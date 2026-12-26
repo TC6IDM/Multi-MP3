@@ -44,7 +44,7 @@ from src.dedupe import DoneIndex, copy_duplicate
 from src.downloaders import spotify_page
 from src.downloaders.base import GONE
 from src.downloaders.spotdl_output import read_errors
-from src.downloaders.spotify import SearchError, SpotifyDownloader, link_kind
+from src.downloaders.spotify import DiskFullError, SearchError, SpotifyDownloader, link_kind, spotdl_folder_name
 from src.downloaders.ytdlp_engine import classify
 from src.finisher import Finisher
 from src.folders import claim_folder, foreign_files
@@ -373,8 +373,9 @@ class SpotifyLane:
         self.progress.link_started(PROVIDER, ln.url, ln.name, len(ln.tracks))
         self.progress.link_metadata(PROVIDER, ln.url, ui_tracks(st, failed="failed"))
         # Where spotdl would write by itself, unless told otherwise. That isn't
-        # always own_folder, which can be an older run's spelling of the name.
-        spotdls = self.downloader.spotdls_folder(songs) or ln.own_folder
+        # always own_folder, which can be an older run's spelling of the name, or
+        # another name where spotdl's can't be a folder ("..", "???", "Mix…" with dots).
+        spotdls = self.downloader.spotdls_folder(songs) or spotdl_folder_name(ln.name)
         return {"skip": self.downloader.to_skip(st, ln.tracks, ln.stuck.union(ln.chosen)),
                 **({"folder": ln.folder} if ln.folder != spotdls else {})}
 
@@ -474,6 +475,14 @@ class SpotifyLane:
             except SearchError as e:
                 found, why = None, str(e)
                 unanswered += 1
+            except DiskFullError as e:
+                msg = (f"🛑 {ln.name}: the disk with your songs on it is full ({e}). Make some room and run again: "
+                       f"the other {len(targets) - i + 1} track(s) wait for that")
+                say(msg)
+                self.logger.error(msg)
+                if ln.searched:
+                    ln.reasons |= {t["key"]: "The disk was full" for _, t in targets[i - 1:]}
+                break
             except Exception as e:
                 say(f"Retry crashed for {title}: {e}")
                 found, why = None, f"the retry crashed ({e})"

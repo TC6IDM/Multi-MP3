@@ -1,3 +1,4 @@
+import errno
 import logging
 import logging.handlers
 import os
@@ -47,6 +48,22 @@ def setup_logging(output_dir: Path) -> logging.Logger:
     logger = logging.getLogger(__name__)
     logger.info(f"🚀 Started - Logs: {log_file}")
     return logger
+
+
+_FULL = re.compile(r"no space left on device|not enough space on the disk|disk quota exceeded", re.I)
+
+
+def disk_is_full(e: BaseException | None) -> bool:
+    """Is this error, or one it came from, that nothing more fits on the disk? By number
+    first: Windows says it in its own language."""
+    seen: set[int] = set()
+    while e is not None and id(e) not in seen:
+        seen.add(id(e))
+        if (isinstance(e, OSError) and e.errno in (errno.ENOSPC, errno.EDQUOT)) or _FULL.search(str(e)):
+            return True
+        info = getattr(e, "exc_info", None)         # yt-dlp's DownloadError keeps what it wraps here
+        e = getattr(e, "cause", None) or e.__cause__ or e.__context__ or (info[1] if info else None)
+    return False
 
 
 def write_safely(path: Path, data: bytes) -> None:

@@ -23,6 +23,7 @@ Per playlist:
 from __future__ import annotations
 
 import collections
+import contextlib
 import io
 import json
 import logging
@@ -44,7 +45,7 @@ from src.covers import save_cover
 from src.dedupe import DoneIndex, copy_duplicate
 from src.downloaders.sponsorblock import open_ydl
 from src.finisher import Finisher, finish_file
-from src.folders import claim_folder, is_foreign
+from src.folders import claim_folder, is_foreign, usable_folder
 from src.lanes import Planned, from_youtube, known_playlist, log_end, log_start, show_gone, ui_tracks, with_known
 from src.layout import metadata_for, staging, ytdlp_cache
 from src.link_kinds import cant_read, is_everything, is_list, videos_of
@@ -76,6 +77,7 @@ from src.state import (
 )
 from src.tidy import TidyReport, free_name, match_files, replace_superseded, tidy_playlist
 from src.tui import DownloadProgress
+from src.utils import disk_is_full
 
 if TYPE_CHECKING:
     from src.downloaders.youtube import YouTubeMatcher
@@ -95,6 +97,7 @@ class Failure:
     # error        — anything else; retried a few times, then recorded failed
     # search       — its source has nothing to download (Apple Music): it was
     #                always going to be searched for on YouTube
+    # full         — no room on the disk: the lane stops, and the track stays pending
     # cancelled    — Cancel was pressed mid-track; the track stays pending
     kind: str
     message: str
@@ -119,11 +122,13 @@ _UNAVAILABLE_MARKERS = (
 _NOT_YET = re.compile(r"not available yet|\bpremier|\blive event\b|\blive ?stream(?! recording)|not currently live")
 
 
-# What there is to read when a whole playlist is deleted or private. Narrower than
-# the markers above: it is skipped from then on.
 # Two or three requests: YouTube gives 30 videos at a time, SoundCloud 200 songs
 PEEK_MOST = 100
+# Bytes. Less room than one song and its cover need while they are put together
+FULL_BELOW = 20_000_000
 
+# What there is to read when a whole playlist is deleted or private. Narrower than
+# the markers above: it is skipped from then on.
 _GONE = re.compile(r"http error (?:404|410)\b|\bdoes not exist\b|\bplaylist is private\b", re.I)
 
 
@@ -141,6 +146,8 @@ def classify(exc: BaseException) -> Failure:
     # yt-dlp's bug-report boilerplate filled the 300 characters a record keeps
     # for the reason, and pushed what the YouTube fallback found off the end.
     message = re.sub(r";?\s*please report this issue on\b.*$", "", message, flags=re.I | re.S).strip() or message
+    if disk_is_full(exc):
+        return Failure("full", message)
     status, headers = None, None
     # The HTTP status is the most reliable signal, but yt-dlp wraps it:
     # DownloadError(exc_info) → ExtractorError(.cause) → HTTPError.
@@ -807,12 +814,12 @@ class YtDlpEngine:
         extra = yt_dlp.YoutubeDL._playlist_infodict(info, n_entries=len(info.get("entries") or []))
         sample = {**extra, "playlist_index": 1, "playlist_autonumber": 1,
                   "id": "x", "title": "x", "uploader": "x", "ext": "mp3"}
-        path = Path(ydl.prepare_filename(sample)).resolve()
+        path = Path(ydl.prepare_filename(sample))
         try:
-            rel = path.parent.relative_to(self.output_dir)
-        except ValueError:
-            return ""
-        return "" if str(rel) == "." else rel.as_posix()
+            rel = path.resolve().parent.relative_to(self.output_dir)
+        except ValueError:              # "..", and what Windows makes of "nul"
+            return usable_folder(Path(str(info.get("title") or "")).name, self.output_dir)
+        return usable_folder("" if str(rel) == "." else rel.as_posix(), self.output_dir)
 
     def _prepare(self, pl: _Playlist) -> list[_Track] | None:
         """Read the playlist, bring its record and folder up to date, and say
@@ -1006,6 +1013,24 @@ class YtDlpEngine:
             self.logger.error(f"🛑 {self.p.label} stops here: it {e}. Is the disk full, or does another program "
                               f"have the file open? Everything not downloaded yet is still to do: run again after.")
 
+    def _failure(self, e: Exception) -> Failure:
+        """classify, for a download. ffmpeg only says "Conversion failed!" when there is
+        no room for the song, so an error nobody knows is checked against the disk."""
+        f = classify(e)
+        if f.kind == "error":
+            with contextlib.suppress(OSError):
+                if shutil.disk_usage(self.output_dir).free < FULL_BELOW:
+                    f.kind = "full"
+        return f
+
+    def _disk_full(self, why: str) -> None:
+        """Stop the lane. Every song left used to be downloaded three times into a full
+        disk and marked failed, and counted as a reason to update yt-dlp (#303)."""
+        if not self._halt.is_set():
+            self._halt.set()
+            self.logger.error(f"🛑 {self.p.label} stops here: the disk with your songs on it is full ({why[:150]}). "
+                              f"Make some room and run again: everything not downloaded yet is still to do.")
+
     def _start_playlist(self, pl: _Playlist) -> None:
         with pl.lock:
             if pl.started:
@@ -1056,7 +1081,7 @@ class YtDlpEngine:
                 extra_info={**pl.extra, "playlist_index": item.index, "playlist_autonumber": item.index,
                             STAGE_FIELD: pl.state.key[-8:] if pl.state else "x"})
         except Exception as e:
-            self._handle_failure(item, classify(e), issued, queue)
+            self._handle_failure(item, self._failure(e), issued, queue)
             return
         finally:
             self._tls.playlist = None
@@ -1093,9 +1118,9 @@ class YtDlpEngine:
             if item.ready is not None and isinstance(e, OSError):
                 self._blocked(item, e, queue)
                 return
-            f = classify(e)
-            if f.kind == "cancelled":
-                queue.put(item, front=True)
+            f = self._failure(e)
+            if f.kind in ("cancelled", "full"):
+                self._handle_failure(item, f, 0.0, queue)
                 return
             self._record_failure(item, f"The link chosen for it didn't work: {f.message}", breakage=False)
             return
@@ -1107,6 +1132,9 @@ class YtDlpEngine:
         self._track_finished(item.pl)
 
     def _blocked(self, item: _Track, e: OSError, queue: _WorkQueue) -> None:
+        if disk_is_full(e):
+            self._handle_failure(item, Failure("full", str(e)), 0.0, queue)
+            return
         self._handle_failure(item, Failure("blocked", "Downloaded, but its old file couldn't be replaced, so that one "
                                            f"was kept. Close it in your player or CopyTrans and run again ({e})"),
                              0.0, queue)
@@ -1226,7 +1254,9 @@ class YtDlpEngine:
 
     def _handle_failure(self, item: _Track, f: Failure, issued: float, queue: _WorkQueue) -> None:
         pl = item.pl
-        if f.kind == "cancelled":
+        if f.kind == "full":
+            self._disk_full(f.message)
+        if f.kind in ("cancelled", "full"):
             queue.put(item, front=True)
             return
         limited = self._as_rate_limit(pl, f, issued)
@@ -1350,8 +1380,10 @@ class YtDlpEngine:
         except Exception as e:
             if isinstance(e, RecordSaveError) or (item.ready is not None and isinstance(e, OSError)):
                 raise           # found and downloaded: nothing to do with YouTube
-            failure = classify(e)
-            if failure.kind != "cancelled":
+            failure = self._failure(e)
+            if failure.kind == "full":
+                self._disk_full(failure.message)
+            elif failure.kind != "cancelled":
                 item.miss = f"the YouTube match failed ({failure.message[:150]})"
                 self._log(pl, f"❌ #{item.index}: {item.miss}")
             # The match being gone or encrypted itself is an answer. A refusal,

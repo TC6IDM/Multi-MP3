@@ -17,7 +17,47 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
+from src import layout
+from src.naming import not_a_device
 from src.state import DONE, PlaylistState, StateStore, folder_key
+
+# What the app keeps beside the playlists' folders. One called _removed
+# had its songs among those that wait there to be deleted.
+_OURS = {getattr(layout, name).casefold() for name in dir(layout) if name.endswith("_DIR")}
+# The most a disk takes for one name, and what is left for " (2)" and ".m3u8"
+_LONGEST, _ROOM = 255, 240
+
+
+def _length(name: str) -> int:
+    """As the disk counts it: Windows in UTF-16, Linux in bytes, where a Japanese letter is three."""
+    if os.name == "nt":
+        return len(name.encode("utf-16-le", "surrogatepass")) // 2
+    return len(name.encode("utf-8", "replace"))
+
+
+def usable_folder(name: str, root: Path) -> str:
+    """`name`, or the nearest one that can be a playlist's folder under `root`.
+
+    Every name that worked before stays exactly as it is. These never did (#303): ".."
+    is the folder above ours, and Spotify's songs went there; Windows opens nothing in
+    "Mix..." or "nul"; and no disk has a name of 300 letters.
+    """
+    if not name.strip(" ."):
+        name = "Playlist"
+    if name.casefold() in _OURS:
+        name = f"{name} (playlist)"
+    if _length(name) > _LONGEST:
+        while _length(name) > _ROOM:
+            name = name[:-1]
+        name = name.rstrip(" .")
+    if os.name == "nt":
+        try:
+            there = name in os.listdir(root)
+        except OSError:
+            there = False
+        if not there:
+            name = not_a_device(name.rstrip(" ."))
+    return name
 
 
 @dataclass(frozen=True)

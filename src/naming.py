@@ -136,7 +136,9 @@ def clean_title(title: str, uploader: str = "") -> tuple[str, str | None]:
         artist, text = _tidy_spaces(parts[1]), _unquoted(_tidy_spaces(parts[0]))
     elif len(parts) == 2 and parts[0] and parts[1] and _names_artist(parts[0], parts[1], uploader):
         artist, text = _tidy_spaces(parts[0]), _unquoted(_tidy_spaces(parts[1]))
-    return (text or raw), artist
+    # A title that is only a dash is still a title: it was tidied away to nothing, so
+    # that song had none in its tags and kept the name yt-dlp gave its file (#303).
+    return (text or raw or _composed(title or "").strip()), artist
 
 
 def uploader_name(name: str) -> str:
@@ -177,7 +179,7 @@ def safe_filename(text: str, limit: int = 120) -> str:
 _DEVICES = re.compile(r"(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9¹²³])\s*(?:\..*)?", re.I)
 
 
-def _not_a_device(name: str) -> str:
+def not_a_device(name: str) -> str:
     """Windows takes "Con.mp3" for the console. "(0001) Con.mp3" is an ordinary name."""
     return f"_{name}" if _DEVICES.fullmatch(name) else name
 
@@ -291,7 +293,7 @@ def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
         same = (title_counts(st) if titles is None else titles)[plain_name(title)]
         artists = ", ".join(a for a in (t.get("artists") or []) if a)
         label = f"{title} - {artists}" if same > 1 and artists else title
-        name = _not_a_device(safe_filename(label)) or "Track"
+        name = not_a_device(safe_filename(label)) or "Track"
     return Plan(f"{fit_name(name, st.root / st.folder)}{suffix}" if name else None, tags)
 
 

@@ -23,7 +23,7 @@ from src.naming import plan_for
 from src.songfile import replace_file
 from src.state import DONE, PlaylistState, StateStore
 from src.tidy import free_name, replace_superseded
-from src.utils import provider_for
+from src.utils import disk_is_full, provider_for
 
 _YOUTUBE = re.compile(
     r"https?://(?:(?:www\.|m\.|music\.)?youtube\.com/(?:watch\?(?:[^\s#]*&)?v=|shorts/|live/|embed/)|youtu\.be/)"
@@ -109,12 +109,14 @@ def what_went_wrong(e: Exception, url: str) -> str:
     if isinstance(e, LinkError):
         return str(e)
     label = PROVIDER_LABELS.get(provider_for(url) or "", "The site")
-    if isinstance(e, OSError) and not isinstance(e, ConnectionError | TimeoutError) and e.filename:
+    if isinstance(e, OSError) and not isinstance(e, ConnectionError | TimeoutError) and e.filename \
+            and not disk_is_full(e):
         return "It was downloaded, but the old file couldn’t be replaced. Is it open in a player or CopyTrans?"
     f = classify(e)
     return {"unavailable": "There is no song at that link: it was removed, is private, or the link is wrong.",
             "drm": f"{label} only streams that one encrypted, so it can’t be downloaded. Try another link.",
             "rate_limited": f"{label} is refusing downloads for now. Try again in a few minutes.",
             "forbidden": f"{label} refused. Try again in a few minutes, or another link.",
+            "full": "The disk with your songs on it is full. Make some room and try again.",
             "cancelled": "Stopped.",
             }.get(f.kind) or f"It couldn’t be downloaded: {f.message[:200]}"

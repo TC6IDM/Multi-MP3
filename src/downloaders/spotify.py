@@ -16,6 +16,7 @@ from src import tidy
 from src.downloaders.base import BaseDownloader
 from src.downloaders.spotdl_output import read_errors
 from src.downloaders.youtube import YouTubeMatcher
+from src.folders import usable_folder
 from src.layout import set_aside
 from src.match import Scored, Want
 from src.naming import plain_name
@@ -23,6 +24,7 @@ from src.settings import Audio, lane
 from src.songfile import RECOVERING, fit_name, is_song
 from src.state import DONE, FAILED, PENDING, SETTLED, PlaylistState, StateStore, key_for
 from src.tools import spotdl_command, spotdl_python
+from src.utils import disk_is_full
 
 SPOTDL_RUNNER = Path(__file__).with_name("spotdl_runner.py")
 
@@ -66,6 +68,10 @@ def _without_forbidden(name: str) -> str:
 
 class SearchError(Exception):
     """YouTube didn't answer a recovery search. Says nothing about the song."""
+
+
+class DiskFullError(Exception):
+    """There is no room for what a search found, nor for the next one."""
 
 
 class SpotifyDownloader(BaseDownloader):
@@ -190,7 +196,8 @@ class SpotifyDownloader(BaseDownloader):
             return ""
         first = songs[0]
         name = (first.get("name") if kind == "track" else first.get("list_name")) or ""
-        return self.find_folder(name, self.spotdls_folder(songs))
+        folder = self.find_folder(name, self.spotdls_folder(songs))
+        return usable_folder(folder, self.output_dir) if folder or name else ""
 
     @staticmethod
     def spotdls_folder(songs: list[dict[str, Any]]) -> str:
@@ -544,6 +551,8 @@ class SpotifyDownloader(BaseDownloader):
             return None, "the run was stopped"
         except Exception as e:
             self._remove_temp(out_dir, temp_stem)
+            if disk_is_full(e):
+                raise DiskFullError(str(e)[:150]) from e
             say(f"❌ The YouTube match for {query} didn't download: {str(e)[:150]}", warn=True)
             return None, f"the YouTube match didn't download ({str(e)[:150]})"
 

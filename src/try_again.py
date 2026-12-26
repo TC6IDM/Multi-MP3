@@ -144,7 +144,7 @@ def asked(provider: str, limiter: AdaptiveRateLimiter | None, get: Callable[[], 
 def note_failure(records: list[PlaylistState], key: str, e: Exception) -> None:
     """The try is over and the song still isn't there: its records say why."""
     failure = classify(e)
-    if isinstance(e, RefusedError | OSError) or failure.kind == "cancelled":
+    if isinstance(e, RefusedError | OSError) or failure.kind in ("cancelled", "full"):
         return
     close = (records[0].track(key) or {}).get("close")
     for st in records:
