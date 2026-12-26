@@ -86,3 +86,16 @@ def test_the_library_sorted_and_filtered():
     assert [names(s) for s in ("name", "size", "changed", "failures")] == ["abcd", "bacd", "cadb", "cabd"]
     assert [names("name", s) for s in ("failed", "youtube", "spotify", "soundcloud")] == ["ac", "ad", "c", ""]
     assert names("changed", "youtube") == "ad" and names("made up") == "abcd"
+
+
+def test_the_percentage_in_the_tab():
+    def part(songs, settled=0, over=False):
+        return {"songs": songs, "settled": settled, "over": over}
+
+    assert js("runPercent",
+              [[]], [[part(0), part(0)]],                       # nothing is known yet
+              [[part(100, 42)]], [[part(100, 100)]],            # never 100% while it runs
+              [[part(100, 100), part(0)]],                      # the other one isn't read yet
+              [[part(50, 20, over=True), part(50)]],            # over: nothing left to do in it
+              [[part(0, over=True), part(10, 5)]],              # an empty or deleted playlist
+              ) == [None, None, 42, 99, 50, 50, 50]

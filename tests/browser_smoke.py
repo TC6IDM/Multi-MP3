@@ -181,6 +181,11 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
         { type: 'link.complete', provider: 'youtube', link: 'x', name: 'With one ignored', code: 0 }])
             handleLiveEvent(e); }""")
     page.locator('[role="progressbar"][aria-valuetext="2 of 2 tracks"]').wait_for()       # the ignored one isn't
+    # The browser's own tab (#298)
+    if not re.fullmatch(r"[1-9]\d% · Multi-MP3", page.title()):
+        problems.add(f"the tab's title doesn't say how far the run is: {page.title()!r}")
+    icon = "document.querySelector('link[rel=icon]').href"
+    going = page.evaluate(icon)
     songs = page.locator(".track-list").first
     if songs.evaluate("e => { e.focus(); return document.activeElement !== e || !e.ariaLabel; }"):
         problems.add("the keyboard can't get to an opened playlist's songs")
@@ -189,6 +194,7 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
     page.unroute("**/api/jobs/demo-live/events")
 
     problems.where = problems.where.replace("a run", "the end of a run")
+    page.evaluate("document.hasFocus = () => false")       # somebody is in another window
     page.evaluate("""() => handleLiveEvent({ type: 'job.partial', status: 'partial', title: 'T', summary: 's',
         counts: { done: 300, failed: 12, pending: 31, unavailable: 9, total: 352, new: 24 },
         started_at: Date.now() / 1000 - 1440, finished_at: Date.now() / 1000 - 180 })""")
@@ -196,6 +202,12 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
         problems.add("the top bar doesn't say how it ended")
     page.evaluate("() => { resultUntil = 0; }")          # a minute later
     page.locator("#run-status", has_text="Idle").wait_for()
+    ended = page.evaluate(icon)
+    if page.title() != "Finished, with 12 songs failed · Multi-MP3":
+        problems.add(f"the tab's title doesn't say how it ended: {page.title()!r}")
+    page.evaluate("() => { delete document.hasFocus; window.dispatchEvent(new Event('focus')); }")
+    if page.title() != "Multi-MP3" or len({going, ended, page.evaluate(icon)}) != 3:
+        problems.add(f"the tab doesn't go back once the page is looked at: {page.title()!r}")
     said = page.locator("#run-end").inner_text()
     for words in ("Finished, with 12 songs failed", "24 new songs. 300 of 352", "3 minutes ago, took 21 minutes"):
         if words not in said:
@@ -226,6 +238,8 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
         problems.add("its playlists aren't shown")
     if (chip := page.locator("#run-status").inner_text().strip()) != "Idle":
         problems.add(f"the top bar says {chip!r}")
+    if page.title() != "Multi-MP3":
+        problems.add(f"a run that was over already is in the tab: {page.title()!r}")
     page.unroute("**/api/status")
     page.unroute("**/api/jobs/demo-over/events")
 

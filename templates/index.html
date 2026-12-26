@@ -565,7 +565,48 @@ function setRunStatus(state) {
   $('btn-cancel').disabled = state !== 'running';
   $('btn-cancel').hidden = !isBusy();         // with nothing to stop it only took the place of the result
   $('btn-reset-all').disabled = isBusy();
+  if (isBusy()) TAB.end = null;
+  drawTab();
   renderStartButton();
+}
+
+// The browser's tab follows the run (#298), and says how it ended until somebody looks.
+// Of all the songs of the run, those there is nothing left to do for. A playlist that isn't
+// read yet counts as an average one: without it, the first of forty stood at 100%.
+function runPercent(links) {
+  const known = links.filter(l => l.songs || l.over);
+  if (!known.some(l => l.songs)) return null;
+  const songs = known.reduce((s, l) => s + l.songs, 0);
+  const settled = known.reduce((s, l) => s + (l.over ? l.songs : Math.min(l.songs, l.settled)), 0);
+  return Math.min(99, Math.floor(settled / (songs / known.length * links.length) * 100));
+}
+const TAB = { title: document.title, icon: document.querySelector('link[rel=icon]').href, end: null };
+const TAB_MARKS = {
+  completed: ['#2e9e5b', 'M7 12.5l3.5 3.5L17 9'], failed: ['#d6453d', 'M8.5 8.5l7 7M15.5 8.5l-7 7'],
+  other: ['#c27c0e', 'M12 7v6M12 16.8v.2'],
+};
+function tabIcon(pct, end) {
+  const [colour, mark] = end ? TAB_MARKS[end] || TAB_MARKS.other : ['#1f9fb8', ''];
+  const inside = end ? `<circle cx="12" cy="12" r="11" fill="${colour}"/><path d="${mark}" stroke="#fff"/>`
+    : `<circle cx="12" cy="12" r="9" stroke="${colour}" stroke-opacity=".35"/><path d="M12 3a9 9 0 1 1-.01 0" stroke="${colour}" pathLength="100" stroke-dasharray="${pct || 0} 100" stroke-linecap="butt"/>`;
+  return 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-width="${end ? 2.6 : 5}" stroke-linecap="round" stroke-linejoin="round">${inside}</svg>`);
+}
+function drawTab() {
+  const over = ['completed', 'partial', 'cancelled', 'failed', 'gone'];
+  const links = Object.values(liveState.providers).flatMap(p => Object.values(p.links));
+  const pct = isBusy() ? runPercent(links.map(l => ({ songs: wanted(l), over: over.includes(l.status),
+    settled: (l.tracks_done || 0) + ((l._counts && l._counts.unavailable) || 0) + ((l._counts && l._counts.failed) || 0) }))) : null;
+  const said = runState === 'running' && pct !== null ? pct + '%'
+    : isBusy() || runState === 'offline' ? runWord(runState) : TAB.end ? TAB.end.title : '';
+  const title = said ? `${said} · ${TAB.title}` : TAB.title;
+  if (document.title !== title) document.title = title;
+  const link = document.querySelector('link[rel=icon]');
+  const icon = isBusy() ? tabIcon(pct) : TAB.end ? tabIcon(0, TAB.end.status) : TAB.icon;
+  if (link.href !== icon) link.href = icon;
+}
+function lookedAt() { return document.visibilityState === 'visible' && document.hasFocus(); }
+for (const [on, what] of [[document, 'visibilitychange'], [window, 'focus']]) {
+  on.addEventListener(what, () => { if (TAB.end && lookedAt()) { TAB.end = null; drawTab(); } });
 }
 
 let lastStatus = null;
@@ -1808,6 +1849,7 @@ function finishLive(d) {
   if (d.advice) showAdvice(d.advice);
   showRunEnd({ ...d, status });
   if (liveState.past) return;
+  if (runEnd && !lookedAt()) TAB.end = { status, title: runEndWords(runEnd)[0] };
   setRunStatus(runWord(status) ? status : 'idle');
   resultUntil = Date.now() + 60000;
   if (!$('run-end').hidden) announce($('run-end-title').textContent + '. ' + $('run-end-text').textContent);
@@ -2129,6 +2171,7 @@ function ensureCard(provider, linkId) {
 }
 
 function syncAccordion() {
+  drawTab();
   const provs = liveState.providers;
   const root = $('provider-accordion');
   if (!Object.keys(provs).length) {
