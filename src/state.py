@@ -304,6 +304,10 @@ class PlaylistState:
                 "doubted": doubted,         # may be another song (src/acoustid.py)
                 "removed": len(self.data.get("removed") or {}),
                 "updated_at": self.data.get("updated_at"),
+                # When its newest song came in. Every run changes the one above, and a
+                # song that fails again each night is no change either (#290).
+                "changed_at": max((t.get("updated_at") or 0 for t in self.data["tracks"].values()
+                                   if t.get("status") == DONE), default=0),
                 "reset_at": self.data.get("reset_at"),
                 "gone_at": self.gone_at,
             }

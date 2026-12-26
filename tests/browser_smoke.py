@@ -268,6 +268,36 @@ def first_run(page: Page, base: str, problems: Problems) -> None:
         problems.add("the steps are back after they were closed")
 
 
+def sort_and_filter(page: Page, base: str, problems: Problems, view: str) -> None:
+    """The Library in another order and with less in it, and still so after a reload (#290)."""
+    problems.where = f"{view}, sorting the Library"
+    visit(page, f"{base}/#library", TABS["library"], problems)
+    items = page.request.get(f"{base}/api/library").json()["items"]
+    names = page.locator(".lib-row .lib-name")
+    by_name = names.all_inner_texts()
+    page.get_by_label("Sort playlists").select_option("Largest first")
+    largest = [i["name"] for i in sorted(items, key=lambda i: -i["size_bytes"])]
+    if names.all_inner_texts() != largest or largest == by_name:
+        problems.add(f"largest first gives {names.all_inner_texts()}")
+    page.get_by_label("Show", exact=True).select_option("With failures")
+    failing = [i["name"] for i in sorted(items, key=lambda i: -i["size_bytes"])
+               if i.get("failed") or i.get("unavailable")]
+    visit(page, f"{base}/#library", TABS["library"], problems)
+    if names.all_inner_texts() != failing or len(failing) == len(items):
+        problems.add(f"after a reload it isn't what was chosen: {names.all_inner_texts()}")
+    big_enough(page, ".lib-view select", 44, problems)
+    page.locator("#lib-search").fill("no such playlist")
+    page.get_by_text("No shown playlists match that search.").wait_for()
+    fits(page, problems)
+    page.get_by_role("button", name="Show all playlists").press("Enter")
+    if not page.evaluate("document.activeElement.id === 'lib-show'"):
+        problems.add("after Show all playlists the keyboard starts over")
+    page.locator("#lib-search").fill("")
+    page.get_by_label("Sort playlists").select_option("By name")
+    if names.all_inner_texts() != by_name:
+        problems.add("back to every playlist by name isn't the list it was")
+
+
 def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     for tab, filled in TABS.items():
         problems.where = f"{view}, {tab}"
@@ -481,6 +511,8 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.get_by_role("button", name="Close this message").click()
     if page.locator("#errors .toast").count():
         problems.add("an error can't be closed")
+
+    sort_and_filter(page, base, problems, view)
 
     problems.where = f"{view}, the failed tracks"
     visit(page, f"{base}/#library", TABS["library"], problems)

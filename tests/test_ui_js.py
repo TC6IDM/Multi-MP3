@@ -71,3 +71,18 @@ def test_a_question_starts_without_the_last_answer():
     page = PAGE.read_text(encoding="utf-8")
     ask = page[page.index("function confirmDialog("):]
     assert 0 < ask.index("dlg.returnValue = ''") < ask.index("dlg.showModal()")
+
+
+def test_the_library_sorted_and_filtered():
+    items = [
+        {"name": "a", "key": "1", "provider": "youtube", "size_bytes": 5, "changed_at": 10, "failed": 1},
+        {"name": "b", "key": None, "provider": None, "size_bytes": 9},             # a folder without a record
+        {"name": "c", "key": "3", "provider": "spotify", "size_bytes": 5, "changed_at": 30, "unavailable": 2},
+        {"name": "d", "key": "4", "provider": "youtube", "size_bytes": 0, "changed_at": 0, "failed": 0},
+    ]
+    def names(sort, show="all"):
+        return "".join(i["name"] for i in js("libraryView", [items, sort, show])[0])
+
+    assert [names(s) for s in ("name", "size", "changed", "failures")] == ["abcd", "bacd", "cadb", "cabd"]
+    assert [names("name", s) for s in ("failed", "youtube", "spotify", "soundcloud")] == ["ac", "ad", "c", ""]
+    assert names("changed", "youtube") == "ad" and names("made up") == "abcd"

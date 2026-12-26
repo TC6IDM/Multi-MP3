@@ -392,3 +392,18 @@ def test_the_other_records_are_read_once_until_they_change(tmp_path, monkeypatch
     assert store.shares_folder(mine) and len(reads) == 5
     other.path.unlink()
     assert not store.shares_folder(mine) and len(store.everyone()) == 3
+
+
+def test_a_playlist_changed_when_its_newest_song_came_in(tmp_path, monkeypatch):
+    # The Library sorts by it (#290): a run that finds nothing, or fails again, is no change.
+    st = StateStore(tmp_path).open("soundcloud", SC_LINK)
+    st.sync_tracks(_tracks(3))
+    assert st.summary()["changed_at"] == 0
+    now = [1000.0]
+    monkeypatch.setattr(state.time, "time", lambda: now[0])
+    st.mark("1", DONE)
+    now[0] = 2000.0
+    st.mark("2", FAILED, error="no")
+    st.sync_tracks(_tracks(3))
+    s = st.summary()
+    assert s["changed_at"] == 1000.0 < s["updated_at"] == 2000.0

@@ -226,12 +226,12 @@ main { max-width: var(--measure); margin: 0 auto; padding: 32px var(--gutter) 96
 }
 .icon-btn:hover, .icon-btn[aria-expanded="true"] { background: var(--hover); color: var(--text); }
 
-input[type="text"], input[type="search"], input[type="url"], textarea {
+input[type="text"], input[type="search"], input[type="url"], textarea, select {
   background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-sm);
   padding: 8px 10px; min-height: 36px; color: var(--text);
 }
 input::placeholder, textarea::placeholder { color: var(--text-3); }
-input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
 
 /* The server is gone: on every tab, under the tabs */
 .offline { background: var(--raised); border-top: 1px solid var(--line); }
@@ -536,6 +536,8 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
 .lib-tools fieldset { display: flex; margin: 0; min-width: 0; }
 /* With the speed in it, one line of tools leaves no room for the totals beside it */
 @media (max-width: 1200px) { .lib-tools { justify-content: flex-end; max-width: 28rem; } }
+.lib-view { display: flex; gap: 8px; margin-bottom: 4px; }
+.lib-view select { flex: 0 1 auto; min-width: 0; width: auto; cursor: pointer; }
 .lib-row {
   /* Three buttons wide, whatever a row has: with `auto` every bar began somewhere else. */
   display: grid; grid-template-columns: 48px minmax(0, 1fr) 200px 292px;
@@ -782,6 +784,7 @@ main.has-player { padding-bottom: var(--player-room); --bar-room: var(--player-r
   .match-row .btn { grid-area: 1 / 2 / span 3; }
   .lib-tools { width: 100%; max-width: none; justify-content: flex-start; margin-left: 0; }
   .lib-tools input[type="search"] { flex: 1 1 100%; width: auto; }
+  .lib-view select { flex: 1 1 0; }
   .table thead { display: none; }
   .table tr { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .table td { border: 0; padding: 2px 0; }
@@ -829,7 +832,7 @@ main.has-player { padding-bottom: var(--player-room); --bar-room: var(--player-r
 
 @media (pointer: coarse) {
   .preview-row, .filters button { min-height: 44px; }
-  .btn, .tab, input[type="text"], input[type="search"], input[type="url"], .add-link textarea { min-height: 44px; }
+  .btn, .tab, input[type="text"], input[type="search"], input[type="url"], .add-link textarea, select { min-height: 44px; }
   .add-link textarea { padding-block: 11px; }
   .run-old button { min-height: 44px; margin-block: -10px; }
   .icon-btn { width: 44px; height: 44px; }

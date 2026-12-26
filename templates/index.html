@@ -176,6 +176,17 @@
   <div id="first-steps" class="first-steps" hidden></div>
   <div id="failed-report" class="report" hidden></div>
   <div id="match-list" class="report" hidden></div>
+  <div id="lib-view" class="lib-view" hidden>
+    <label for="lib-sort" class="sr-only">Sort playlists</label>
+    <select id="lib-sort">
+      <option value="name">By name</option>
+      <option value="size">Largest first</option>
+      <option value="changed">Last changed first</option>
+      <option value="failures">Most failures first</option>
+    </select>
+    <label for="lib-show" class="sr-only">Show</label>
+    <select id="lib-show"></select>
+  </div>
   <div id="file-list"><p class="empty">Loading…</p></div>
 </section>
 
@@ -2252,13 +2263,59 @@ function renderLibrary() {
   const buttons = row ? [...row.querySelectorAll('button:not([disabled])')] : [];
   (buttons.find(b => b.dataset.act === back.what) || buttons[0] || $('library-heading')).focus();
 }
+// Sort and filter (#290), kept like the speed. The server sends the list by name, and
+// playlists that are equal stay in that order.
+function libraryView(items, sort, show) {
+  const failures = i => (i.failed || 0) + (i.unavailable || 0);
+  const by = { size: i => i.size_bytes || 0, changed: i => i.key ? i.changed_at || 0 : -1, failures }[sort];
+  const shown = items.filter(i => show === 'all' || (show === 'failed' ? failures(i) > 0 : i.provider === show));
+  return by ? shown.sort((a, b) => by(b) - by(a)) : shown;
+}
+const libView = { sort: 'name', show: 'all' };
+for (const name of Object.keys(libView)) {
+  try { libView[name] = localStorage.getItem('mm3-lib-' + name) || libView[name]; } catch (_) { /* private mode */ }
+  $('lib-' + name).addEventListener('change', e => {
+    setView(name, e.target.value);
+    const n = $('file-list').querySelectorAll('.lib-row').length;
+    if (name === 'show') announce(n ? `${plural(n, 'playlist')} shown` : 'No playlists to show');
+  });
+}
+function setView(name, value) {
+  libView[name] = value;
+  try { localStorage.setItem('mm3-lib-' + name, value); } catch (_) { /* private mode */ }
+  renderLibrary();
+}
+// Only the services there are. One that was chosen and is gone since would show nothing.
+function drawViewChoices() {
+  const here = Object.keys(PROVIDER_BRANDS).filter(p => libItems.some(i => i.provider === p));
+  const choices = [['all', 'All playlists'], ['failed', 'With failures'], ...here.map(p => [p, PROVIDER_BRANDS[p].label])];
+  const select = $('lib-show');
+  if ([...select.options].map(o => o.value).join() !== choices.map(c => c[0]).join()) {
+    select.replaceChildren(...choices.map(([value, label]) => { const o = mk('option', '', label); o.value = value; return o; }));
+  }
+  if (!choices.some(c => c[0] === libView.show)) libView.show = 'all';
+  select.value = libView.show;
+  $('lib-sort').value = libView.sort;
+  if (!$('lib-sort').value) $('lib-sort').value = libView.sort = 'name';
+  $('lib-view').hidden = libItems.length < 2;
+}
 function drawLibrary(root) {
   root.textContent = '';
+  drawViewChoices();
   const q = $('lib-search').value.trim().toLowerCase();
-  const items = q ? libItems.filter(i => (i.name || '').toLowerCase().includes(q) || (i.folder || '').toLowerCase().includes(q)) : libItems;
+  const items = libraryView(libItems, libView.sort, libView.show)
+    .filter(i => (i.name || '').toLowerCase().includes(q) || (i.folder || '').toLowerCase().includes(q));
   $('btn-reset-all').disabled = !libItems.some(i => i.key) || isBusy();
   if (!items.length) {
-    root.appendChild(mk('p', 'empty', q ? 'No playlists match that search.' : 'Nothing downloaded yet.'));
+    const filtered = libView.show !== 'all';
+    const said = mk('p', 'empty', q ? `No ${filtered ? 'shown ' : ''}playlists match that search. ` : filtered ? 'No playlist has failures. ' : 'Nothing downloaded yet.');
+    if (filtered) {
+      const all = mk('button', 'as-link', 'Show all playlists');
+      all.type = 'button';
+      all.addEventListener('click', () => { setView('show', 'all'); $('lib-show').focus(); });
+      said.appendChild(all);
+    }
+    root.appendChild(said);
     return;
   }
   for (const it of items) root.appendChild(libraryRow(it));
