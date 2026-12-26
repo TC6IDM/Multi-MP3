@@ -82,7 +82,7 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 
 | Tab | What it's for |
 |-----|---------------|
-| **Links** | Your playlists. Add by pasting a link, rename with a label, switch one off without deleting it, take one off the list (**Undo**, or Ctrl+Z, puts the line back where it was), and see at a glance which are up to date (`Up to date · 182`, `14 of 182 to do`, `New`). Pick providers and a **Speed**, then **Download**. *Edit links.txt as text* is there for bulk changes. |
+| **Links** | Your playlists. Add by pasting a link (it says first what is behind it, or why it isn't a playlist), rename with a label, switch one off without deleting it, take one off the list (**Undo**, or Ctrl+Z, puts the line back where it was), and see at a glance which are up to date (`Up to date · 182`, `14 of 182 to do`, `New`). Pick providers and a **Speed**, then **Download**. *Edit links.txt as text* is there for bulk changes. |
 | **Live** | The run in progress: one section per provider with its download rate or rate-limit countdown, one row per playlist, and every track's state (downloaded, downloading, to do, failed with the reason, unavailable). **Refreshing the page mid-run rebuilds all of it**, and other tabs or devices can watch the same run. The browser's own tab shows how far it is (`42% · Multi-MP3`, with a ring for an icon), and how it ended until you look. |
 | **Library** | Every playlist with its cover, progress, size and failures. **Resume**, **Retry failed**, **Reset**, search, sort (name, size, last change, failures), show one service or only those with failures, and **Failed tracks**: everything that couldn't be downloaded, why, and YouTube/SoundCloud search links to find it by hand. Click a playlist to play it in the browser. |
 | **History** | Past runs: result, tracks done/failed/left, speed, and how long they took. Open one to see, for each playlist, which songs were new, came from YouTube, failed, or left the playlist, with a **Retry failed** of its own. |
@@ -386,6 +386,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── health.py                 # failure trends → "update yt-dlp" advice
 │   ├── links.py                  # links.txt ↔ the Links tab, keeping its shape
 │   ├── link_check.py             # What a link leads to, before it is added
+│   ├── link_kinds.py             # A channel, an artist, Liked Songs: links that aren't a playlist
 │   ├── playlist_page.py          # The songs a playlist's page lists
 │   ├── preview.py                # What a run would do, worked out in a copy (--dry-run)
 │   ├── settings.py               # speed presets + environment overrides

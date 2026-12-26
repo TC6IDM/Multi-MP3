@@ -47,6 +47,7 @@ from src.finisher import Finisher, finish_file
 from src.folders import claim_folder, is_foreign
 from src.lanes import Planned, from_youtube, known_playlist, log_end, log_start, show_gone, ui_tracks, with_known
 from src.layout import metadata_for, staging, ytdlp_cache
+from src.link_kinds import cant_read, is_everything, is_list, videos_of
 from src.links import once_each
 from src.match import wanted
 from src.models import (
@@ -120,6 +121,9 @@ _NOT_YET = re.compile(r"not available yet|\bpremier|\blive event\b|\blive ?strea
 
 # What there is to read when a whole playlist is deleted or private. Narrower than
 # the markers above: it is skipped from then on.
+# Two or three requests: YouTube gives 30 videos at a time, SoundCloud 200 songs
+PEEK_MOST = 100
+
 _GONE = re.compile(r"http error (?:404|410)\b|\bdoes not exist\b|\bplaylist is private\b", re.I)
 
 
@@ -222,6 +226,7 @@ class Peek:
     songs: int | None           # None: it doesn't say
     by: str
     cover_url: str | None
+    more: bool = False          # at least so many songs: it goes on
 
 
 def is_gone(f: Failure) -> bool:
@@ -650,6 +655,11 @@ class YtDlpEngine:
     # ── Resolve + reconcile ──────────────────────────────────────────
 
     def _resolve(self, pl: _Playlist) -> tuple[dict[str, Any], str] | None:
+        if why := cant_read(pl.link):
+            pl.error = why
+            self.logger.error(f"❌ {self.p.label}: {pl.link}: {why}")
+            self._log(pl, f"❌ {why}")
+            return None
         attempts = 0        # that went wrong; a rate limit isn't one of them
         while not self._stopping():
             if not self.p.limiter.acquire(self._stop):
@@ -658,7 +668,7 @@ class YtDlpEngine:
             try:
                 with yt_dlp.YoutubeDL(with_cookies(self._resolve_params(), self.p.cookies)) as ydl:
                     info = (self.p.read_playlist(pl.link) if self.p.read_playlist
-                            else ydl.extract_info(pl.link, download=False))
+                            else self._extract(ydl, pl.link))
                     if not info:
                         raise RuntimeError("yt-dlp returned nothing for this link")
                     info = self._as_playlist(info, pl.link)
@@ -690,9 +700,25 @@ class YtDlpEngine:
                 return None
         return None
 
+    @staticmethod
+    def _extract(ydl: yt_dlp.YoutubeDL, link: str) -> dict[str, Any] | None:
+        """What is on the page: of a YouTube channel's first page, the videos (#305)."""
+        info: dict[str, Any] | None
+        if videos := videos_of(link):
+            try:
+                info = ydl.extract_info(videos, download=False)
+                return info
+            except yt_dlp.utils.YoutubeDLError as e:
+                # An artist's "- Topic" channel has no tabs, and its first page is its songs
+                if "does not have a videos tab" not in str(e):
+                    raise
+        info = ydl.extract_info(link, download=False)
+        return info
+
     def peek(self, link: str) -> Peek:
         """A look at a playlist before it is added (src/link_check.py): asked for once,
-        with only its first song, and nothing recorded. Raises what yt-dlp raises."""
+        with only its first song, and nothing recorded. A channel's or a user's page never
+        says how many it has, so there the first PEEK_MOST are counted. Raises what yt-dlp raises."""
         if self.p.before_run:
             self.p.before_run(self)
         try:
@@ -708,7 +734,11 @@ class YtDlpEngine:
         # The smallest that is big enough. The one for the Library can be SoundCloud's original, 2 MB
         small = [t for t in info.get("thumbnails") or [] if t.get("url") and (t.get("width") or 0) >= 120]
         cover = min(small, key=lambda t: t["width"])["url"] if small else pl.cover_url
-        return Peek(pl.name, info.get("playlist_count") or None, str(by), cover)
+        if not is_everything(link):
+            return Peek(pl.name, info.get("playlist_count") or None, str(by), cover)
+        entries = info.get("entries") or []
+        songs = sum(1 for e in entries if e and not is_list(e))
+        return Peek(pl.name, songs or None, str(by), cover, more=len(entries) >= PEEK_MOST)
 
     def fetch_one(self, url: str, name: str) -> tuple[Path, dict[str, Any]]:
         """One song by its own link, into staging: the file, and what yt-dlp knows about
@@ -749,8 +779,9 @@ class YtDlpEngine:
     def _peek(self, link: str) -> dict[str, Any]:
         if self.p.read_playlist:
             return self.p.read_playlist(link)
-        with yt_dlp.YoutubeDL(with_cookies({**self._resolve_params(), "playlist_items": "1"}, self.p.cookies)) as ydl:
-            info: dict[str, Any] | None = ydl.extract_info(link, download=False)
+        first = f"1-{PEEK_MOST}" if is_everything(link) else "1"
+        with yt_dlp.YoutubeDL(with_cookies({**self._resolve_params(), "playlist_items": first}, self.p.cookies)) as ydl:
+            info = self._extract(ydl, link)
         if not info:
             raise RuntimeError("yt-dlp returned nothing for this link")
         if info.get("_type") not in ("playlist", "multi_video"):
@@ -807,6 +838,9 @@ class YtDlpEngine:
         info, folder = resolved
         st = pl.state = self.store.open(self.provider, pl.link)
         tracks = self._read_tracks(info, st)
+        lists = sum(1 for e in info.get("entries") or [] if e and is_list(e))
+        if lists:
+            self._log(pl, f"📎 {lists} playlist(s) on this page are left out: only its songs are downloaded")
         missing = (info.get("playlist_count") or 0) - len(tracks) if self.p.read_playlist else 0
         if missing > 0:
             self.logger.warning(f"⚠️ {self.p.label}: {info.get('title')} has {missing} more song(s) than its page "
@@ -862,7 +896,7 @@ class YtDlpEngine:
         tracks: list[dict[str, Any]] = []
         seen: set[str] = set()
         for index, entry in zip(numbers, entries):
-            if not entry:
+            if not entry or is_list(entry):
                 continue
             key = key_for(str(entry.get("id") or entry.get("url") or index), seen)
             artist = entry.get("uploader") or entry.get("channel") or ""

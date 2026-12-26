@@ -1079,18 +1079,19 @@ $('add-link').addEventListener('submit', async ev => {
 
 function renderFound(links, rejected) {
   // Of a list, what isn't there stays in the field. On its own, you may know better.
-  const there = links.filter(l => l.check.state !== 'gone');
+  const nothing = c => c.state === 'gone' || c.state === 'unfit';
+  const there = links.filter(l => !nothing(l.check));
   const adding = there.length ? there : links;
   const left = [...rejected, ...links.filter(l => !adding.includes(l)).map(l => ({ text: `${l.url} ${l.label}`.trim(), why: l.check.why }))];
   const root = $('add-found');
-  const count = c => c.songs ? plural(c.songs, 'song') : '';
+  const count = c => !c.songs ? '' : c.more ? `${c.songs} songs or more` : plural(c.songs, 'song');
   const alone = links.length + rejected.length === 1;
   root.classList.toggle('one', alone);
   if (alone) {
     const [{ provider, check: c }] = links;
     const art = c.cover ? mk('img', 'cover') : mk('div', 'cover');
     if (c.cover) { art.src = c.cover; art.alt = ''; }
-    else art.appendChild(c.state === 'gone' ? icon('alert') : brandMark(provider, 22));
+    else art.appendChild(nothing(c) ? icon('alert') : brandMark(provider, 22));
     const text = mk('div');
     text.append(mk('h2', '', c.name), mk('p', 'muted', c.why
       || [PROVIDER_BRANDS[provider].label, count(c), c.by && `by ${c.by}`].filter(Boolean).join(' · ')));
@@ -1108,6 +1109,7 @@ function renderFound(links, rejected) {
     };
     for (const { provider, url, check: c } of links) {
       if (c.state === 'gone') row(brandMark(provider, 18), '', shortUrl(url), 'Nothing there', 'failed');
+      else if (c.state === 'unfit') row(brandMark(provider, 18), shortUrl(url), c.why, 'Not a playlist', 'failed');
       else row(brandMark(provider, 18), c.name, c.why || count(c), c.state === 'found' ? 'Ready' : 'Not checked yet', c.state === 'found' ? 'completed' : '');
     }
     for (const r of rejected) row(icon('alert'), '', r.text, 'Not a link we know', 'failed');
@@ -1119,6 +1121,13 @@ function renderFound(links, rejected) {
   no.type = yes.type = 'button';
   no.addEventListener('click', () => { closeFound(); $('add-url').focus(); });
   yes.addEventListener('click', async () => {
+    // Pasted by accident, it is thousands of songs and days of downloading (#305)
+    const all = adding.filter(l => l.check.all);
+    if (all.length && !await confirmDialog({
+      title: all.length === 1 ? 'Add everything on this page?' : `Add everything on these ${all.length} pages?`,
+      body: `${all.map(l => (l.check.state === 'found' ? `“${l.check.name}”` : shortUrl(l.url)) + (count(l.check) ? ` (${count(l.check)})` : '')).join(', ')}: that is not one playlist but all there is, and each run also downloads what was added since.`,
+      ok: 'Add everything',
+    })) { yes.focus(); return; }
     yes.disabled = true;
     await addLinks(adding, left);
     yes.disabled = false;

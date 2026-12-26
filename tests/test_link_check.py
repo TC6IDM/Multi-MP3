@@ -37,8 +37,8 @@ def _check(monkeypatch, tmp_path, text, answer=None, running=False):
 
 def test_a_playlist_is_asked_what_it_is(monkeypatch, tmp_path):
     [c], asked = _check(monkeypatch, tmp_path, YT)
-    assert c == {"state": "found", "name": "Rainy Window Jazz", "songs": 64, "by": "Slow Afternoon",
-                 "cover": "data:https://cdn/x.jpg"}
+    assert c == {"state": "found", "name": "Rainy Window Jazz", "songs": 64, "more": False, "by": "Slow Afternoon",
+                 "cover": "data:https://cdn/x.jpg", "all": False}
     assert asked == [YT] and not list(tmp_path.rglob("*.json"))       # nothing is recorded
 
 

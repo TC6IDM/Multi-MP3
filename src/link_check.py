@@ -15,6 +15,7 @@ from typing import Any
 from src.coordinator import ENGINE_DOWNLOADERS
 from src.covers import as_data_uri
 from src.downloaders.ytdlp_engine import YtDlpEngine, classify, is_gone
+from src.link_kinds import is_everything, why_not
 from src.links import LinkEntry
 from src.models import ENGINE_PROVIDERS, PROVIDER_LABELS
 from src.ratelimit import AdaptiveRateLimiter
@@ -30,11 +31,21 @@ _KIND = re.compile(r"/(album|artist|track|song)s?/", re.IGNORECASE)
 
 
 def check(found: list[LinkEntry], output_dir: Path, logger: logging.Logger, running: bool) -> list[dict[str, Any]]:
-    """For each link its `state`: "found" (with name, songs, by and cover), "gone", or
-    "later" when nobody was asked or nobody answered. `why` says it in a sentence."""
+    """For each link its `state`: "found" (with name, songs, by and cover), "gone", "unfit"
+    when it leads to no playlist at all, or "later" when nobody was asked or nobody answered.
+    `why` says it in a sentence. `all`: everything of a channel, a user or an artist, which
+    the page asks about once more (#305)."""
     def one(at: int) -> dict[str, Any]:
+        return {**look(at), "all": is_everything(found[at].url)}
+
+    def look(at: int) -> dict[str, Any]:
         e = found[at]
         label = PROVIDER_LABELS[e.provider]
+        if why := why_not(e.url):
+            return {"state": "unfit", "name": "Not a playlist", "why": why}
+        if e.provider == "spotify" and is_everything(e.url):
+            return _later(e, "Every album and single of this artist, often hundreds of songs. "
+                             "They come with the first run.")
         if e.provider not in ENGINE_PROVIDERS:
             return _later(e, "Its name and songs come with the first run.")
         if at >= MOST:
@@ -68,5 +79,7 @@ def _look(e: LinkEntry, output_dir: Path, logger: logging.Logger) -> dict[str, A
     profile = ENGINE_DOWNLOADERS[e.provider](output_dir, logger).profile(pace, limiter)
     engine = YtDlpEngine(profile, output_dir, logger, StateStore(output_dir), DownloadProgress(enabled=False))
     seen = engine.peek(e.url)
-    return {"state": "found", "name": " ".join(seen.name.split()), "songs": seen.songs, "by": seen.by,
-            "cover": as_data_uri(seen.cover_url, logger)}
+    if is_everything(e.url) and not seen.songs:
+        return {"state": "unfit", "name": " ".join(seen.name.split()), "why": "There are no songs on this page."}
+    return {"state": "found", "name": " ".join(seen.name.split()), "songs": seen.songs, "more": seen.more,
+            "by": seen.by, "cover": as_data_uri(seen.cover_url, logger)}

@@ -49,6 +49,7 @@ from src.downloaders.ytdlp_engine import classify
 from src.finisher import Finisher
 from src.folders import claim_folder, foreign_files
 from src.lanes import Planned, known_playlist, log_end, log_start, show_gone, ui_tracks, with_known
+from src.link_kinds import cant_read
 from src.links import once_each
 from src.match import Scored
 from src.models import CODE_CANCELLED, CODE_FAILED, CODE_GONE, CODE_OK, NO_REASON, PROVIDER_LABELS, LinkResult
@@ -154,6 +155,9 @@ class SpotifyLane:
                 if known is not None and known.gone_at and not self.look_again:
                     ln.name = show_gone(self.logger, self.progress, LABEL, url, known)
                     code = CODE_GONE
+                elif why := cant_read(url):
+                    self.logger.error(f"❌ {LABEL}: {url}: {why}")
+                    self.progress.track_progress(PROVIDER, url, "log", {"line": f"❌ {why}"})
                 else:
                     self.progress.link_started(PROVIDER, url, ln.name, 0)
                     self._download(ln)
