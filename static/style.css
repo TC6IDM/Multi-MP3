@@ -624,7 +624,8 @@ p + .run-playlist:not(:first-child) { padding-top: 12px; }
 
 /* ── Toasts & dialog ── */
 
-.toasts { position: fixed; right: 16px; bottom: 16px; z-index: var(--z-toast); display: flex; flex-direction: column; gap: 8px; max-width: min(420px, calc(100vw - 32px)); }
+/* Above the run bar: it lay over the Download button, and an Undo stays for a while (#299) */
+.toasts { position: fixed; right: 16px; bottom: calc(16px + min(var(--bar-room), 50vh)); z-index: var(--z-toast); display: flex; flex-direction: column; gap: 8px; max-width: min(420px, calc(100vw - 32px)); }
 .toasts > div:not(.toast) { display: flex; flex-direction: column; gap: 8px; }
 .toast {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -632,6 +633,7 @@ p + .run-playlist:not(:first-child) { padding-top: 12px; }
   box-shadow: var(--shadow); font-size: 0.9rem;
   animation: toast-in 220ms var(--ease);
 }
+.toast .btn { flex: none; margin: -4px -6px -4px 4px; }
 .toast .icon-btn { flex: none; margin: -6px -8px -6px 0; }
 .toast.bad { background: color-mix(in oklch, var(--bad) 22%, var(--raised)); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }

@@ -861,3 +861,19 @@ def test_a_run_doesnt_start_when_nothing_can_be_saved(client, monkeypatch):
     r = client.post("/api/jobs", json={"links": MIXED})
     assert r.status_code == 503 and r.json()["detail"] == "The app can't write in there"
     assert client.get("/api/jobs").json() == []
+
+
+def test_a_removed_link_is_put_back(client):
+    before = b"# mine\r\n#https://soundcloud.com/me/sets/a  Off for now\r\n# more\r\nhttps://soundcloud.com/me/sets/b\r\n"
+    web_app.DEFAULT_LINKS.write_bytes(before)
+    page = client.get("/api/links").json()
+    saved = client.put("/api/links", json={"entries": page["entries"][1:], "version": page["version"]}).json()
+    [gone] = saved["removed"]
+    assert gone["url"] == "https://soundcloud.com/me/sets/a" and [e["label"] for e in saved["entries"]] == [""]
+    back = client.post("/api/links/restore", json=gone).json()
+    assert web_app.DEFAULT_LINKS.read_bytes() == before
+    assert back["version"] == page["version"] and back["entries"] == page["entries"]
+    # Only a line a save could have taken out
+    for raw in ("no link", "https://soundcloud.com/me/sets/c\nhttps://soundcloud.com/me/sets/d", ""):
+        assert client.post("/api/links/restore", json={"raw": raw, "line": 0}).status_code == 422
+    assert web_app.DEFAULT_LINKS.read_bytes() == before

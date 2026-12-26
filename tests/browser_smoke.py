@@ -392,6 +392,25 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
             problems.add(f"with {left} playlists left, the focus is at {at or 'nothing'}")
     page.unroute("**/api/links")
     visit(page, f"{base}/#links", TABS["links"], problems)
+    # One really removed, and put back with the keyboard, then with the button (#299)
+    was = page.request.get(f"{base}/api/links").json()["text"]
+    for undo in ("Control+z", "Enter"):
+        page.locator(".link-row").nth(1).get_by_role("button", name=re.compile("^Remove")).press("Enter")
+        button = page.get_by_role("button", name=re.compile("^Undo: put “.+” back$"))
+        button.wait_for()
+        fits(page, problems)
+        big_enough(page, ".toast .btn", 44, problems)
+        if page.evaluate("""() => document.querySelector('.toasts .btn').getBoundingClientRect().bottom
+                            > document.querySelector('.run-bar').getBoundingClientRect().top"""):
+            problems.add("the Undo lies over the run bar")
+        page.keyboard.press(undo) if undo != "Enter" else button.press(undo)
+        page.wait_for_function("n => document.querySelectorAll('.link-row').length === n", arg=rows)
+        page.get_by_text("is back in the list").wait_for()
+        now = page.request.get(f"{base}/api/links").json()["text"]
+        if now != was or page.locator(".link-row").count() != rows or button.count():
+            problems.add(f"Undo with {undo} didn't give links.txt back as it was")
+        if not page.evaluate("document.activeElement.matches('.link-row:nth-child(2) .icon-btn')"):
+            problems.add(f"after Undo with {undo} the keyboard isn't at the row")
 
     problems.where = f"{view}, the run's settings"
     page.locator("#run-settings").click()

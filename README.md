@@ -82,7 +82,7 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 
 | Tab | What it's for |
 |-----|---------------|
-| **Links** | Your playlists. Add by pasting a link, rename with a label, switch one off without deleting it, and see at a glance which are up to date (`Up to date · 182`, `14 of 182 to do`, `New`). Pick providers and a **Speed**, then **Download**. *Edit links.txt as text* is there for bulk changes. |
+| **Links** | Your playlists. Add by pasting a link, rename with a label, switch one off without deleting it, take one off the list (**Undo**, or Ctrl+Z, puts the line back where it was), and see at a glance which are up to date (`Up to date · 182`, `14 of 182 to do`, `New`). Pick providers and a **Speed**, then **Download**. *Edit links.txt as text* is there for bulk changes. |
 | **Live** | The run in progress: one section per provider with its download rate or rate-limit countdown, one row per playlist, and every track's state (downloaded, downloading, to do, failed with the reason, unavailable). **Refreshing the page mid-run rebuilds all of it**, and other tabs or devices can watch the same run. |
 | **Library** | Every playlist with its cover, progress, size and failures. **Resume**, **Retry failed**, **Reset**, search, and **Failed tracks**: everything that couldn't be downloaded, why, and YouTube/SoundCloud search links to find it by hand. Click a playlist to play it in the browser. |
 | **History** | Past runs: result, tracks done/failed/left, speed, and how long they took. Open one to see, for each playlist, which songs were new, came from YouTube, failed, or left the playlist, with a **Retry failed** of its own. |
@@ -104,6 +104,7 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 | `GET` | `/`, `/playlist/{name}` | The pages: the app, and one playlist |
 | `GET` | `/api/status` | Running job, queue, tooling checks |
 | `GET` / `PUT` | `/api/links` | links.txt as text and as entries (with each playlist's sync state). `PUT` takes `{text}` or `{entries}`, plus the `version` that `GET` gave: 409 if the file has changed since |
+| `POST` | `/api/links/restore` | Undo a removal: one of the `removed` that `PUT /api/links` answers with goes back to its place in the file |
 | `POST` | `/api/links/parse` | Count the links in unsaved text |
 | `POST` | `/api/links/check` | What pasted links lead to: name, songs and cover (Spotify's come with the first run) |
 | `POST` | `/api/preview` | What such a run would do, changing nothing; takes the same as `/api/jobs` |

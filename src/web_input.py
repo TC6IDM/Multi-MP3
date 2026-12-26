@@ -11,8 +11,9 @@ from typing import Any, Literal
 from fastapi import HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from src.links import entries as link_entries
 from src.models import PROVIDERS
 
 # The owner's links.txt is about 2 KB.
@@ -47,6 +48,22 @@ class LinksSave(BaseModel):
         if self.text is None and self.entries is None:
             raise ValueError("send text or entries")
         return self
+
+
+class RemovedLink(BaseModel):
+    """A line a save took out of links.txt, as its answer gave it: to put it back (#299)."""
+    raw: str = Field(max_length=MAX_LINE)
+    line: int = Field(ge=0)
+    before: str | None = Field(None, max_length=MAX_TEXT)
+    after: str | None = Field(None, max_length=MAX_TEXT)
+    others: int = Field(0, ge=0)
+
+    @field_validator("raw")
+    @classmethod
+    def _one_link(cls, raw: str) -> str:
+        if "\n" in raw or "\r" in raw or len(link_entries(raw)) != 1:
+            raise ValueError("raw is one line of links.txt, with a link in it")
+        return raw
 
 
 class JobRequest(BaseModel):

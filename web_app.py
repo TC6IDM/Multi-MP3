@@ -66,6 +66,7 @@ from src.web_input import (
     LinksSave,
     LinksText,
     OneSong,
+    RemovedLink,
     SongChoice,
     SongLink,
     Targets,
@@ -558,12 +559,24 @@ def api_put_links(data: LinksSave):
     if data.version != _links_version(current):
         return JSONResponse(status_code=409, content={
             "detail": "links.txt was changed somewhere else since this page read it.", **_links_data(current)})
+    removed = []
     if data.entries is not None:
-        text = links_file.apply_edits(current, [e.model_dump() for e in data.entries])
+        edited = [e.model_dump() for e in data.entries]
+        removed = links_file.removed_by(current, edited)
+        text = links_file.apply_edits(current, edited)
     else:
         text = data.text or ""
     links_file.save(DEFAULT_LINKS, text, backups=DEFAULT_OUTPUT / WEB_DIR)
-    return {"saved": True, **_links_data(text)}
+    return {"saved": True, "removed": removed, **_links_data(text)}
+
+
+@app.post("/api/links/restore")
+def api_restore_link(data: RemovedLink):
+    """Undo in the Links tab (#299): one of the `removed` a save answered with, back in its
+    place. In the file as it is now, so nothing that was changed since is lost."""
+    text = links_file.put_back(_read_links(), **data.model_dump())
+    links_file.save(DEFAULT_LINKS, text, backups=DEFAULT_OUTPUT / WEB_DIR)
+    return _links_data(text)
 
 
 # ── Jobs ─────────────────────────────────────────────────────────────

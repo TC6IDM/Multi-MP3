@@ -327,7 +327,8 @@ async function api(path, opts = {}) {
 
 // What went wrong stays until it is closed: 8 seconds was too short to read a long
 // one, and the only place it was said (#205).
-function toast(message, kind) {
+// With an `action` it stays three times as long, and for as long as somebody is at it.
+function toast(message, kind, action) {
   const root = $(kind === 'bad' ? 'errors' : 'toasts');
   for (const old of [...root.children]) if (old.firstChild.textContent === message) old.remove();
   const el = mk('div', 'toast' + (kind ? ' ' + kind : ''));
@@ -339,6 +340,17 @@ function toast(message, kind) {
     close.appendChild(icon('x'));
     close.addEventListener('click', () => el.remove());
     el.appendChild(close);
+    while (root.children.length > 2) root.firstChild.remove();
+  } else if (action) {
+    const button = mk('button', 'btn btn-sm', action.label);
+    button.type = 'button';
+    button.setAttribute('aria-label', action.name);
+    button.addEventListener('click', () => { el.remove(); action.run(); });
+    el.appendChild(button);
+    let timer;
+    const leave = () => { clearTimeout(timer); timer = setTimeout(() => el.matches(':hover, :focus-within') ? leave() : el.remove(), 15000); };
+    for (const over of ['mouseleave', 'focusout']) el.addEventListener(over, leave);
+    leave();
     while (root.children.length > 2) root.firstChild.remove();
   } else {
     setTimeout(() => el.remove(), 5000);
@@ -701,6 +713,19 @@ async function loadLinks() {
   renderLinks();
 }
 
+// A save's answer, or an undo's: the file as it is now.
+function showSaved(d) {
+  const typed = rawDirty ? $('links-input').value : null;
+  if (typed !== null) setRawDirty(false);
+  applyLinksData(d);
+  if (typed === null) return;
+  // The list and the box are one file: saving the older text later (Download
+  // does it by itself) would undo this change without a word.
+  replacedText = typed;
+  renderRawState();
+  toast('The text box shows links.txt again, with this change. Your unsaved text is kept: “Put my text back” is under the box.');
+}
+
 let saveSeq = 0;
 let rerenderOnSave = false;
 let saving = Promise.resolve();
@@ -719,6 +744,7 @@ function saveEntries({ rerender } = {}) {
       const d = await api('/api/links', { method: 'PUT', body: { version: linksVersion,
         entries: sent.map(e => ({ line: e.line, url: e.url, label: e.label, enabled: e.enabled, markdown: e.markdown })),
       } });
+      for (const r of d.removed || []) removedLines.set(r.url, r);
       if (seq !== saveSeq) {
         // Clicked again meanwhile: showing this answer would undo that click.
         // Only the file's new line numbers count, for the save that follows.
@@ -727,16 +753,7 @@ function saveEntries({ rerender } = {}) {
         for (const e of sent) if (d.entries[i] && e.url.includes(d.entries[i].url)) e.line = d.entries[i++].line;
         return;
       }
-      const typed = rawDirty ? $('links-input').value : null;
-      if (typed !== null) setRawDirty(false);
-      applyLinksData(d);
-      if (typed !== null) {
-        // The list and the box are one file: saving the older text later (Download
-        // does it by itself) would undo this change without a word.
-        replacedText = typed;
-        renderRawState();
-        toast('The text box shows links.txt again, with this change. Your unsaved text is kept: “Put my text back” is under the box.');
-      }
+      showSaved(d);
       if (rerenderOnSave) { rerenderOnSave = false; renderLinks(); }
       return true;
     } catch (e) {
@@ -748,6 +765,33 @@ function saveEntries({ rerender } = {}) {
   });
   return saving;
 }
+
+// Undo for a removed playlist (#299). The server gave the line as it was in the file, and puts
+// it back there: this page only knows the parts it shows.
+const removedLines = new Map();
+function undoRemove(url, name) {
+  saving = saving.then(async () => {
+    const was = removedLines.get(url), seq = saveSeq;
+    if (!was) { toast(`“${name}” is still in links.txt: removing it wasn’t saved.`, 'bad'); return; }
+    try {
+      const d = await api('/api/links/restore', { method: 'POST', body: { raw: was.raw, line: was.line, before: was.before, after: was.after, others: was.others } });
+      removedLines.delete(url);
+      if (seq !== saveSeq) return;      // clicked meanwhile: that save finds the file changed, and says so
+      showSaved(d);
+      renderLinks();
+      const at = linkEntries.findIndex(e => e.url === url);
+      $('link-list').children[at]?.querySelector('.icon-btn').focus();
+      toast(`“${name}” is back in the list.`);
+    } catch (e) { toast('Couldn’t put it back: ' + e.message, 'bad'); }
+  });
+}
+// The message is a long way from the list with Tab. In a field these keys undo typing.
+document.addEventListener('keydown', e => {
+  if (e.key !== 'z' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+  if (e.target.matches('textarea, input:not([type=checkbox], [type=radio])')) return;
+  const undo = [...$('toasts').querySelectorAll('button')].pop();
+  if (undo) { e.preventDefault(); undo.click(); }
+});
 
 // ── The first run (#32) ─────────────────────────────────────────────────
 // The same three steps twice: in Links while it is empty, and once in the Library
@@ -889,10 +933,12 @@ function drawLinks(root) {
     rm.setAttribute('aria-label', `Remove “${name}”`);
     rm.appendChild(icon('trash'));
     rm.addEventListener('click', () => {
+      const url = entry().url;
       linkEntries.splice(i, 1);
       renderLinks();     // the rows' indexes have to match linkEntries again
+      removedLines.delete(url);
       saveEntries({ rerender: true });
-      toast(`Removed “${name}”. Its downloaded files are untouched.`);
+      toast(`Removed “${name}”. Its downloaded files are untouched.`, '', { label: 'Undo', name: `Undo: put “${name}” back`, run: () => undoRemove(url, name) });
     });
     row.appendChild(rm);
     root.appendChild(row);

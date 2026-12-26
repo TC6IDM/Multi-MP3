@@ -211,6 +211,37 @@ def apply_edits(text: str, edited: list[dict[str, object]]) -> str:
     return "\n".join(lines)
 
 
+def removed_by(text: str, edited: list[dict[str, object]]) -> list[dict[str, object]]:
+    """The links a save of `edited` takes out of this file, with what put_back needs of each."""
+    kept = {item.get("line") for item in edited}
+    lines = [e.raw if isinstance(e, LinkEntry) else e for e in parse(text)]
+    links = entries(text)
+    return [{"url": e.url, "raw": e.raw, "line": e.line,
+             "before": lines[e.line - 1] if e.line else None,
+             "after": lines[e.line + 1] if e.line + 1 < len(lines) else None,
+             "others": sum(o.key == e.key and o.line in kept for o in links)}
+            for e in links if e.line not in kept]
+
+
+def put_back(text: str, raw: str, line: int, before: str | None, after: str | None, others: int = 0) -> str:
+    """The file with a removed link's line in it again (#299): the very same line, at the place
+    it had. The file can have changed since, so its neighbours say where that is, and the line
+    number only when both are gone. Nothing changes if the playlist is back in it already."""
+    link = entries(raw)[0]
+    if sum(e.key == link.key for e in entries(text)) > others:
+        return text
+    if not text:
+        return raw if after is None else f"{raw}\n"
+    lines = text.split("\n")
+    line = min(line, len(lines) - (not lines[-1]))      # before what follows the last line break
+    gaps = range(len(lines) + 1)
+    follows = {i for i in gaps if (lines[i - 1] if i else None) == before}
+    precedes = {i for i in gaps if (lines[i] if i < len(lines) else None) == after}
+    places = follows & precedes or follows or precedes or {line}
+    lines.insert(min(places, key=lambda i: abs(i - line)), raw)
+    return "\n".join(lines)
+
+
 def create_missing(path: Path) -> bool:
     """A first links.txt, from the example beside the app. True if it was made.
 

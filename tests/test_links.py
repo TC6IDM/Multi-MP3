@@ -218,3 +218,51 @@ def test_what_is_pasted_in_the_field():
     assert [r["text"].split("/")[-1] for r in rejected] == ["playlist?list=PL1", "abc", "hello there"]
     assert rejected[0]["why"].endswith("Did you mean youtube.com?")
     assert "short link" in rejected[1]["why"] and "Did you mean" not in rejected[2]["why"]
+
+
+def _without(text, *lines):
+    """Saved without the links on these lines: the file then, and what it takes to undo each."""
+    left = [e.to_dict() for e in links.entries(text) if e.line not in lines]
+    return links.apply_edits(text, left), {r.pop("url"): r for r in links.removed_by(text, left)}
+
+
+@pytest.mark.parametrize("text", [TEXT, TEXT.rstrip("\n"), chr(0xFEFF) + TEXT, TEXT + "\n\n# the end\n",
+                                  "https://soundcloud.com/me/sets/only"])
+def test_an_undo_gives_the_same_file(text):
+    for e in links.entries(text):
+        less, gone = _without(text, e.line)
+        [was] = gone.values()
+        assert less != text and links.put_back(less, **was) == text
+
+
+def test_two_undone_in_either_order():
+    both = [3, 4]           # neighbours: each was the other's landmark
+    for order in (both, both[::-1]):
+        less, gone = _without(TEXT, *both)
+        by_line = {r["line"]: r for r in gone.values()}
+        for line in order:
+            less = links.put_back(less, **by_line[line])
+        assert less == TEXT
+
+
+def test_an_undo_after_the_file_was_changed():
+    less, gone = _without(TEXT, 3)
+    [was] = gone.values()
+    changed = "# new at the top\nhttps://soundcloud.com/me/sets/new\n" + less.replace("not a link at all", "a note")
+    back = links.put_back(changed, **was)
+    lines = back.split("\n")
+    assert lines[lines.index("# --- soundcloud ---") + 1] == was["raw"]
+    assert sorted(lines) == sorted([*changed.split("\n"), was["raw"]])       # and nothing else touched
+    # Put back by hand meanwhile, written another way: not twice
+    by_hand = less + "https://soundcloud.com/me/sets/gym-bangers\n"
+    assert links.put_back(by_hand, **was) == by_hand
+    # Nothing left of where it was: by its number, or at the end before the last line break
+    assert links.put_back("a\nb\nc\nd\ne\n", **was).split("\n")[3] == was["raw"]
+    assert links.put_back("a\n", **was) == f"a\n{was['raw']}\n"
+    assert links.put_back("", **was) in (was["raw"], was["raw"] + "\n")
+
+
+def test_one_of_two_lines_for_a_playlist_can_be_undone():
+    text = "https://soundcloud.com/me/sets/a one\n# between\nhttps://soundcloud.com/me/sets/a two\n"
+    less, gone = _without(text, 2)
+    assert links.put_back(less, **next(iter(gone.values()))) == text
