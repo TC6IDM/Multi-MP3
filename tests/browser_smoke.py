@@ -107,27 +107,34 @@ def visit(page: Page, url: str, filled: str, problems: Problems) -> None:
     fits(page, problems)
 
 
+# Linux's font is a fifth wider than Windows', so what only just fitted passed here and failed in CI
+WIDE_FONT = """addEventListener('DOMContentLoaded', () =>
+    document.documentElement.style.setProperty('--font-text', 'Verdana, "DejaVu Sans"'))"""
+
+
 def fits(page: Page, problems: Problems) -> None:
     # Not innerWidth: a phone zooms out to what sticks out, and innerWidth grows with it (#257)
-    wide = page.evaluate("Math.max(...[document.documentElement, ...document.querySelectorAll('dialog[open]')]"
-                         ".map(e => e.scrollWidth - e.clientWidth))")
-    if wide > 0:
-        # Which one: from CI's log alone, "by 4px" was a search through the whole tab
-        what = page.evaluate("""() => {
-            let end = 0, what = 'nothing with text in it';
-            for (const e of document.querySelectorAll('body *')) {
-                if (!e.checkVisibility() || e.closest('.tabs, .sr-only')) continue;
-                for (const n of e.childNodes) {
-                    if (n.nodeType !== 3 || !n.data.trim()) continue;
-                    const r = document.createRange();
-                    r.selectNodeContents(n);
-                    const right = r.getBoundingClientRect().right;
-                    if (right <= end) continue;
-                    [end, what] = [right, `${e.tagName} ${e.id || e.className} “${n.data.trim().slice(0, 40)}”`];
-                }
-            }
-            return what; }""")
-        problems.add(f"wider than the screen by {wide}px, furthest out: {what}")
+    # Which box: from CI's log alone, "by 4px" was a search through the whole tab
+    found = page.evaluate("""() => {
+        const over = e => e.scrollWidth - e.clientWidth;
+        const root = [document.documentElement, ...document.querySelectorAll('dialog[open]')]
+            .reduce((a, b) => over(b) > over(a) ? b : a);
+        let end = 0, what = '';
+        for (const e of root.querySelectorAll('*')) {
+            // The bars are as wide as the page, however wide that is
+            if (!e.checkVisibility() || e.closest('.tabs, .run-bar, .sr-only')) continue;
+            // Cut off by what it is in ("…"), so it isn't what makes the page wider
+            let box = e.parentElement;
+            while (box !== root && getComputedStyle(box).overflowX === 'visible') box = box.parentElement;
+            const text = document.createRange();        // a word that can't break sticks out of its own box
+            text.selectNodeContents(e);
+            const right = Math.max(e.getBoundingClientRect().right, text.getBoundingClientRect().right);
+            if (box !== root || right < end) continue;
+            [end, what] = [right, `${e.tagName} ${e.id || e.className} “${e.textContent.trim().slice(0, 40)}”`];
+        }
+        return [over(root), what]; }""")
+    if found[0] > 0:
+        problems.add(f"wider than the screen by {found[0]}px, furthest out: {found[1]}")
 
 
 def long_word(page: Page, which: str, problems: Problems) -> None:
@@ -833,14 +840,12 @@ def high_contrast(p: Playwright, channel: str, base: str, problems: Problems) ->
 def large_text(p: Playwright, channel: str, base: str, problems: Problems) -> None:
     """The browser's own text size at 200%, on a phone: all of it grows, and nothing goes off the side (#320).
 
-    In a wide font, whatever this computer has: Linux's is a fifth wider than Windows', so this
-    passed here and failed in CI for two days."""
+    In a wide font, whatever this computer has: without it this failed in CI alone, for two days."""
     print("text at 200%")
     browser = p.chromium.launch(channel=channel, args=["--blink-settings=defaultFontSize=32"])
     for width in (320, 390):
         page = browser.new_page(viewport={"width": width, "height": 844}, has_touch=True, is_mobile=True)
-        page.add_init_script("""addEventListener('DOMContentLoaded', () =>
-            document.documentElement.style.setProperty('--font-text', 'Verdana, "DejaVu Sans"'))""")
+        page.add_init_script(WIDE_FONT)
         for tab, filled in TABS.items():
             problems.where = f"{width}px, text at 200%, {tab}"
             visit(page, f"{base}/#{tab}", filled, problems)
@@ -896,6 +901,8 @@ def main() -> int:
                                             color_scheme="dark" if theme == "dark" else "light",
                                             has_touch=width < 700, is_mobile=width < 700)
                     page.set_default_timeout(10_000)
+                    if width < 700:
+                        page.add_init_script(WIDE_FONT)
                     watch(page, base, problems)
                     try:
                         look_around(page, base, problems, view)

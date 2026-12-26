@@ -567,7 +567,7 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
 .report-head .actions { margin-left: auto; display: flex; gap: 8px; }
 .report > p { font-size: 0.88rem; margin-bottom: 10px; }
 .report-group { padding: 10px 0; border-top: 1px solid var(--line); }
-.report-group h3, dialog h2 { overflow-wrap: anywhere; }
+.report-group h3, dialog h2, dialog p { overflow-wrap: anywhere; }
 .report-group h3 { font-size: 0.95rem; display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .match { padding: 12px 0; border-top: 1px solid var(--line); font-size: 0.9rem; }
 .match-want { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
