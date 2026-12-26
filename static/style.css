@@ -310,8 +310,15 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 .first-steps { margin-bottom: 28px; }
 .first-steps .steps { margin-top: 0; }
 
+.liked { margin: -4px 0 20px; }
+.liked p, .liked ul { max-width: 64ch; margin: 8px 0; color: var(--text-2); }
+.liked ul { padding-left: 1.2em; }
+.liked li { padding: 2px 0; }
+.liked .add-error { color: var(--bad); }
+.liked-gone { display: flex; gap: 10px; align-items: flex-start; margin-top: 8px; padding: 4px 0; font-size: 0.9rem; cursor: pointer; overflow-wrap: anywhere; }
+.liked-gone input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); }
 .raw-editor { margin-top: 20px; }
-.raw-editor summary { cursor: pointer; color: var(--text-2); font: 600 0.9rem var(--font-ui); padding: 6px 0; }
+.raw-editor summary, .liked summary { cursor: pointer; color: var(--text-2); font: 600 0.9rem var(--font-ui); padding: 6px 0; }
 .raw-editor textarea { width: 100%; min-height: 220px; resize: vertical; font: 0.85rem/1.6 var(--font-num); margin-top: 8px; }
 .raw-actions { display: flex; align-items: center; gap: 12px; margin-top: 8px; flex-wrap: wrap; }
 .raw-state { color: var(--text-2); font-size: 0.88rem; }
@@ -844,7 +851,8 @@ main.has-player { padding-bottom: var(--player-room); --bar-room: var(--player-r
   .chip, .segmented span { min-height: 40px; display: inline-flex; align-items: center; }
   .link-row .link-label { min-height: 44px; }
   .lane-toggle { min-height: 44px; }
-  .raw-editor summary, .run-log summary { padding: 12px 0; line-height: 1.25rem; }
+  .liked-gone { min-height: 44px; }
+  .raw-editor summary, .liked summary, .run-log summary { padding: 12px 0; line-height: 1.25rem; }
   .run-open { min-height: 44px; }
   .match-row a, .as-link { min-height: 44px; display: inline-flex; align-items: center; }
   .report-track a { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }

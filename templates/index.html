@@ -51,6 +51,19 @@
   </form>
   <section id="add-found" class="add-found" aria-label="What the link leads to" hidden></section>
 
+  <details id="liked" class="liked">
+    <summary>Spotify Liked Songs</summary>
+    <p>Only you can open that list, so it has no link to paste. A file with its songs works instead:</p>
+    <ul>
+      <li><strong>From Exportify</strong>, at once: sign in to Spotify on <a href="https://exportify.app/" target="_blank" rel="noopener noreferrer">exportify.app</a>, a free website by other people, and export “Liked”. Your oldest like becomes number 1.</li>
+      <li><strong>From Spotify</strong>, after some days: ask for your “Account data” on <a href="https://www.spotify.com/account/privacy/" target="_blank" rel="noopener noreferrer">its privacy page</a>, and choose the zip it sends. This file doesn’t say in which order you liked them.</li>
+    </ul>
+    <p>Liked something new? Choose a newer file, and it is added to the list. Only the songs are read.</p>
+    <button id="btn-liked" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg><span>Choose the file</span></button>
+    <input id="liked-file" type="file" accept=".zip,.json,.csv" aria-label="The file with your Liked Songs" hidden>
+    <p id="liked-error" class="add-error" role="alert"></p>
+  </details>
+
   <div id="link-list" class="link-list" role="list" aria-label="Playlists"></div>
   <div id="links-empty" hidden></div>
 
@@ -339,6 +352,7 @@ function setWidth(el, pct) { const w = pct + '%'; if (el && el.style.width !== w
 
 async function api(path, opts = {}) {
   const init = { method: opts.method || 'GET', headers: {} };
+  if (opts.file) init.body = opts.file;                // as it is
   if (opts.body !== undefined) {
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(opts.body);
@@ -1147,6 +1161,73 @@ function renderFound(links, rejected) {
   root.hidden = false;
   yes.focus();
   announce(alone ? `${links[0].check.name}. ${root.querySelector('p').textContent}` : `${adding.length} of ${plural(links.length + rejected.length, 'link')} can be added`);
+}
+
+// Spotify's Liked Songs have no link, so their songs come from a file (#314). It is looked
+// at first, like a link, and sent once more when the answer is yes.
+$('btn-liked').addEventListener('click', () => $('liked-file').click());
+$('liked-file').addEventListener('change', async () => {
+  const file = $('liked-file').files[0];
+  $('liked-file').value = '';                          // or the same file, chosen again, says nothing
+  if (!file) return;
+  closeFound();
+  const mine = checking;
+  const say = why => $('liked-error').replaceChildren(...(why ? [icon('alert'), mk('span', '', why)] : []));
+  say('');
+  $('btn-liked').disabled = true;
+  try {
+    const read = await api('/api/liked', { method: 'POST', file });
+    if (mine === checking) renderLiked(file, read);
+  } catch (e) { say(e.message); }
+  $('btn-liked').disabled = false;
+  if ($('add-found').hidden) $('btn-liked').focus();
+});
+
+function renderLiked(file, read) {
+  const root = $('add-found');
+  const listed = linkEntries.some(e => e.url === read.url);
+  root.classList.add('one');
+  const art = mk('div', 'cover');
+  art.appendChild(brandMark('spotify', 22));
+  const text = mk('div');
+  const news = !read.known ? '' : read.new ? `, ${read.new.toLocaleString()} new` : ', none of them new';
+  text.append(mk('h2', '', read.name), mk('p', 'muted', `Spotify · ${plural(read.songs, 'song')}${news}`));
+  if (read.local) text.append(mk('p', 'muted', `Left out: ${plural(read.local, 'file')} of your own, which Spotify doesn’t have.`));
+  if (read.unread) text.append(mk('p', 'muted', `${plural(read.unread, 'line')} of the file couldn’t be read${read.gone ? ', so no song leaves the list' : ''}.`));
+  let drop = null;
+  if (read.gone && !read.unread) {
+    const row = mk('label', 'liked-gone');
+    drop = mk('input');
+    drop.type = 'checkbox';
+    const names = read.gone_names.map(n => `“${n}”`).join(', ') + (read.gone > read.gone_names.length ? ' and more' : '');
+    row.append(drop, mk('span', '', `Take out what this file doesn’t have: ${plural(read.gone, 'song')}, ${names}`));
+    text.append(row);
+  }
+  const acts = mk('div', 'actions');
+  const no = mk('button', 'btn btn-ghost', 'Cancel');
+  const yes = mk('button', 'btn btn-primary', listed ? 'Update list' : 'Add playlist');
+  no.type = yes.type = 'button';
+  no.addEventListener('click', () => { closeFound(); $('btn-liked').focus(); });
+  yes.addEventListener('click', async () => {
+    yes.disabled = true;
+    const leave = drop !== null && drop.checked;
+    try { await api('/api/liked?save=true' + (leave ? '&drop=true' : ''), { method: 'POST', file }); }
+    catch (e) { yes.disabled = false; toast(e.message, 'bad'); return; }
+    if (!listed) {
+      await addLinks([{ url: read.url, label: '', enabled: true, markdown: false, check: { state: 'found', name: read.name } }], []);
+      yes.disabled = false;
+      return;
+    }
+    closeFound();
+    $('btn-liked').focus();
+    const did = [read.new && `${plural(read.new, 'song')} added`, leave && `${read.gone.toLocaleString()} taken out`].filter(Boolean).join(', ');
+    toast(did ? `${read.name}: ${did}. The next run does the rest.` : `${read.name} was up to date.`);
+  });
+  acts.append(no, yes);
+  root.append(art, text, acts);
+  root.hidden = false;
+  yes.focus();
+  announce(text.textContent);
 }
 
 async function addLinks(urls, rejected) {

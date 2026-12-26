@@ -21,7 +21,10 @@ MAX_BODY = 1_000_000            # bytes
 MAX_TEXT = 500_000              # characters of links
 MAX_ENTRIES = 5_000
 MAX_LINE = 4_000                # a link, or its label
-_TOO_LARGE = f"That is too much for one request: {MAX_BODY // 1_000_000} MB is the most."
+
+
+def _too_large(limit: int) -> str:
+    return f"That is too much for one request: {limit // 1_000_000} MB is the most."
 
 
 class LinksText(BaseModel):
@@ -130,19 +133,21 @@ async def say_what_is_wrong(_request: Request, exc: Exception) -> JSONResponse:
 
 
 class BodyLimit:
-    """Refuses a body over MAX_BODY. Pure ASGI, like the others: @app.middleware would stall the event stream."""
+    """Refuses a body over MAX_BODY, or what `larger` allows this address.
+    Pure ASGI, like the others: @app.middleware would stall the event stream."""
 
-    def __init__(self, app: Any, limit: int = MAX_BODY) -> None:
+    def __init__(self, app: Any, larger: dict[str, int] | None = None) -> None:
         self.app = app
-        self.limit = limit
+        self.larger = larger or {}
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        limit = self.larger.get(scope["path"], MAX_BODY)
         length = dict(scope.get("headers", [])).get(b"content-length", b"")
-        if length.isdigit() and int(length) > self.limit:
-            await JSONResponse(status_code=413, content={"detail": _TOO_LARGE})(scope, receive, send)
+        if length.isdigit() and int(length) > limit:
+            await JSONResponse(status_code=413, content={"detail": _too_large(limit)})(scope, receive, send)
             return
         got = 0
 
@@ -151,8 +156,8 @@ class BodyLimit:
             nonlocal got
             message = await receive()
             got += len(message.get("body", b""))
-            if got > self.limit:
-                raise HTTPException(status_code=413, detail=_TOO_LARGE)
+            if got > limit:
+                raise HTTPException(status_code=413, detail=_too_large(limit))
             return message
 
         await self.app(scope, counted, send)

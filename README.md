@@ -90,7 +90,7 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 
 | Tab | What it's for |
 |-----|---------------|
-| **Links** | Your playlists. Add by pasting a link (it says first what is behind it, or why it isn't a playlist), rename with a label, switch one off without deleting it, take one off the list (**Undo**, or Ctrl+Z, puts the line back where it was), and see at a glance which are up to date (`Up to date · 182`, `14 of 182 to do`, `New`). Pick providers and a **Speed**, then **Download**. *Edit links.txt as text* is there for bulk changes. |
+| **Links** | Your playlists. Add by pasting a link (it says first what is behind it, or why it isn't a playlist), rename with a label, switch one off without deleting it, take one off the list (**Undo**, or Ctrl+Z, puts the line back where it was), and see at a glance which are up to date (`Up to date · 182`, `14 of 182 to do`, `New`). Pick providers and a **Speed**, then **Download**. *Spotify Liked Songs* brings those in [from a file](#spotifys-liked-songs). *Edit links.txt as text* is there for bulk changes. |
 | **Live** | The run in progress: one section per provider with its download rate or rate-limit countdown, one row per playlist, and every track's state (downloaded, downloading, to do, failed with the reason, unavailable). **Refreshing the page mid-run rebuilds all of it**, and other tabs or devices can watch the same run. The browser's own tab shows how far it is (`42% · Multi-MP3`, with a ring for an icon), and how it ended until you look. |
 | **Library** | Every playlist with its cover, progress, size and failures. **Resume**, **Retry failed**, **Reset**, search, sort (name, size, last change, failures), show one service or only those with failures, and **Failed tracks**: everything that couldn't be downloaded, why, and YouTube/SoundCloud search links to find it by hand. Click a playlist to play it in the browser. |
 | **History** | Past runs: result, tracks done/failed/left, speed, and how long they took. Open one to see, for each playlist, which songs were new, came from YouTube, failed, or left the playlist, with a **Retry failed** of its own. |
@@ -114,6 +114,7 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 | `GET` / `PUT` | `/api/links` | links.txt as text and as entries (with each playlist's sync state). `PUT` takes `{text}` or `{entries}`, plus the `version` that `GET` gave: 409 if the file has changed since |
 | `POST` | `/api/links/restore` | Undo a removal: one of the `removed` that `PUT /api/links` answers with goes back to its place in the file |
 | `POST` | `/api/links/parse` | Count the links in unsaved text |
+| `POST` | `/api/liked` | Spotify's Liked Songs from a file, sent as the body: what it would add. With `?save=true` it does, and `&drop=true` takes out the songs it doesn't have |
 | `POST` | `/api/links/check` | What pasted links lead to: name, songs and cover (Spotify's come with the first run) |
 | `POST` | `/api/preview` | What such a run would do, changing nothing; takes the same as `/api/jobs` |
 | `GET` / `DELETE` | `/api/preview/{id}` | How far that is and what it found / stop it |
@@ -216,6 +217,17 @@ New downloads arrive finished. Files already on disk are renamed the next time t
 Songs already on your iPhone keep their old tags. To get the clean titles and the order there, remove the playlist on the phone and add the folder again.
 
 **Format:** AAC (`.m4a`), kept exactly as YouTube and SoundCloud serve it. Earlier versions converted everything to MP3, which loses quality and made files half as big again. Spotify songs come from YouTube, so they are kept the same way. Set `AUDIO_FORMAT=mp3` in `.env` to go back to MP3. Changing the format only affects new downloads: songs you have are never converted or fetched again, and one playlist can hold both. Resetting a playlist re-downloads it in the current format.
+
+### Spotify's Liked Songs
+
+Only you can open your Liked Songs, so there is no link to paste. Two kinds of file have them:
+
+- **A CSV from [Exportify](https://exportify.app/)** ([exportify.net](https://exportify.net) works too), a free website by other people. Sign in to Spotify there, and export *Liked*. It takes a minute, and has the date of each like, so your oldest like is number 1. Leave the site in English.
+- **Your data from Spotify.** Ask for *Account data* on [Spotify's privacy page](https://www.spotify.com/account/privacy/). A zip arrives after some days: use it as it is, or the `YourLibrary.json` in it. It doesn't say in which order you liked the songs.
+
+On **Links**, open *Spotify Liked Songs* and choose the file. It says how many songs are in it, and adds a playlist called *Liked Songs*, which runs like any other: its link in `links.txt` is `https://open.spotify.com/collection/tracks`.
+
+It can't see what you like later. Choose a newer file for that: new songs go at the end. Songs the newer file doesn't have stay, unless you tick that they should go, because some tools export only the first few hundred. Only the songs are read and kept (title, artists, length and date, in `downloads/.state/liked-songs.json`), nothing else in the file.
 
 ### Playlists that are gone
 
@@ -396,6 +408,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── health.py                 # failure trends → "update yt-dlp" advice
 │   ├── links.py                  # links.txt ↔ the Links tab, keeping its shape
 │   ├── link_check.py             # What a link leads to, before it is added
+│   ├── liked.py                  # Spotify's Liked Songs, from a file
 │   ├── link_kinds.py             # A channel, an artist, Liked Songs: links that aren't a playlist
 │   ├── playlist_page.py          # The songs a playlist's page lists
 │   ├── preview.py                # What a run would do, worked out in a copy (--dry-run)

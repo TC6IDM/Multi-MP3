@@ -30,7 +30,7 @@ from typing import Any
 from src.coordinator import Coordinator
 from src.dedupe import find_copy
 from src.lanes import Planned
-from src.layout import ARCHIVE_DIR, CACHE_DIR, STATE_DIR, standing_for
+from src.layout import ARCHIVE_DIR, CACHE_DIR, STATE_DIR, liked_file, standing_for
 from src.links import once_each
 from src.naming import song_for
 from src.settings import DEFAULT_SPEED, audio
@@ -128,6 +128,9 @@ def copy_of(output_dir: Path) -> Iterator[Path]:
         _copy_names(_exact(real), _exact(copy))
         for record in (real / STATE_DIR).glob("*/*.json"):
             _copy_record(record, copy / STATE_DIR / record.parent.name / record.name)
+        if liked_file(real).is_file():
+            liked_file(copy).parent.mkdir(exist_ok=True)        # there isn't one before the first run
+            shutil.copy2(liked_file(real), liked_file(copy))
         # Old SoundCloud archives; and what the services told us before, so they aren't asked again
         for folder in (ARCHIVE_DIR, CACHE_DIR):
             (copy / folder).mkdir()

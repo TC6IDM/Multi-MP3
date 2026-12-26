@@ -81,5 +81,10 @@ def playlist_file(output_dir: Path, folder: str) -> Path:
     return output_dir / f"{folder}.m3u8"
 
 
+def liked_file(output_dir: Path) -> Path:
+    """The songs of Spotify's Liked Songs, from the file a person brought in (src/liked.py)."""
+    return output_dir / STATE_DIR / "liked-songs.json"
+
+
 def web_file(output_dir: Path, name: str) -> Path:
     return output_dir / WEB_DIR / name

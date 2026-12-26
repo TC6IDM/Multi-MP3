@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from src import liked
 from src.coordinator import ENGINE_DOWNLOADERS
 from src.covers import as_data_uri
 from src.downloaders.ytdlp_engine import YtDlpEngine, classify, is_gone
@@ -41,6 +42,8 @@ def check(found: list[LinkEntry], output_dir: Path, logger: logging.Logger, runn
     def look(at: int) -> dict[str, Any]:
         e = found[at]
         label = PROVIDER_LABELS[e.provider]
+        if liked.is_liked(e.url) and (songs := liked.songs(output_dir)):
+            return {"state": "found", "name": liked.NAME, "songs": len(songs), "more": False, "by": "", "cover": ""}
         if why := why_not(e.url):
             return {"state": "unfit", "name": "Not a playlist", "why": why}
         if e.provider == "spotify" and is_everything(e.url):

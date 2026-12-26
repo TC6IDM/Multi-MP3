@@ -129,6 +129,7 @@ main.py / web_app.py
 | `src/links.py` | links.txt ⇄ entries (label, on/off, markdown) preserving raw lines. |
 | `src/link_check.py` | The Links tab's Check (#33): name, songs and cover of a pasted link, one request each through `YtDlpEngine.peek`. Never asks Spotify, nor SoundCloud during a run. |
 | `src/link_kinds.py` | What a link leads to, from its address alone (#305): `cant_read` (a run fails it at once, unasked), `is_everything` (a channel, user or artist: Check counts up to 100, the page asks twice), `is_list` (a playlist among a page's songs is left out: it came down as one song). |
+| `src/liked.py` | Spotify's Liked Songs (#314) from a file: Spotify's own data or an Exportify CSV. The list we keep stands in for the playlist's page: the lane gives it to spotdl as a `.spotdl` file, and to the YouTube search without spotdl. Numbers are the place in it, so new songs go last; songs a newer file hasn't got leave only when the person says so. |
 | `src/chosen.py` | "Use another source" (#41): one song from a link a person gave, downloaded at once by `Coordinator.use_link`, no run. Kept as `chosen` on the track, so after a reset both lanes take it from there (`YtDlpEngine.fetch_one`), and from nowhere else when that fails. |
 | `src/try_again.py` | "Try again" (#293): one missing song, looked for at once by `Coordinator.try_again`, no run: its own service, then YouTube. A service that refuses isn't asked again until its cooldown is over (`_until`, for the whole server: each press is a new Coordinator), and the record stays as it was. |
 | `src/to_check.py` | The Library's "Check matches" (#42): a search that isn't sure keeps its best three on the track (`close`, from a score of 0.5 up). "Use this" is `chosen`; "None of these" adds them to `not_these`, which `find` leaves out from then on. |
@@ -231,6 +232,7 @@ downloads/
 ├── <Playlist>.m3u8                     its songs in order, relative paths (ours only if it has our mark)
 ├── _removed/<Playlist>/                songs that left the source playlist
 ├── multi-mp3.log                       command-line runs, 2 MB and three older ones (was spotdl.log)
+├── .state/liked-songs.json             the songs of Spotify's Liked Songs, from the file brought in (`src/liked.py`)
 ├── .state/<provider>/<slug>-<hash>.json  progress records (.bak: before the last save; .corrupt-<time>: a damaged one, kept)
 ├── .archive/      legacy SoundCloud archives — imported into .state once
 ├── .cache/        soundcloud-client-id.txt, ratelimit-<provider>[-careful].json, yt-dlp/

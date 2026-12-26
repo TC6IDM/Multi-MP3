@@ -65,8 +65,8 @@ def cant_read(url: str) -> str:
             return _NOT_A_PLAYLIST
     elif provider == "spotify":
         if "collection" in parts:
-            return ("Spotify shows Liked Songs only to you. Put them in a playlist of your own, "
-                    "and paste its link.")
+            return ("Spotify shows Liked Songs only to you, so this link doesn’t work for anybody else. "
+                    "On the Links tab, “Spotify Liked Songs” brings them in from a file.")
         if {"show", "episode"} & set(parts):
             return "This is a podcast, and only music can be downloaded."
         if not {"playlist", "album", "artist", "track"} & set(parts):

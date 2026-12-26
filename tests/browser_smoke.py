@@ -392,6 +392,26 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
                 && b.top > 0 && b.bottom < document.querySelector('.run-bar').getBoundingClientRect().top; }"""):
         problems.add("the new playlist isn't in sight, ready to be named")
     page.locator("#announcer", has_text="Added “Set added-").wait_for(state="attached")
+    # Liked Songs, from a file (#314)
+    rows = page.locator("#link-list > *").count()
+    page.locator("#liked summary").click()
+    big_enough(page, "#btn-liked", 44, problems)
+    page.locator("#liked-file").set_input_files({"name": "x.csv", "mimeType": "text/csv", "buffer": b"a,b\n1,2\n"})
+    page.locator("#liked-error", has_text="There are no Spotify songs in this file").wait_for()
+    fits(page, problems)
+    tracks = [{"artist": "A", "album": "B", "track": f"Song {n}", "uri": f"spotify:track:{n:022d}"} for n in range(3)]
+    page.locator("#liked-file").set_input_files({"name": "YourLibrary.json", "mimeType": "application/json",
+                                                 "buffer": json.dumps({"tracks": tracks}).encode()})
+    page.locator("#add-found p", has_text="Spotify · 3 songs").wait_for()
+    problems[:] = [p for p in problems if "422" not in p]       # that file was refused on purpose
+    if page.locator("#liked-error").is_visible():
+        problems.add("the file before this one was wrong, and it still says so")
+    fits(page, problems)
+    big_enough(page, "#add-found button", 44, problems)
+    page.get_by_role("button", name="Cancel").click()
+    page.locator("#liked summary").click()
+    if page.locator("#link-list > *").count() != rows:
+        problems.add("Cancel should not add Liked Songs")
     # Not a playlist at all, and everything somebody has, which is asked about once more (#305)
     rows = page.locator("#link-list > *").count()
     page.locator("#add-url").fill("https://open.spotify.com/collection/tracks")

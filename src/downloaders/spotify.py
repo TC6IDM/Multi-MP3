@@ -98,8 +98,8 @@ class SpotifyDownloader(BaseDownloader):
     def download(self, link: str,
                  on_progress: Callable[[str, dict[str, Any]], None] | None = None,
                  on_songs: Callable[[list[dict[str, Any]]], dict[str, Any]] | None = None,
-                 ) -> tuple[int, Path]:
-        """Run spotdl for one link.
+                 query: Path | None = None) -> tuple[int, Path]:
+        """Run spotdl for one link, or for the songs in `query` (src/liked.py).
 
         With `on_songs`, spotdl runs through spotdl_runner.py: it hands over the
         playlist's songs, and `on_songs` returns which to skip. Those that
@@ -144,7 +144,7 @@ class SpotifyDownloader(BaseDownloader):
             # YouTube's challenge — without it every track fails with HTTP 403.
             # (deno's directory is put on PATH by _download.)
             "--yt-dlp-args", "--js-runtimes deno",
-            "download", link,
+            "download", str(query or link),
         ]
         if on_songs and not python:
             self.logger.warning("⚠️ spotdl isn't in a virtualenv of its own, so this run can't keep "

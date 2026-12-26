@@ -22,6 +22,7 @@ from urllib.parse import quote, quote_plus
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -32,6 +33,7 @@ from src import (
     acoustid,
     events,
     health,
+    liked,
     link_check,
     loudness,
     maintenance,
@@ -203,7 +205,7 @@ def _login() -> tuple[str, str] | None:
 
 
 app.add_exception_handler(RequestValidationError, say_what_is_wrong)
-app.add_middleware(BodyLimit)
+app.add_middleware(BodyLimit, larger={"/api/liked": liked.MOST_BYTES})
 if login := _login():
     app.add_middleware(BasicAuth, username=login[0], password=login[1])
 app.add_middleware(SiteGuard)       # after the others, so it looks at a request before they do
@@ -546,6 +548,17 @@ def api_check_links(data: LinksText):
     found, rejected = links_file.pasted(data.text)
     checks = link_check.check(found, DEFAULT_OUTPUT, logging.getLogger("multi-mp3"), JobManager().is_running())
     return {"links": [{**e.to_dict(), "check": c} for e, c in zip(found, checks)], "rejected": rejected}
+
+
+@app.post("/api/liked")
+async def api_liked(request: Request, save: bool = False, drop: bool = False):
+    """Spotify's Liked Songs from a file, which is the body as it is (src/liked.py): what it
+    would add, and with `save` it does. The page then puts their link in links.txt."""
+    data = await request.body()
+    try:
+        return await run_in_threadpool(liked.bring_in, DEFAULT_OUTPUT, data, save=save, drop=drop)
+    except liked.FileError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
 
 
 @app.put("/api/links")

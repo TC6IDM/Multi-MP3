@@ -37,7 +37,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from src import health, to_check
+from src import health, liked, to_check
 from src.chosen import ChosenLinks
 from src.covers import save_cover
 from src.dedupe import DoneIndex, copy_duplicate
@@ -93,6 +93,7 @@ class _Link:
     ended: float = 0
     errors_file: Path | None = None
     matches: dict[str, dict[str, Any]] = field(default_factory=dict)    # by track: what our own search found
+    listed: list[dict[str, Any]] = field(default_factory=list)          # Liked Songs: from the person's file
     # Set by _without_spotdl
     searched: bool = False                          # spotdl had no part in this
     reasons: dict[str, str] = field(default_factory=dict)               # by track: why there is no file
@@ -155,7 +156,7 @@ class SpotifyLane:
                 if known is not None and known.gone_at and not self.look_again:
                     ln.name = show_gone(self.logger, self.progress, LABEL, url, known)
                     code = CODE_GONE
-                elif why := cant_read(url):
+                elif why := self._cant_read(ln):
                     self.logger.error(f"❌ {LABEL}: {url}: {why}")
                     self.progress.track_progress(PROVIDER, url, "log", {"line": f"❌ {why}"})
                 else:
@@ -176,6 +177,11 @@ class SpotifyLane:
             self._put_back(ln)
             self.progress.link_complete(PROVIDER, url, ln.name, code)
         return LinkResult(PROVIDER, url, ln.name, code, index, total)
+
+    def _cant_read(self, ln: _Link) -> str:
+        if liked.is_liked(ln.url):
+            ln.listed = liked.listing(self.output_dir)
+        return "" if ln.listed else cant_read(ln.url)
 
     def _put_back(self, ln: _Link) -> None:
         """Whatever went wrong: no song stays out of its folder until this
@@ -212,6 +218,8 @@ class SpotifyLane:
             return {"abort": True}          # that was all: spotdl ends before its first download
 
         try:
+            if why := self._cant_read(ln):
+                raise RuntimeError(why)
             known = known_playlist(self.store, PROVIDER, url)
             found.gone = known is not None and bool(known.gone_at) and not self.look_again
             if not found.gone and not self.cancel.is_set():
@@ -224,7 +232,7 @@ class SpotifyLane:
                     found.error = "" if known else "There is no such playlist: deleted, private, or a wrong link"
                 elif self._never_listed(ln):
                     ln.searched = True
-                    found.tidied = self._read(ln, spotify_page.read_songs(url))
+                    found.tidied = self._read(ln, ln.listed or spotify_page.read_songs(url))
                 elif ln.st is None:
                     found.error = "spotdl didn't list its songs"
             if known is not None:
@@ -287,7 +295,18 @@ class SpotifyLane:
             emit("track_complete", {**about, "recovered": True, "match": (ln.st.track(t["key"]) or {}).get("match")})
 
     def _spotdl(self, ln: _Link, answer: Callable[[list[dict[str, Any]]], dict[str, Any]]) -> None:
-        ln.exit_code, ln.errors_file = self.downloader.download(ln.url, on_progress=self._emit(ln), on_songs=answer)
+        def ours(songs: list[dict[str, Any]]) -> dict[str, Any]:
+            # spotdl read them from our file, and knows no artist or length before it downloads
+            if len(songs) != len(ln.listed):
+                raise RuntimeError(f"spotdl listed {len(songs)} of the {len(ln.listed)} songs")
+            return answer([{**s, "folder": theirs.get("folder")} for s, theirs in zip(ln.listed, songs)])
+
+        if ln.listed:
+            ln.exit_code, ln.errors_file = self.downloader.download(
+                ln.url, on_progress=self._emit(ln), on_songs=ours, query=liked.query_file(self.output_dir, ln.listed))
+        else:
+            ln.exit_code, ln.errors_file = self.downloader.download(
+                ln.url, on_progress=self._emit(ln), on_songs=answer)
         ln.ended = time.time()
         if ln.exit_code not in (0, 130, GONE):
             self.logger.warning(f"spotdl exited with code {ln.exit_code}")
@@ -307,9 +326,10 @@ class SpotifyLane:
     def _without_spotdl(self, ln: _Link) -> None:
         """spotdl never listed the songs. Spotify's own page does, and YouTube has them."""
         self.logger.warning(f"⚠️ spotdl couldn't read {ln.url.split('?')[0]}. "
-                            f"Reading Spotify's page and searching YouTube for its songs instead")
+                            + ("" if ln.listed else "Reading Spotify's page and ")
+                            + "Searching YouTube for its songs instead")
         try:
-            songs = spotify_page.read_songs(ln.url)
+            songs = ln.listed or spotify_page.read_songs(ln.url)
         except (spotify_page.PageError, OSError) as e:
             self.logger.error(f"❌ {LABEL}: that didn't work either: {e}")
             return
@@ -322,7 +342,7 @@ class SpotifyLane:
         except Exception:
             ln.refused = True
             raise
-        if len(songs) >= spotify_page.SHOWN:
+        if len(songs) >= spotify_page.SHOWN and not ln.listed:
             self.logger.warning(f"⚠️ {ln.name}: Spotify's page shows only the first {len(songs)} songs. "
                                 f"New ones further down wait until spotdl works again")
         ln.exit_code = 0            # from here on it is about the songs, not about spotdl
@@ -336,7 +356,7 @@ class SpotifyLane:
         ln.name = self.downloader.list_name(songs, ln.kind, ln.name)
         ln.tracks = self.downloader.tracks_from_songs(songs, ln.kind)
         before = self.store.open(PROVIDER, ln.url)
-        if ln.searched and not before.is_new:
+        if ln.searched and not before.is_new and not ln.listed:
             # The page is only good for what it adds. Its name for the playlist could
             # differ from spotdl's in a space, which is another folder.
             own_folder = before.folder or own_folder
