@@ -82,8 +82,13 @@ class ChosenLinks:
         if t is None or not st.folder:
             raise LookupError(key)
         staged, match = self.download(url, f"{st.key[-8:]}-{key}")
-        plan = plan_for(st, {**t, "match": match}, suffix=staged.suffix)
-        done: dict[str, Any] = {"match": match, "chosen": url}
+        return self.place(store, st, key, staged, {"match": match, "chosen": url})
+
+    def place(self, store: StateStore, st: PlaylistState, key: str, staged: Path, keep: dict[str, Any]) -> Path:
+        """Finish a song that is in staging and give it its place. `keep`: what its record keeps about it."""
+        t = {k: v for k, v in (st.track(key) or {}).items() if k != "match"}
+        plan = plan_for(st, {**t, **keep}, suffix=staged.suffix)
+        done = dict(keep)
         try:
             finished = finish_file(staged, plan.tags, level=loudness.enabled(), target=loudness.target_lufs())
             done |= {"tagged": plan.sig, "gain": finished.gain, "target": finished.target}

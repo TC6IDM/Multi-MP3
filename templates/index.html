@@ -2389,7 +2389,7 @@ function drawReport(root, report) {
   actions.appendChild(txt);
   head.appendChild(actions);
   root.appendChild(head);
-  if (total) root.appendChild(mk('p', 'muted', 'Press Retry these to try a playlist’s songs once more. One that keeps failing is often gone at the source: its links look for another copy.'));
+  if (total) root.appendChild(mk('p', 'muted', 'Press Retry these to try a playlist’s songs once more, or Try again for just one. A song that keeps failing is often gone at the source: its links look for another copy.'));
   for (const g of report) {
     const group = mk('div', 'report-group');
     const h = mk('h3');
@@ -2411,11 +2411,40 @@ function drawReport(root, report) {
         a.setAttribute('aria-label', `Search ${site} for ${song} (opens in a new tab)`);
         row.appendChild(a);
       }
-      row.appendChild(mk('span', 'why', (t.status === 'unavailable' && !/available/i.test(reason(t)) ? 'Unavailable: ' : '') + reason(t)));
+      const why = mk('span', 'why', (t.status === 'unavailable' && !/available/i.test(reason(t)) ? 'Unavailable: ' : '') + reason(t));
+      if (g.folder) row.appendChild(againButton(g, t, song, why));
+      row.appendChild(why);
       group.appendChild(row);
     }
     root.appendChild(group);
   }
+}
+
+// One song, looked for now and without a run (#293). What came of it is said in its row.
+function againButton(g, t, song, why) {
+  const again = mk('button', 'as-link', 'Try again');
+  again.type = 'button';
+  again.setAttribute('aria-label', `Try again: ${song}`);
+  again.addEventListener('click', async () => {
+    again.disabled = true;
+    setText(again, 'Looking for it…');
+    why.removeAttribute('role');
+    try {
+      await api('/api/state/song/again', { method: 'POST', body: { folder: g.folder, provider: g.provider, key: t.key, ...selectedSound() } });
+      toast(`“${song}” is downloaded.`);
+      again.disabled = false;
+      again.focus();              // so the list, drawn again, keeps the keyboard at this place
+      await loadLibrary(true);
+    } catch (e) {
+      again.disabled = false;
+      setText(again, 'Try again');
+      why.setAttribute('role', 'alert');
+      setText(why, e.message);
+      again.focus();
+      loadMatches();
+    }
+  });
+  return again;
 }
 
 // Check matches: songs YouTube had something close for, but nothing sure enough to take

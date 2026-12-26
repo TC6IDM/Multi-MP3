@@ -82,14 +82,18 @@ class SongChoice(BaseModel):
     do: Literal["ignore", "again", "none"]      # none: of the videos in the Library's list (src/to_check.py)
 
 
-class SongLink(BaseModel):
-    """Another place to get one song from (#41)."""
+class OneSong(BaseModel):
+    """One song to download by itself (#293)."""
     folder: str = Field(max_length=MAX_LINE)
     provider: str
     key: str
-    url: str = Field(max_length=MAX_LINE)
     quality: str | None = None      # as for a run
     format: str | None = None
+
+
+class SongLink(OneSong):
+    """Another place to get one song from (#41)."""
+    url: str = Field(max_length=MAX_LINE)
 
 
 class EmptyRemoved(BaseModel):

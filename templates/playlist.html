@@ -83,7 +83,7 @@
           {% if ignored %}
           <button class="btn btn-sm" type="button" data-do="again">Stop ignoring</button>
           {% else %}
-          <button class="btn btn-sm" type="button" data-do="again" data-run><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Try again</button>
+          <button class="btn btn-sm" type="button" data-again><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Try again</button>
           <button class="btn btn-sm btn-ghost" type="button" data-do="ignore">Ignore this song</button>
           {% endif %}
         </div>
@@ -300,14 +300,39 @@ document.getElementById('songs')?.addEventListener('submit', async e => {
     await redraw(row);
     toast(`“${title}” is downloaded from that link. A reset gets it from there again.`, '');
   } catch (err) {
-    const said = document.createElement('p');
-    said.className = 'bad';
-    said.setAttribute('role', 'alert');
-    said.textContent = err instanceof TypeError ? 'Can’t reach the server. Check that the app is still running.' : err.message;
-    form.append(said);
+    sayWhy(form, err);
     button.disabled = field.readOnly = false;
     button.textContent = 'Download';
     field.focus();
+  }
+});
+
+function sayWhy(where, err) {
+  const said = document.createElement('p');
+  said.className = 'bad';
+  said.setAttribute('role', 'alert');
+  said.textContent = err instanceof TypeError ? 'Can’t reach the server. Check that the app is still running.' : err.message;
+  where.append(said);
+}
+
+// Look for one missing song now, without a run (#293).
+document.getElementById('songs')?.addEventListener('click', async e => {
+  const button = e.target.closest('[data-again]');
+  if (!button) return;
+  const row = button.closest('.song'), more = button.closest('.song-more'), title = titleOf(row);
+  button.disabled = true;
+  button.lastChild.textContent = 'Looking for it…';
+  more.querySelector(':scope > .bad')?.remove();
+  try {
+    await post('/api/state/song/again', { folder: document.getElementById('songs').dataset.folder,
+      provider: row.dataset.provider, key: row.dataset.key, format: saved('format'), quality: saved('quality') });
+    await redraw(row);
+    toast(`“${title}” is downloaded.`, '');
+  } catch (err) {
+    sayWhy(more, err);
+    button.disabled = false;
+    button.lastChild.textContent = 'Try again';
+    button.focus();
   }
 });
 
@@ -319,7 +344,6 @@ document.getElementById('songs')?.addEventListener('click', async e => {
   button.disabled = true;
   try {
     await post('/api/state/song', { folder: document.getElementById('songs').dataset.folder, provider, key, do: button.dataset.do });
-    if ('run' in button.dataset) { await run(); button.disabled = false; return; }
     await redraw(row);
     toast(button.dataset.do === 'ignore' ? `“${title}” is ignored: runs leave it out, and it no longer counts.`
       : `“${title}” is back: the next run looks for it.`, '');

@@ -55,6 +55,7 @@ from src.site_guard import SafeHeaders, SiteGuard
 from src.songfile import MEDIA_TYPES, is_song
 from src.state import DONE, FAILED, IGNORED, PENDING, UNAVAILABLE, StateStore, playlist_key
 from src.tools import deno_path, spotdl_command, use_own_tools
+from src.try_again import RefusedError, StillMissingError
 from src.unlevel import Unleveller, levelled
 from src.utils import get_spotify_creds, provider_for
 from src.web_handler import SSELogHandler
@@ -64,6 +65,7 @@ from src.web_input import (
     JobRequest,
     LinksSave,
     LinksText,
+    OneSong,
     SongChoice,
     SongLink,
     Targets,
@@ -84,7 +86,7 @@ SHUTDOWN_SECONDS = 45
 # The running job's thread, for a server that is closing to wait for.
 _job_thread: threading.Thread | None = None
 _unleveller = Unleveller()
-_fetching = threading.Event()       # one song, from a link given for it on its playlist's page (#41)
+_fetching = threading.Event()       # one song by itself, from its row (#41, #293)
 _closing = threading.Event()
 
 
@@ -808,7 +810,7 @@ def _refuse_while_changing() -> None:
         # A run that starts now would load a half-written yt-dlp
         raise HTTPException(status_code=409, detail="yt-dlp is being updated. Try again in a minute.")
     if _fetching.is_set():
-        raise HTTPException(status_code=409, detail="A song is being downloaded from its own link. "
+        raise HTTPException(status_code=409, detail="A song is being downloaded by itself. "
                                                     "Try again in a minute.")
     if _unleveller.running:
         raise HTTPException(status_code=409, detail="Songs are being turned back to their own volume. "
@@ -897,6 +899,18 @@ def api_state_song_link(data: SongLink):
         url = song_link(data.url)
     except LinkError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    return _download_one(data, url)
+
+
+@app.post("/api/state/song/again")
+def api_state_song_again(data: OneSong):
+    """Look for one missing song again, at once and without a run (#293). Answers when it is
+    there, or with why it still isn't."""
+    return _download_one(data)
+
+
+def _download_one(data: OneSong, url: str = "") -> dict[str, bool]:
+    """From this link, or without one from wherever a run would look for it."""
     if problem := maintenance.cant_write(DEFAULT_OUTPUT):
         raise HTTPException(status_code=503, detail=problem)
     log = logging.getLogger("multi-mp3")
@@ -911,11 +925,21 @@ def api_state_song_link(data: SongLink):
             if not records:
                 raise HTTPException(status_code=404, detail="That song isn’t in this playlist any more. "
                                                             "Reload the page.")
-            run.use_link(records, data.key, url)
+            if url:
+                run.use_link(records, data.key, url)
+                return {"ok": True}
+            t = records[0].track(data.key) or {}
+            if t.get("status") == IGNORED or (t.get("status") == DONE and (path := records[0].file_path(t))
+                                              and path.is_file()):
+                raise HTTPException(status_code=404, detail="That song isn’t missing any more. Reload the page.")
+            run.try_again(records, data.key)
     except HTTPException:
         raise
+    except (RefusedError, StillMissingError) as e:
+        log.info(f"🔁 Tried one song again: {e}")
+        raise HTTPException(status_code=503 if isinstance(e, RefusedError) else 502, detail=str(e))
     except Exception as e:
-        log.warning(f"⚠️ Couldn't download a song from {url}: {e}")
+        log.warning(f"⚠️ Couldn't download a song{f' from {url}' if url else ''}: {e}")
         raise HTTPException(status_code=502, detail=what_went_wrong(e, url))
     finally:
         _fetching.clear()
@@ -927,7 +951,7 @@ def _report_track(t: dict[str, Any]) -> dict[str, Any]:
     # The words the app itself searches YouTube with.
     query = Want(title=t.get("title") or "", artists=artists).query
     return {
-        "index": t.get("index"), "title": t.get("title") or f"Track {t.get('index')}",
+        "key": t["key"], "index": t.get("index"), "title": t.get("title") or f"Track {t.get('index')}",
         "artists": artists, "status": t.get("status"), "error": t.get("error") or "", "query": query,
         "youtube_url": f"https://www.youtube.com/results?search_query={quote_plus(query)}",
         "soundcloud_url": f"https://soundcloud.com/search?q={quote_plus(query)}",
@@ -943,7 +967,7 @@ def _failed_report() -> list[dict[str, Any]]:
         if not bad:
             continue
         report.append({
-            "provider": s["provider"], "key": s["key"], "name": s["name"], "url": s["url"],
+            "provider": s["provider"], "key": s["key"], "name": s["name"], "url": s["url"], "folder": s["folder"],
             "tracks": [_report_track(t) for t in bad],
         })
     report.sort(key=lambda r: r["name"].lower())

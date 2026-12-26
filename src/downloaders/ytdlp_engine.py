@@ -368,7 +368,7 @@ STAGE_FIELD = "multimp3_stage"      # our own field in yt-dlp's file name templa
 SONG_ARTISTS = "multimp3_artists"   # and in a read_playlist's entry: the song's own artists, not an uploader
 
 # YouTube's stand-ins for videos it no longer shows: nothing to search for.
-_PLACEHOLDER = re.compile(r"^\[(?:deleted|private|unavailable) video\]$", re.I)
+PLACEHOLDER = re.compile(r"^\[(?:deleted|private|unavailable) video\]$", re.I)
 
 
 def _sentence(miss: str) -> str:
@@ -1033,7 +1033,7 @@ class YtDlpEngine:
                                  issued, queue)
             return
         assert pl.state is not None
-        pl.state.note(item.key, **self._song_meta(info))
+        pl.state.note(item.key, **self.song_meta(info))
         self.p.limiter.on_success()
         try:
             path = self._land(item, staged)
@@ -1127,7 +1127,7 @@ class YtDlpEngine:
             self._downloaded += 1
         return path
 
-    def _song_meta(self, info: dict[str, Any] | None) -> dict[str, Any]:
+    def song_meta(self, info: dict[str, Any] | None) -> dict[str, Any]:
         """What the source says the song is, beyond the upload's title."""
         info = info or {}
         meta: dict[str, Any] = {}
@@ -1291,7 +1291,7 @@ class YtDlpEngine:
         t = pl.state.track(item.key) or {}
         ms = t.get("duration_ms")
         want = wanted(self.provider, t, ms / 1000 if ms else None)
-        if not want.title or _PLACEHOLDER.match(want.title) or not plan_for(pl.state, t).name:
+        if not want.title or PLACEHOLDER.match(want.title) or not plan_for(pl.state, t).name:
             return False
         why = (f" is encrypted on {self.p.label} (DRM) —" if f.kind == "drm" else ":" if f.kind == "search"
                else f" isn't available on {self.p.label} —")

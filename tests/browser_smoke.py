@@ -27,7 +27,7 @@ from pathlib import Path
 
 from playwright.sync_api import Page, Playwright, Route, sync_playwright
 
-MADE_UP = "/api/state/song/link"      # one of its answers in here is a failure, on purpose
+MADE_UP = re.compile("/api/state/song/(link|again)$")      # some of their answers in here are failures, on purpose
 
 
 def _to_check(playlist: str, title: str, artist: str, length: int,
@@ -89,9 +89,9 @@ def watch(page: Page, base: str, problems: Problems) -> None:
     page.route("**/*", only_here)
     page.on("pageerror", lambda e: problems.add(f"script error: {e}"))
     page.on("console", lambda m: problems.add(f"console: {m.text}")
-            if m.type == "error" and MADE_UP not in m.location["url"] else None)
+            if m.type == "error" and not MADE_UP.search(m.location["url"]) else None)
     page.on("response", lambda r: problems.add(f"{r.status} for {r.url}")
-            if r.status >= 400 and MADE_UP not in r.url else None)
+            if r.status >= 400 and not MADE_UP.search(r.url) else None)
 
 
 def visit(page: Page, url: str, filled: str, problems: Problems) -> None:
@@ -493,6 +493,25 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     big_enough(page, "#failed-report .report-track a, #failed-report button", 44, problems)
     fits(page, problems)
     long_word(page, ".report-group h3", problems)
+    # One song looked for again, twice. The answers are made up: nothing here downloads
+    tries: list[dict[str, str]] = []
+
+    def one_song(route: Route) -> None:
+        tries.append(route.request.post_data_json)
+        route.fulfill(**({"status": 502, "json": {"detail": "There is nothing for it on YouTube."}}
+                         if len(tries) % 2 else {"json": {"ok": True}}))
+
+    page.route("**/api/state/song/again", one_song)
+    button = page.locator("#failed-report .as-link").nth(1)
+    button.press("Enter")
+    page.locator('#failed-report .why[role="alert"]', has_text="nothing for it on YouTube").wait_for()
+    fits(page, problems)
+    if not button.evaluate("b => b === document.activeElement && b.textContent === 'Try again'"):
+        problems.add("a song that is still missing can't be tried again from the same place")
+    button.press("Enter")
+    page.get_by_text("is downloaded.").wait_for()
+    if [set(t) >= {"folder", "provider", "key", "format"} and bool(t["key"]) for t in tries] != [True, True]:
+        problems.add(f"Try again asked for {tries}")
 
     problems.where = f"{view}, the matches to check"
     page.route("**/api/matches", lambda r: r.fulfill(json=MATCHES))
@@ -613,6 +632,12 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     if len(given) != 2 or given[0]["url"] != "https://youtu.be/dQw4w9WgXcQ" or not given[0]["key"]:
         problems.add(f"the link given for a song was sent as {given}")
     row.first.locator(".song-open").click()             # drawn again, so it is closed
+    row.first.get_by_role("button", name="Try again").click()
+    page.locator('.song-more > [role="alert"]', has_text="nothing for it on YouTube").wait_for()
+    fits(page, problems)
+    row.first.get_by_role("button", name="Try again").click()
+    page.get_by_text("is downloaded.").wait_for()
+    row.first.locator(".song-open").click()
     row.first.get_by_role("button", name="Ignore this song").click()
     page.get_by_text("is ignored: runs leave it out").wait_for()
     left, said = row.count(), page.locator("#meta").inner_text()

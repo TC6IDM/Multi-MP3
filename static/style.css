@@ -580,7 +580,7 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
 .report-track { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 3px 0; font-size: 0.88rem; }
 .report-track .why { color: var(--text-3); font-size: 0.8rem; flex-basis: 100%; padding-left: 40px; }
 .report-track .num { color: var(--text-3); width: 28px; text-align: right; }
-.report-track a { font-size: 0.82rem; }
+.report-track :is(a, .as-link) { font-size: 0.82rem; }
 
 /* ── History ── */
 
@@ -679,7 +679,7 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
 .another label { display: block; margin: 8px 0 4px; font: 600 0.88rem var(--font-ui); }
 .another > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .another input { flex: 1 1 230px; min-width: 0; }
-.another .bad { margin: 6px 0 0; color: var(--bad); font-size: 0.88rem; }
+.another .bad, .song-more > .bad { margin: 6px 0 0; color: var(--bad); font-size: 0.88rem; }
 .song-more .facts + .btn { margin-top: 10px; }
 .song-more .facts ~ div .another { margin-top: 12px; }
 .song-more .actions { display: flex; flex-wrap: wrap; gap: 8px; }

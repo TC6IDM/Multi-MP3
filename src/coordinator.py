@@ -24,7 +24,9 @@ from src.playlist_file import write_playlist
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import DEFAULT_SPEED, Lane, audio, effective, env_rate_override, lane, problems
 from src.state import DONE, FAILED, PlaylistState, StateStore
+from src.try_again import asked, look_for, note_failure
 from src.tui import DownloadProgress
+from src.utils import provider_for
 
 ENGINE_DOWNLOADERS: dict[str, type[AppleMusicDownloader | SoundCloudDownloader | YouTubeDownloader]] = {
     "youtube": YouTubeDownloader, "soundcloud": SoundCloudDownloader, "applemusic": AppleMusicDownloader,
@@ -98,13 +100,33 @@ class Coordinator:
     def use_link(self, records: list[PlaylistState], key: str, url: str) -> None:
         """Download one song from this link now, outside a run: the page's "Use another
         source" (#41). `records` are the playlist's, from this coordinator's store."""
+        self._settle(records, key, self.chosen.put(self.store, records[0], key, url))
+
+    def try_again(self, records: list[PlaylistState], key: str) -> None:
+        """Look for one missing song now, outside a run (src/try_again.py). Raises why it still isn't there."""
+        first = records[0]
+        link = str((first.track(key) or {}).get("chosen") or "")
+        try:
+            if link:
+                service = provider_for(link) or "youtube"
+                path = asked(service, self._limiter(service), lambda: self.chosen.put(self.store, first, key, link))
+            else:
+                path = self.chosen.place(self.store, first, key,
+                                         *look_for(first, key, self._link_engine, self._matcher()))
+        except Exception as e:
+            note_failure(records, key, e)
+            raise
+        self._settle(records, key, path)
+
+    def _settle(self, records: list[PlaylistState], key: str, path: Path) -> None:
+        """After one song was downloaded by itself: what a run does at its end."""
         first, *others = records
-        path = self.chosen.put(self.store, first, key, url)
         self.finisher.submit(first, key)
         self.finisher.close()       # its lyrics
         aac.close_helpers()
         t = first.track(key) or {}
-        same = {k: t[k] for k in ("match", "chosen", "tagged", "gain", "target", "lyrics") if k in t}
+        same = {k: t[k] for k in ("match", "chosen", "drm", "title", "track_title", "track_artist",
+                                "tagged", "gain", "target", "lyrics") if k in t}
         for st in others:           # one playlist saved under two links
             st.mark(key, DONE, file=path, **same)
         for st in records:
