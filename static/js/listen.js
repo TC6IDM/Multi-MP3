@@ -169,7 +169,9 @@ let queue = [];                 // and in the order it is played
 let at = -1;
 let mixed = false;
 let failures = 0;               // in a row
-let sliding = false;
+let sliding = null;             // the line that is being dragged
+let repeat = 'off';             // 'all' or 'one'
+const AHEAD = 50;               // of what comes next, how much is listed
 
 function shuffled(songs, first) {
   const rest = songs.filter((_, i) => i !== first);
@@ -199,10 +201,17 @@ function playNow() {
   showPlace();
 }
 function next() {
-  if (at + 1 >= queue.length) return;
-  at += 1;
+  if (at + 1 >= queue.length && repeat !== 'all') return;
+  at = (at + 1) % queue.length;
   playNow();
 }
+function ended() {
+  if (repeat !== 'one') { next(); return; }
+  audio.currentTime = 0;
+  audio.play().catch(() => {});
+}
+const REPEAT = { off: ['all', 'Repeat: off'], all: ['one', 'Repeat: everything'], one: ['off', 'Repeat: this song'] };
+function setRepeat(to) { repeat = to; showPlaying(); }
 // Back to the start of the song first, as every player does
 function previous() {
   if (audio.currentTime > 3 || at < 1) { audio.currentTime = 0; return; }
@@ -215,41 +224,115 @@ function showPlaying() {
   const song = queue[at];
   if (!song) return;
   $('player').hidden = false;
+  if ($('bar-title').textContent !== song.title) announce([song.title, song.artist].filter(Boolean).join(', '));
   setText($('bar-title'), song.title);
   setText($('bar-artist'), [song.artist, song.list.name].filter(Boolean).join(', '));
-  if ($('bar-cover').dataset.of !== song.list.folder) {
-    $('bar-cover').dataset.of = song.list.folder;
-    $('bar-cover').replaceChildren(coverOf(song.list));
+  setAttr($('bar-open'), 'aria-label', `Open the player: ${song.title}`);
+  setText($('full-title'), song.title);
+  setText($('full-artist'), song.artist);
+  setText($('full-list'), song.list.name);
+  setText($('full-place'), `${at + 1} of ${queue.length}`);
+  for (const box of [$('bar-cover'), $('full-cover')]) {
+    if (box.dataset.of === song.list.folder) continue;
+    box.dataset.of = song.list.folder;
+    box.replaceChildren(coverOf(song.list));
   }
-  setIcon($('bar-play').firstElementChild, audio.paused ? 'play' : 'pause');
-  setAttr($('bar-play'), 'aria-label', audio.paused ? 'Play' : 'Pause');
-  setAttr($('bar-shuffle'), 'aria-pressed', String(mixed));
-  $('bar-next').disabled = at + 1 >= queue.length;
+  const buttons = { toggle: [audio.paused ? 'play' : 'pause', audio.paused ? 'Play' : 'Pause'], repeat: [repeat === 'one' ? 'repeat-one' : 'repeat', REPEAT[repeat][1]] };
+  for (const button of document.querySelectorAll('[data-do]')) {
+    const [name, label] = buttons[button.dataset.do] || [];
+    if (name) { setIcon(button.firstElementChild, name); setAttr(button, 'aria-label', label); }
+    if (button.dataset.do === 'shuffle') setAttr(button, 'aria-pressed', String(mixed));
+    if (button.dataset.do === 'repeat') button.classList.toggle('on', repeat !== 'off');
+    if (button.dataset.do === 'next') button.disabled = at + 1 >= queue.length && repeat !== 'all';
+  }
+  drawQueue();
   markPlaying();
 }
+
+// What comes next. Only while somebody can see it, and only when it changed.
+let queueDrawn = [];
+function drawQueue() {
+  if (!$('full').open) { queueDrawn = []; return; }
+  const ahead = queue.slice(at + 1, at + 1 + AHEAD), rest = queue.length - at - 1 - ahead.length;
+  setText($('queue-rest'), rest ? `and ${plural(rest, 'more song')}` : ahead.length ? '' : repeat === 'all' ? 'Starts again from the first song' : 'This is the last song');
+  if (ahead.length === queueDrawn.length && ahead.every((s, i) => s === queueDrawn[i])) return;
+  queueDrawn = ahead;
+  $('queue').replaceChildren(...ahead.map((song, i) => {
+    const li = mk('li'), play = mk('button', 'track'), text = mk('span', 'track-text'), out = mk('button', 'icon-btn');
+    play.type = out.type = 'button';
+    play.dataset.ahead = out.dataset.ahead = i;
+    text.append(mk('b', '', song.title), mk('span', '', [song.artist, song.list.name].filter(Boolean).join(', ')));
+    play.append(coverOf(song.list), text);
+    out.append(icon('x'));
+    out.setAttribute('aria-label', `Take out ${song.title}`);
+    li.append(play, out);
+    return li;
+  }));
+}
+$('queue').addEventListener('click', e => {
+  const button = e.target.closest('button');
+  if (!button) return;
+  const i = Number(button.dataset.ahead), song = queue[at + 1 + i];
+  if (button.classList.contains('track')) { at += 1 + i; playNow(); return; }
+  queue.splice(at + 1 + i, 1);                // out of what plays now: the playlist and the file stay
+  asked.splice(asked.indexOf(song), 1);
+  showPlaying();
+  announce(`${song.title} taken out`);
+  const left = $('queue').querySelectorAll('.icon-btn');
+  (left[Math.min(i, left.length - 1)] || $('full-close')).focus();
+});
+
+// The whole screen. A dialog keeps the keyboard inside and gives it back after; a step in the
+// history, so a phone's Back closes it instead of leaving the page.
+if (history.state?.player) history.replaceState(null, '');
+function openFull() {
+  $('full').append(document.querySelector('.toasts'));       // or what they say is behind it
+  $('full').showModal();
+  history.pushState({ player: true }, '');
+  $('full').scrollTo(0, 0);
+  drawQueue();
+}
+$('bar-open').addEventListener('click', openFull);
+$('full-close').addEventListener('click', () => $('full').close());
+$('full').addEventListener('close', () => {
+  document.body.append(document.querySelector('.toasts'));
+  if (history.state?.player) history.back();
+});
+addEventListener('popstate', () => { if ($('full').open && !history.state?.player) $('full').close(); });
 function clock(seconds) {
   const s = Math.floor(seconds || 0);
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
 function showPlace() {
-  const long = Number.isFinite(audio.duration) ? audio.duration : 0, seek = $('bar-seek');
-  if (!sliding) {
-    seek.max = Math.floor(long);
-    seek.value = audio.currentTime;
+  const long = Number.isFinite(audio.duration) ? audio.duration : 0, now = sliding ? Number(sliding.value) : audio.currentTime;
+  for (const box of document.querySelectorAll('.seek')) {
+    const line = box.querySelector('input');
+    if (line !== sliding) {
+      line.max = Math.floor(long);
+      line.value = now;
+    }
+    line.disabled = !long;
+    setAttr(line, 'aria-valuetext', `${clock(now)} of ${clock(long)}`);
+    setText(box.firstElementChild, clock(now));
+    setText(box.lastElementChild, clock(long));
   }
-  const now = sliding ? Number(seek.value) : audio.currentTime;
-  seek.disabled = !long;
-  setAttr(seek, 'aria-valuetext', `${clock(now)} of ${clock(long)}`);
-  setText($('bar-now'), clock(now));
-  setText($('bar-long'), clock(long));
   setWidth($('bar-line'), long ? Math.round(now / long * 1000) / 10 : 0);
 }
-$('bar-seek').addEventListener('input', () => { sliding = true; showPlace(); });
-$('bar-seek').addEventListener('change', () => { audio.currentTime = Number($('bar-seek').value); sliding = false; showPlace(); });
+for (const line of document.querySelectorAll('.seek input')) {
+  line.addEventListener('input', () => { sliding = line; showPlace(); });
+  line.addEventListener('change', () => { audio.currentTime = Number(line.value); sliding = null; showPlace(); });
+  line.addEventListener('keydown', e => {
+    const step = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[e.key];     // a second at a time is no use
+    if (!step) return;
+    e.preventDefault();
+    audio.currentTime = Math.max(0, Math.min(Number(line.max), audio.currentTime + step));
+    showPlace();
+  });
+}
 for (const when of ['timeupdate', 'loadedmetadata', 'seeked']) audio.addEventListener(when, showPlace);
 for (const when of ['play', 'pause']) audio.addEventListener(when, showPlaying);
 audio.addEventListener('playing', () => { failures = 0; if (broken.delete(queue[at].url)) markPlaying(); });
-audio.addEventListener('ended', next);
+audio.addEventListener('ended', ended);
 
 // A run that puts a new song on top gives all the others another number, and their files another
 // name. A page that was open since then would call the whole library broken.
@@ -290,10 +373,8 @@ $('tracks').addEventListener('click', e => {
 $('shuffle-every').addEventListener('click', () => start(every, -1, true));
 $('play-list').addEventListener('click', () => start(shown, 0, false));
 $('shuffle-list').addEventListener('click', () => start(shown, -1, true));
-$('bar-play').addEventListener('click', toggle);
-$('bar-next').addEventListener('click', next);
-$('bar-prev').addEventListener('click', previous);
-$('bar-shuffle').addEventListener('click', () => setShuffle(!mixed));
+const DO = { toggle, next, previous, shuffle: () => setShuffle(!mixed), repeat: () => setRepeat(REPEAT[repeat][0]) };
+for (const button of document.querySelectorAll('[data-do]')) button.addEventListener('click', () => DO[button.dataset.do]());
 // Space plays and pauses, unless it types or presses something
 document.addEventListener('keydown', e => {
   if (e.code !== 'Space' || at < 0 || document.activeElement.closest('input, button, a')) return;

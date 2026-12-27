@@ -398,10 +398,44 @@ def listen(page: Page, base: str, problems: Problems, view: str) -> None:
     page.get_by_role("heading", name="GYM ROTATION").wait_for()
     page.get_by_role("button", name="Play", exact=True).first.click()
     page.wait_for_function(playing)
-    if page.locator(".track[aria-current] b").inner_text() != title.inner_text():
+    if page.locator("#tracks .track[aria-current] b").inner_text() != title.inner_text():
         problems.add("the row that plays isn't the one in the bar")
     fits(page, problems)
     big_enough(page, ".btn, .track, .player button", 44, problems)
+    page.locator("#bar-open").click()
+    full = page.get_by_role("dialog")
+    full.locator("#queue li").nth(49).wait_for()
+    if [full.locator(f"#{which}").inner_text() for which in ("full-place", "queue-rest")] != [
+            "1 of 82", "and 31 more songs"]:
+        problems.add(f"the open player says {full.inner_text()[:200]!r}")
+    fits(page, problems)
+    big_enough(page, "#full button, #bar-open", 44, problems)
+    out = full.locator("#queue b").nth(1).inner_text()
+    full.get_by_role("button", name=f"Take out {out}").first.click()
+    after = [full.locator("#queue b").nth(1).inner_text(), full.locator("#full-place").inner_text()]
+    if out == after[0] or after[1] != "1 of 81" or not page.evaluate("document.activeElement.closest('#queue')"):
+        problems.add(f"taking out {out!r} leaves {after}")
+    line = full.get_by_label("Place in the song")
+    line.press("ArrowRight")
+    line.press("ArrowRight")
+    page.wait_for_function("() => document.getElementById('audio').currentTime >= 10")
+    if not re.match(r"0:1\d of 0:30$", line.get_attribute("aria-valuetext") or ""):
+        problems.add(f"the line is read out as {line.get_attribute('aria-valuetext')}")
+    for said in ("Repeat: off", "Repeat: everything", "Repeat: this song"):
+        full.get_by_role("button", name=said).click()
+    page.evaluate("() => { document.getElementById('audio').currentTime = 29.5; }")        # and on to the next
+    page.wait_for_function("() => document.getElementById('full-place').textContent === '2 of 81'")
+    for _ in range(70):
+        page.keyboard.press("Tab")
+        if not page.evaluate("document.activeElement === document.body || !!document.activeElement.closest('#full')"):
+            problems.add("the keyboard leaves the open player")
+            break
+    page.keyboard.press("Escape")
+    page.wait_for_function("() => document.activeElement.id === 'bar-open' && !history.state")
+    page.locator("#bar-open").click()
+    page.go_back()                              # a phone's Back closes it, and stays on the playlist
+    full.wait_for(state="hidden")
+    page.get_by_role("heading", name="GYM ROTATION").wait_for()
     first = title.inner_text()
     page.get_by_role("button", name="Next song").click()
     page.wait_for_function("t => document.getElementById('bar-title').textContent !== t", arg=first)
@@ -412,26 +446,26 @@ def listen(page: Page, base: str, problems: Problems, view: str) -> None:
     if title.inner_text() != second:
         problems.add("going back changed the song")
     page.get_by_role("searchbox").fill("WINDOW")
-    page.locator(".track", has_text="Window").nth(3).click()
+    page.locator("#tracks .track", has_text="Window").nth(3).click()
     page.wait_for_function("t => document.getElementById('bar-title').textContent !== t", arg=second)
-    if "Window" not in title.inner_text() or page.locator(".track:not(:has-text('Window'))").count():
+    if "Window" not in title.inner_text() or page.locator("#tracks .track:not(:has-text('Window'))").count():
         problems.add(f"searching for window plays {title.inner_text()!r}")
     fits(page, problems)
     page.get_by_role("searchbox").fill("nothing is called this")
     page.locator("#listen-count", has_text="Nothing here is called").wait_for()
     page.get_by_role("searchbox").fill("")
     page.get_by_role("link", name="All songs").click()
-    page.locator(".track").nth(99).wait_for()
+    page.locator("#tracks .track").nth(99).wait_for()
     if page.evaluate("scrollY"):
         problems.add("All songs doesn't start at its top")
     page.evaluate("scrollTo(0, document.body.scrollHeight)")
-    page.locator(".track").nth(180).wait_for(state="attached")
+    page.locator("#tracks .track").nth(180).wait_for(state="attached")
     in_sight(page, problems, 25)
     # What really comes from the demo can't be played: skipped, and after three it stops
     page.unroute("**/api/files/**/download")
-    page.locator(".track").first.click()
+    page.locator("#tracks .track").first.click()
     page.locator("#errors .toast", has_text="3 songs in a row").wait_for()
-    if page.locator(".track .bad").count() != 3:
+    if page.locator("#tracks .track .bad").count() != 3:
         problems.add("the songs that won't play don't say so")
     # Five thousand of them
     many = [{"name": f"Mix {n}", "folder": f"Mix {n}", "cover": None, "pinned": False, "songs": [
@@ -1364,7 +1398,11 @@ def large_text(p: Playwright, channel: str, base: str, problems: Problems) -> No
         page.locator(".tile").first.wait_for()
         fits(page, problems)
         page.evaluate("() => { document.getElementById('player').hidden = false; location.hash = '#all'; }")
-        page.locator(".track").first.wait_for()
+        page.locator("#tracks .track").first.wait_for()
+        fits(page, problems)
+        play_silence(page)
+        page.locator("#tracks .track").first.click()
+        page.locator("#bar-open").click()
         fits(page, problems)
         problems.where = f"{width}px, text at 200%, a playlist's page"
         page.goto(f"{base}/playlist/GYM%20ROTATION")

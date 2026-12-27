@@ -20,25 +20,56 @@
 <div id="announcer" class="sr-only" role="status" aria-live="polite"></div>
 
 {# Before the songs, though it is drawn under them: from behind 5,000 buttons no keyboard gets to it #}
+{% macro seek() -%}
+<div class="seek">
+      <span class="num seek-now">0:00</span>
+      <input type="range" min="0" max="0" value="0" step="1" aria-label="Place in the song">
+      <span class="num seek-long">0:00</span>
+    </div>
+{%- endmacro %}
 <div class="player" id="player" role="region" aria-label="Player" hidden>
   <div class="bar-line" aria-hidden="true"><i id="bar-line"></i></div>
   <audio id="audio" preload="auto"></audio>
   <div class="bar-in">
-    <span id="bar-cover"></span>
-    <span class="track-text" aria-live="polite" aria-atomic="true"><b id="bar-title"></b><span id="bar-artist"></span></span>
-    <div class="bar-seek">
-      <span class="num" id="bar-now">0:00</span>
-      <input type="range" id="bar-seek" min="0" max="0" value="0" step="1" aria-label="Place in the song">
-      <span class="num" id="bar-long">0:00</span>
-    </div>
+    <button class="bar-open" id="bar-open" type="button" aria-haspopup="dialog">
+      <span id="bar-cover"></span>
+      <span class="track-text"><b id="bar-title"></b><span id="bar-artist"></span></span>
+    </button>
+    {{ seek() }}
     <div class="bar-buttons">
-      <button class="icon-btn wide-only" type="button" id="bar-shuffle" aria-label="Shuffle" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-shuffle"/></svg></button>
-      <button class="icon-btn wide-only" type="button" id="bar-prev" aria-label="Previous song"><svg class="icon" aria-hidden="true"><use href="#i-prev"/></svg></button>
-      <button class="icon-btn bar-play" type="button" id="bar-play" aria-label="Play"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button>
-      <button class="icon-btn" type="button" id="bar-next" aria-label="Next song"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
+      <button class="icon-btn wide-only" type="button" data-do="shuffle" aria-label="Shuffle" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-shuffle"/></svg></button>
+      <button class="icon-btn wide-only" type="button" data-do="previous" aria-label="Previous song"><svg class="icon" aria-hidden="true"><use href="#i-prev"/></svg></button>
+      <button class="icon-btn main-btn" type="button" data-do="toggle" aria-label="Play"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button>
+      <button class="icon-btn" type="button" data-do="next" aria-label="Next song"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
     </div>
   </div>
 </div>
+
+<dialog class="full" id="full" aria-labelledby="full-title">
+  <div class="full-head">
+    <button class="icon-btn" type="button" id="full-close" aria-label="Close the player"><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+    <span id="full-list"></span>
+    <span class="muted" id="full-place"></span>
+  </div>
+  <div class="full-play">
+    <div id="full-cover"></div>
+    <h2 id="full-title"></h2>
+    <p id="full-artist"></p>
+    {{ seek() }}
+    <div class="bar-buttons">
+      <button class="icon-btn" type="button" data-do="shuffle" aria-label="Shuffle" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-shuffle"/></svg></button>
+      <button class="icon-btn" type="button" data-do="previous" aria-label="Previous song"><svg class="icon" aria-hidden="true"><use href="#i-prev"/></svg></button>
+      <button class="icon-btn main-btn" type="button" data-do="toggle" aria-label="Play"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button>
+      <button class="icon-btn" type="button" data-do="next" aria-label="Next song"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
+      <button class="icon-btn" type="button" data-do="repeat" aria-label="Repeat: off"><svg class="icon" aria-hidden="true"><use href="#i-repeat"/></svg></button>
+    </div>
+  </div>
+  <div class="full-next">
+    <h2>Up next</h2>
+    <ul class="tracks" id="queue" role="list"></ul>
+    <p class="muted" id="queue-rest"></p>
+  </div>
+</dialog>
 
 <main id="main" class="has-player">
   <a class="back" id="listen-back" href="#" hidden><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>Listen</a>
