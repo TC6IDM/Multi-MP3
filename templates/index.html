@@ -15,6 +15,7 @@
   <div class="topbar-inner">
     {{ brand() }}
     <div id="run-status" class="run-status" data-state="idle" role="status"><span class="dot"></span><span id="run-status-label">Idle</span></div>
+    <a class="btn btn-sm to-listen" href="/listen"><svg class="icon" aria-hidden="true"><use href="#i-listen"/></svg>Listen</a>
     <nav class="tabs" role="tablist" aria-label="Sections">
       <button class="tab" role="tab" id="tab-links" aria-controls="panel-links" aria-selected="true">Links</button>
       <button class="tab" role="tab" id="tab-live" aria-controls="panel-live" aria-selected="false" tabindex="-1">Live</button>
@@ -377,6 +378,7 @@
   </form>
 </dialog>
 
+<script src="{{ own('js/helpers.js') }}" nonce="{{ nonce }}"></script>
 <script src="{{ own('js/common.js') }}" nonce="{{ nonce }}"></script>
 <script src="{{ own('js/links.js') }}" nonce="{{ nonce }}"></script>
 <script src="{{ own('js/live.js') }}" nonce="{{ nonce }}"></script>

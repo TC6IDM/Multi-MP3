@@ -367,6 +367,93 @@ def a_key_for_the_phone(page: Page, base: str, problems: Problems) -> None:
     page.locator("#key-text", has_text="There is no key now").wait_for()
 
 
+def play_silence(page: Page) -> None:
+    """The demo's songs are empty files, which nothing can play."""
+    sound = io.BytesIO()
+    with wave.open(sound, "wb") as w:
+        w.setparams((1, 2, 8000, 0, "NONE", ""))
+        w.writeframes(bytes(16000 * 30))
+    whole = sound.getvalue()
+
+    def song(route: Route) -> None:             # in parts, as the server does: without them nothing can be jumped in
+        start = int(re.sub(r"bytes=(\d+)-.*", r"\1", route.request.headers.get("range", "bytes=0-")))
+        route.fulfill(status=206, body=whole[start:], content_type="audio/wav", headers={
+            "accept-ranges": "bytes", "content-range": f"bytes {start}-{len(whole) - 1}/{len(whole)}"})
+
+    page.route("**/api/files/**/download", song)
+
+
+def listen(page: Page, base: str, problems: Problems, view: str) -> None:
+    """The page that plays everything: it goes on while you look around (#328)."""
+    problems.where = f"{view}, Listen"
+    playing = "() => !document.getElementById('audio').paused && document.getElementById('audio').currentTime > 0"
+    title = page.locator("#bar-title")
+    play_silence(page)
+    page.goto(f"{base}/#library")
+    page.get_by_role("link", name="Listen", exact=True).click()
+    page.locator(".tile").nth(7).wait_for()
+    fits(page, problems)
+    big_enough(page, ".btn, .tile, input[type=search]", 44, problems)
+    page.locator(".tile", has_text="GYM ROTATION").click()
+    page.get_by_role("heading", name="GYM ROTATION").wait_for()
+    page.get_by_role("button", name="Play", exact=True).first.click()
+    page.wait_for_function(playing)
+    if page.locator(".track[aria-current] b").inner_text() != title.inner_text():
+        problems.add("the row that plays isn't the one in the bar")
+    fits(page, problems)
+    big_enough(page, ".btn, .track, .player button", 44, problems)
+    first = title.inner_text()
+    page.get_by_role("button", name="Next song").click()
+    page.wait_for_function("t => document.getElementById('bar-title').textContent !== t", arg=first)
+    second = title.inner_text()
+    page.go_back()
+    page.locator(".tile").first.wait_for()
+    page.wait_for_function(playing)
+    if title.inner_text() != second:
+        problems.add("going back changed the song")
+    page.get_by_role("searchbox").fill("WINDOW")
+    page.locator(".track", has_text="Window").nth(3).click()
+    page.wait_for_function("t => document.getElementById('bar-title').textContent !== t", arg=second)
+    if "Window" not in title.inner_text() or page.locator(".track:not(:has-text('Window'))").count():
+        problems.add(f"searching for window plays {title.inner_text()!r}")
+    fits(page, problems)
+    page.get_by_role("searchbox").fill("nothing is called this")
+    page.locator("#listen-count", has_text="Nothing here is called").wait_for()
+    page.get_by_role("searchbox").fill("")
+    page.get_by_role("link", name="All songs").click()
+    page.locator(".track").nth(99).wait_for()
+    if page.evaluate("scrollY"):
+        problems.add("All songs doesn't start at its top")
+    page.evaluate("scrollTo(0, document.body.scrollHeight)")
+    page.locator(".track").nth(180).wait_for(state="attached")
+    in_sight(page, problems, 25)
+    # What really comes from the demo can't be played: skipped, and after three it stops
+    page.unroute("**/api/files/**/download")
+    page.locator(".track").first.click()
+    page.locator("#errors .toast", has_text="3 songs in a row").wait_for()
+    if page.locator(".track .bad").count() != 3:
+        problems.add("the songs that won't play don't say so")
+    # Five thousand of them
+    many = [{"name": f"Mix {n}", "folder": f"Mix {n}", "cover": None, "pinned": False, "songs": [
+        {"file": f"({i:04}) Song {i}.m4a", "title": f"Song {n}-{i}", "artist": "Kito"} for i in range(125)]}
+        for n in range(40)]
+    page.route("**/api/listen", lambda r: r.fulfill(json={"playlists": many}))
+    page.reload()
+    page.locator("#listen-count", has_text="5000 songs").wait_for()
+    page.get_by_role("link", name="Listen", exact=True).click()
+    spent = page.evaluate("""() => { const field = document.getElementById('find'), began = performance.now();
+        for (const words of ['s', 'so', 'song 3', 'song 39-1']) {
+            field.value = words; field.dispatchEvent(new Event('input')); document.body.offsetHeight; }
+        return (performance.now() - began) / 4; }""")
+    if spent > 250:
+        problems.add(f"with 5,000 songs each letter in the search takes {spent:.0f} ms")
+    page.route("**/api/listen", lambda r: r.fulfill(json={"playlists": []}))
+    page.goto(f"{base}/listen")
+    page.reload()
+    page.locator("#listen-empty", has_text="No songs here yet").wait_for()
+    page.unroute("**/api/listen")
+
+
 def the_player(page: Page, base: str, problems: Problems) -> None:
     """The bar says what plays and has room to jump along, and so has the lock screen (#325)."""
     page.add_init_script("""if (navigator.mediaSession) {
@@ -374,18 +461,7 @@ def the_player(page: Page, base: str, problems: Problems) -> None:
         window.lockScreen = {};
         lock.setActionHandler = (what, does) => { lockScreen[what] = does; button.call(lock, what, does); };
         lock.setPositionState = s => { lockScreen.place = s; place.call(lock, s); }; }""")
-    sound = io.BytesIO()                        # the demo's songs are empty files, which nothing can play
-    with wave.open(sound, "wb") as w:
-        w.setparams((1, 2, 8000, 0, "NONE", ""))
-        w.writeframes(bytes(16000 * 30))
-
-    def song(route: Route) -> None:             # in parts, as the server does: without them nothing can be jumped in
-        whole = sound.getvalue()
-        start = int(re.sub(r"bytes=(\d+)-.*", r"\1", route.request.headers.get("range", "bytes=0-")))
-        route.fulfill(status=206, body=whole[start:], content_type="audio/wav", headers={
-            "accept-ranges": "bytes", "content-range": f"bytes {start}-{len(whole) - 1}/{len(whole)}"})
-
-    page.route("**/api/files/**/download", song)
+    play_silence(page)
     page.goto(f"{base}/playlist/GYM%20ROTATION")
     page.get_by_role("button", name="Play all").click()
     page.wait_for_function("() => window.lockScreen.place?.duration > 29")
@@ -1280,6 +1356,13 @@ def large_text(p: Playwright, channel: str, base: str, problems: Problems) -> No
         for tab, filled in TABS.items():
             problems.where = f"{width}px, text at 200%, {tab}"
             visit(page, f"{base}/#{tab}", filled, problems)
+        problems.where = f"{width}px, text at 200%, Listen"
+        page.goto(f"{base}/listen")
+        page.locator(".tile").first.wait_for()
+        fits(page, problems)
+        page.evaluate("() => { document.getElementById('player').hidden = false; location.hash = '#all'; }")
+        page.locator(".track").first.wait_for()
+        fits(page, problems)
         problems.where = f"{width}px, text at 200%, a playlist's page"
         page.goto(f"{base}/playlist/GYM%20ROTATION")
         page.locator(".song-open").first.click()
@@ -1338,6 +1421,7 @@ def main() -> int:
                     watch(page, base, problems)
                     try:
                         look_around(page, base, problems, view)
+                        listen(page, base, problems, view)
                     except Exception as e:      # a button that isn't there: the other view still gets its turn
                         problems.add(re.sub(r"\s+", " ", str(e))[:400])
                     page.close()

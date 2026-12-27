@@ -105,6 +105,12 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 - **Browser:** allow notifications (System tab, or when you first press Download). You'll get one when a run finishes while the tab is in the background.
 - **Phone:** set `NOTIFY_URL` to an [ntfy](https://ntfy.sh) topic (`https://ntfy.sh/<your-topic>`, then subscribe to it in the ntfy app) or a Discord webhook URL. *System → Send a test* checks it works. Runs from the command line send one too.
 
+### Listen on your phone
+
+**Listen**, at the top of the page, plays everything that is downloaded: your playlists by their covers, all songs, and a search. The music goes on while you look around.
+
+On a phone the page has to be reachable first: start it with `./web.ps1 -Lan` (Docker: `WEB_BIND=0.0.0.0` in `.env`), set `WEB_USERNAME` and `WEB_PASSWORD`, and open `http://<your computer's address>:8080/listen` while the phone is on the same network. The songs stay on the computer, so it has to be on.
+
 ### Start a run from your iPhone
 
 A Shortcut on the phone can start a run of everything that is on in Links, and say how it goes.
@@ -124,7 +130,7 @@ The key can only do these two things. The page keeps a fingerprint of it, never 
 
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
-| `GET` | `/`, `/playlist/{name}` | The pages: the app, and one playlist |
+| `GET` | `/`, `/playlist/{name}`, `/listen` | The pages: the app, one playlist, and everything to listen to |
 | `GET` | `/api/status` | Running job, queue, tooling checks |
 | `GET` / `PUT` | `/api/links` | links.txt as text and as entries (with each playlist's sync state). `PUT` takes `{text}` or `{entries}` (`moved: true` on one that was dragged to its place), plus the `version` that `GET` gave: 409 if the file has changed since |
 | `POST` | `/api/links/restore` | Undo a removal: one of the `removed` that `PUT /api/links` answers with goes back to its place in the file |

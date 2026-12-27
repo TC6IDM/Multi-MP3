@@ -577,8 +577,10 @@ def test_the_failed_report_sends_the_search_links(client):
 
 def test_both_pages_share_the_head_and_have_every_icon_they_use(client):
     main, playlist = client.get("/").text, client.get("/playlist/My%20Playlist").text
+    listen = client.get("/listen").text
     assert '<div class="brand">' in main and '<a class="brand" href="/#library"' in playlist
-    for page in (main, playlist):
+    assert 'href="/listen"' in main and 'href="/#library"' in listen
+    for page in (main, playlist, listen):
         assert page.count('rel="icon"') == page.count("/static/style.css") == 1
         drawn = set(re.findall(r'id="i-([\w-]+)" viewBox', page))
         used = set(re.findall(r'href="#i-([\w-]+)"', page)) | set(re.findall(r"\bicon(?:\(|: )'([\w-]+)'", page))

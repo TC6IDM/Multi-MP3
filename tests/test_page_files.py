@@ -60,13 +60,17 @@ def test_an_update_under_a_running_server_changes_nothing(tmp_path):
 
 def test_the_scripts_dont_take_each_others_names():
     # They share them. Two of one name, and the second script doesn't run at all.
-    order = re.findall(r"own\('js/(\w+)\.js'\)", (web_app.templates_dir / "index.html").read_text(encoding="utf-8"))
-    assert order == ["common", "links", "live", "library", "history", "system", "start"]
-    names = []
-    for text in ((web_app.templates_dir / "_head.html").read_text(encoding="utf-8"),
-                 *((JS / f"{name}.js").read_text(encoding="utf-8") for name in order)):
-        names += re.findall(r"^(?:async )?(?:function|const|let|class) (\w+)", text, re.M)
-    assert len(names) > 200 and {n for n in names if names.count(n) > 1} == set()
+    for page, want, many in (
+            ("index", ["helpers", "common", "links", "live", "library", "history", "system", "start"], 200),
+            ("listen", ["helpers", "listen"], 60)):
+        html = (web_app.templates_dir / f"{page}.html").read_text(encoding="utf-8")
+        order = re.findall(r"own\('js/(\w+)\.js'\)", html)
+        assert order == want
+        names = []
+        for text in ((web_app.templates_dir / "_head.html").read_text(encoding="utf-8"),
+                     *((JS / f"{name}.js").read_text(encoding="utf-8") for name in order)):
+            names += re.findall(r"^(?:async )?(?:function|const|let|class) (\w+)", text, re.M)
+        assert len(names) > many and {n for n in names if names.count(n) > 1} == set()
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")

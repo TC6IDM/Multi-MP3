@@ -1,0 +1,71 @@
+{% from "_brand.html" import brand -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{% include "_head.html" %}
+<title>Listen · Multi-MP3</title>
+</head>
+<body class="listen">
+{% include "_icons.html" %}
+
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    {{ brand("/") }}
+    <a class="btn btn-ghost to-app" href="/#library"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>Downloads</a>
+  </div>
+</header>
+
+<div id="announcer" class="sr-only" role="status" aria-live="polite"></div>
+
+{# Before the songs, though it is drawn under them: from behind 5,000 buttons no keyboard gets to it #}
+<div class="player" id="player" role="region" aria-label="Player" hidden>
+  <div class="bar-line" aria-hidden="true"><i id="bar-line"></i></div>
+  <audio id="audio" preload="auto"></audio>
+  <div class="bar-in">
+    <span id="bar-cover"></span>
+    <span class="track-text" aria-live="polite" aria-atomic="true"><b id="bar-title"></b><span id="bar-artist"></span></span>
+    <div class="bar-seek">
+      <span class="num" id="bar-now">0:00</span>
+      <input type="range" id="bar-seek" min="0" max="0" value="0" step="1" aria-label="Place in the song">
+      <span class="num" id="bar-long">0:00</span>
+    </div>
+    <div class="bar-buttons">
+      <button class="icon-btn wide-only" type="button" id="bar-shuffle" aria-label="Shuffle" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-shuffle"/></svg></button>
+      <button class="icon-btn wide-only" type="button" id="bar-prev" aria-label="Previous song"><svg class="icon" aria-hidden="true"><use href="#i-prev"/></svg></button>
+      <button class="icon-btn bar-play" type="button" id="bar-play" aria-label="Play"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button>
+      <button class="icon-btn" type="button" id="bar-next" aria-label="Next song"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
+    </div>
+  </div>
+</div>
+
+<main id="main" class="has-player">
+  <a class="back" id="listen-back" href="#" hidden><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>Listen</a>
+  <h1 id="listen-heading" tabindex="-1">Listen</h1>
+  <div class="listen-tools" id="home-tools">
+    <input type="search" id="find" aria-label="Search your songs" placeholder="Search your songs" autocomplete="off" enterkeyhint="search">
+    <button class="btn btn-primary" type="button" id="shuffle-every"><svg class="icon" aria-hidden="true"><use href="#i-shuffle"/></svg>Shuffle everything</button>
+    <a class="btn" href="#all">All songs</a>
+  </div>
+  <div class="listen-tools" id="list-tools" hidden>
+    <button class="btn btn-primary" type="button" id="play-list"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Play</button>
+    <button class="btn" type="button" id="shuffle-list"><svg class="icon" aria-hidden="true"><use href="#i-shuffle"/></svg>Shuffle</button>
+  </div>
+  <p class="listen-count" id="listen-count" hidden></p>
+  {# The roles are for VoiceOver, which takes a list without its dots for no list at all #}
+  <ul class="tiles" id="tiles" role="list"></ul>
+  <ul class="tracks" id="tracks" role="list"></ul>
+  <div id="more"></div>
+  <div class="empty" id="listen-empty">Loading…</div>
+</main>
+
+<div class="toasts">
+  <div id="errors" role="alert"></div>
+  <div id="toasts" aria-live="polite"></div>
+</div>
+
+<script src="{{ own('js/helpers.js') }}" nonce="{{ nonce }}"></script>
+<script src="{{ own('js/listen.js') }}" nonce="{{ nonce }}"></script>
+</body>
+</html>

@@ -16,7 +16,8 @@ ROOT = Path(__file__).parent.parent
 HTML = (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
 # In the order the page loads them
 SCRIPTS = re.findall(r"own\('js/(\w+)\.js'\)", HTML)
-PAGE = "\n".join([HTML, *((ROOT / "static" / "js" / f"{name}.js").read_text(encoding="utf-8") for name in SCRIPTS)])
+PAGE = "\n".join([HTML, *((ROOT / "static" / "js" / f"{name}.js").read_text(encoding="utf-8")
+                          for name in [*SCRIPTS, "listen"])])
 NODE = shutil.which("node")
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node")
@@ -56,6 +57,27 @@ def test_the_time_left_of_a_steady_run():
     assert minutes_left(steady + "for (let i = 1; i <= 20; i++) songEnded(p, s(300 + i * 5));"
                                  "return min(timeLeft(p, s(400), 60))") == 5
     assert minutes_left(steady + "return timeLeft(p, s(300), 0)") is None
+
+
+def test_a_song_is_found_by_any_of_its_words_and_without_its_accents():
+    songs = ("const songs = [['Café del Mar', 'Énergie 52', 'Trance'], ['Mar', 'Kito', 'Gym']]"
+             ".map(([title, artist, list]) => ({ title, words: plain(title + ' ' + artist + ' ' + list) }));")
+    for words, titles in (("cafe", ["Café del Mar"]), ("MAR gym", ["Mar"]), ("mar", ["Café del Mar", "Mar"]),
+                          ("energie  del", ["Café del Mar"]), ("nothing", [])):
+        assert run("plain", "found", script=f"{songs} return found(songs, {words!r}).map(s => s.title)") == titles
+
+
+def test_a_song_in_two_playlists_is_there_once():
+    songs = "[['One', 'Kito', 1], ['one', 'KITO', 2], ['Intro', '', 1], ['Intro', '', 2]]"
+    assert run("plain", "once", script=(
+        f"return once({songs}.map(([title, artist, list]) => ({{ title, artist, list }}))).map(s => [s.title, s.list])")
+    ) == [["One", 1], ["Intro", 1], ["Intro", 2]]
+
+
+def test_shuffled_keeps_every_song_and_starts_with_the_one_that_was_chosen():
+    every = list(range(50))
+    chosen, mixed = js("shuffled", [every, 7], [every, -1])
+    assert chosen[0] == 7 and sorted(chosen) == sorted(mixed) == every != mixed
 
 
 def test_nothing_is_said_before_there_is_enough_to_go_on():

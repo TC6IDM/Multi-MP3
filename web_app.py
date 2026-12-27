@@ -442,6 +442,12 @@ def index():
     return render_template("index.html")
 
 
+@app.get("/listen", response_class=HTMLResponse)
+def show_listen():
+    """Everything that is here, to play on a phone (#328)."""
+    return render_template("listen.html")
+
+
 @app.get("/playlist/{name:path}", response_class=HTMLResponse)
 def show_playlist(name: str):
     try:
