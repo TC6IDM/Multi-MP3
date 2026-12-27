@@ -4,8 +4,12 @@
 
 FROM python:3.13-slim AS base
 
+# Debian's ffmpeg can also play a video in a window, so it brings the drivers for a graphics
+# card: 190 MB, a fifth of the whole image, for a screen that isn't there. They are only
+# loaded when one opens, and nothing else misses them (#313). CI makes a song with it.
 RUN apt-get update && \
     apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools && \
+    dpkg --purge --force-depends $(dpkg-query -Wf '${Package} ' 'libllvm*' 'libz3-*' mesa-libgallium libgl1-mesa-dri) && \
     rm -rf /var/lib/apt/lists/*
 
 # Not root: on Linux everything it downloads would belong to root, and it reads files

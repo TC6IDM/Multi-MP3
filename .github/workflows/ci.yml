@@ -132,6 +132,15 @@ jobs:
             docker run --rm --entrypoint /opt/spotdl/bin/spotdl "$image" --version
             docker run --rm --entrypoint ffmpeg "$image" -version | head -1
             docker run --rm --entrypoint deno "$image" --version | head -1
+            echo "$(($(docker image inspect -f '{{.Size}}' "$image") / 1000000)) MB"
+            # The graphics drivers are taken out of it (#313): it still makes songs, measures and hears them
+            docker run --rm --entrypoint sh "$image" -ec '
+              cd /tmp
+              for song in "x.m4a -c:a aac" "x.mp3 -c:a libmp3lame"; do
+                ffmpeg -v error -f lavfi -i sine=440:d=3 ${song#* } "${song%% *}"
+                ffmpeg -hide_banner -nostats -i "${song%% *}" -af ebur128 -f null - 2>&1 | grep -q "Integrated loudness"
+                fpcalc "${song%% *}" | grep -q FINGERPRINT=
+              done'
           done
           docker run --rm multi-mp3-cli --help > /dev/null
       - name: Without a links.txt it refuses to start, and leaves no folder behind
