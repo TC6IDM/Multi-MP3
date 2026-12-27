@@ -54,8 +54,9 @@ export function measure(options = {}) {
   const clipperOf = el => { for (let e = el.parentElement; e && e !== de; e = e.parentElement) { const cs = getComputedStyle(e); if (/(auto|scroll)/.test(cs.overflowX + cs.overflowY)) return null; if (/(hidden|clip)/.test(cs.overflowX + cs.overflowY)) return e; } return null; };
   const fixedish = el => { for (let e = el; e && e !== de; e = e.parentElement) { const p = getComputedStyle(e).position; if (p === 'fixed' || p === 'sticky') return true; } return false; };
   const ownText = el => [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
-  // Rendered size: computed font-size times any scale the element is drawn at.
-  const drawnSize = el => { const fs = parseFloat(getComputedStyle(el).fontSize); const k = el.offsetHeight ? el.getBoundingClientRect().height / el.offsetHeight : 1; return fs * (k > 0.05 ? k : 1); };
+  // Rendered size: computed font-size times any scale the element is drawn at. offsetHeight is rounded
+  // to a whole pixel, so a difference of half a pixel or less is that rounding, not a scale.
+  const drawnSize = el => { const fs = parseFloat(getComputedStyle(el).fontSize); const h = el.getBoundingClientRect().height, o = el.offsetHeight; const k = o && Math.abs(h - o) > 0.5 ? h / o : 1; return fs * (k > 0.05 ? k : 1); };
   // Words scrolled or clipped out of sight inside a box (a message list, a tab strip) are not on screen.
   const clipBoxes = el => { const boxes = []; for (let e = el.parentElement; e && e !== de; e = e.parentElement) { const cs = getComputedStyle(e); if (!/visible/.test(cs.overflowX) || !/visible/.test(cs.overflowY)) boxes.push(e.getBoundingClientRect()); } return boxes; };
   const seen = (r, boxes) => boxes.every(b => r.right > b.left + 1 && r.left < b.right - 1 && r.bottom > b.top + 1 && r.top < b.bottom - 1);

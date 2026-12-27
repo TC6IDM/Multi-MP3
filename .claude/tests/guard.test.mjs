@@ -101,6 +101,21 @@ test('a sprint may merge only the outside PR, at the commit, that the owner said
   assert.equal(d(good, { branch: state.branch, state: sprint() }), 'deny', 'nobody said yes');
 });
 
+test('a yes for another repo\'s PR is good for that repo only (the owner, 2026-12-27)', () => {
+  const sha = 'a'.repeat(40);
+  const state = sprint({ pr: 70, outsideOk: [{ n: 39, merge: sha, repo: 'me/library' }, { n: 70, merge: sha, repo: 'me/library' }] });
+  const on = cmd => d(cmd, { branch: state.branch, state });
+  assert.equal(on(`gh pr merge 39 -R me/library --merge --match-head-commit ${sha}`), null);
+  assert.equal(on(`gh pr merge 39 --repo Me/Library --merge --match-head-commit ${sha}`), null);
+  assert.equal(on(`gh pr merge 70 -R me/library --merge --match-head-commit ${sha}`), null, 'the same number there is not the sprint\'s own');
+  for (const cmd of [
+    `gh pr merge 39 --merge --match-head-commit ${sha}`,              // this repo's #39
+    `gh pr merge 70 --merge --match-head-commit ${sha}`,              // the sprint's own
+    `gh pr merge 39 -R me/other --merge --match-head-commit ${sha}`,
+    `gh pr merge 39 -R me/library --merge`,
+  ]) assert.equal(on(cmd), 'deny', cmd);
+});
+
 test('other commands are left to the normal permission rules', () => {
   for (const cmd of ['git status', 'git log --oneline', 'npm test', '', '   ']) assert.equal(d(cmd), null, JSON.stringify(cmd));
 });
