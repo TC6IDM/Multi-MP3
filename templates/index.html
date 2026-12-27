@@ -269,6 +269,12 @@
   </div>
 
   <div class="sys-block">
+    <h2>Space</h2>
+    <p id="space-text" role="status">Counting…</p>
+    <dl id="space-facts" class="facts" hidden></dl>
+  </div>
+
+  <div class="sys-block">
     <h2>Removed songs</h2>
     <p id="removed-text">Loading…</p>
     <div id="removed-some" hidden>
@@ -2960,6 +2966,7 @@ async function loadSystem(check) {
   renderNotifyButton();
   loadLevelling();
   loadRemoved();
+  loadSpace();
 }
 // Is a newer Multi-MP3 out (#308)? It only tells: updating is up to the person
 async function loadApp() {
@@ -2988,6 +2995,21 @@ async function loadApp() {
   $('app-how').replaceChildren(how, ...commands.map(c => mk('code', '', c)));
   $('app-get').href = a.url;
   setText($('app-get').lastElementChild, a.kind === 'installer' ? `Get ${a.newest}` : `See ${a.newest} on GitHub`);
+}
+// How much space everything uses (#310). A big library on a slow disk takes a while to count
+let _spaceTimer = 0;
+async function loadSpace(again) {
+  clearTimeout(_spaceTimer);
+  let s;
+  try { s = await api('/api/system/space' + (again ? '?again=true' : '')); } catch (e) { setText($('space-text'), e.message); return; }
+  if (s.counting && !$('panel-system').hidden) _spaceTimer = setTimeout(loadSpace, 1500);
+  setText($('space-text'), s.counting ? 'Counting…' : 'What is in the songs’ folder. Removed songs and Housekeeping, below, can make room.');
+  const size = n => n && n < 1024 ** 2 ? 'under 1 MB' : fmtBytes(n);
+  const rows = !s.sizes ? [] : [['Songs', s.sizes.songs], ['Removed songs', s.sizes.removed],
+    ['Unfinished downloads', s.sizes.unfinished], ['Covers, records and caches', s.sizes.own]];
+  if (s.free !== null) rows.push(['Free on this disk', s.free]);
+  $('space-facts').replaceChildren(...rows.flatMap(([what, n]) => [mk('dt', '', what), mk('dd', 'num', size(n))]));
+  $('space-facts').hidden = !rows.length;
 }
 // Songs that left their playlists: how many, where, and which can go (#141)
 let removedSongs = null;
@@ -3030,6 +3052,7 @@ $('btn-empty-removed').addEventListener('click', async () => {
       ? ` ${plural(r.failed, 'song')} couldn’t be deleted. Close them in your player or CopyTrans, then try again.` : ''));
   } catch (e) { toast(e.message, 'bad'); }
   loadRemoved();
+  loadSpace(true);
 });
 let _levelTimer = 0;
 async function loadLevelling() {
@@ -3106,6 +3129,7 @@ $('btn-cleanup').addEventListener('click', async () => {
     out.className = 'result ok';
     setText(out, (r.removed ? `Removed ${plural(r.removed, 'file')}, freed ${fmtBytes(r.freed_bytes)}.` : 'Nothing to clean up.')
       + (r.busy ? ' A run is going on, so its files were left alone. Try again after it.' : ''));
+    loadSpace(true);
   } catch (e) { toast(e.message, 'bad'); }
 });
 function renderNotifyButton() {

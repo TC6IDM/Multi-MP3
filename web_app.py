@@ -47,6 +47,7 @@ from src import (
     new_version,
     playlist_page,
     removed,
+    space,
     spreadsheet,
     to_check,
 )
@@ -1132,6 +1133,15 @@ def api_update_ytdlp():
 def api_cleanup():
     busy = JobManager().is_running() or _fetching.is_set() or _unleveller.running
     return maintenance.cleanup(DEFAULT_OUTPUT, busy=busy)
+
+
+_space = space.Space()
+
+
+@app.get("/api/system/space")
+def api_space(again: bool = False):
+    """How much space the songs and the rest use, and what is free on their disk."""
+    return _space.look(DEFAULT_OUTPUT, again)
 
 
 @app.get("/api/system/removed")

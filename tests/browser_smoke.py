@@ -370,6 +370,7 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
 
     problems.where = f"{view}, removed songs"
     visit(page, f"{base}/#system", TABS["system"], problems)
+    page.locator("#space-facts dt", has_text="Unfinished downloads").wait_for()
     page.locator("#removed-text", has_text="left their playlists").wait_for()
     page.locator(".segmented label", has_text="1 year").click()
     page.locator("#btn-empty-removed", has_text="None that old").wait_for()
