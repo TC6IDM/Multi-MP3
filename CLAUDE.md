@@ -148,6 +148,7 @@ main.py / web_app.py
 | `setup.ps1` / `installer/` | Everything the app needs into its own folder (`.tools/`, both environments), and Inno Setup's wrapper around it for people without a terminal (#269). `installer.yml` builds, installs, updates and uninstalls it on a throwaway Windows, and after a merge into `main` its `release` job, the only one in the repo that may write, publishes it (#281). A new top-level file the app needs goes in `multi-mp3.iss` too (a test compares). Both propose `Documents\Multi-MP3` for the songs (`Music` where OneDrive has Documents); a set-up with a `.env` or a `downloads` folder keeps its own (#282). |
 | `src/desktop.py` | The server behind `tray.ps1`'s icon by the clock (#28). Stops when its standard input closes: Windows can't send Ctrl-C to a program without a window. That input is kept from the programs it starts, which would hang on it. |
 | `src/site_guard.py` | Refuses requests from other websites (Origin) and under names that aren't ours (Host), and puts the security headers on every answer. A page's own `<script>` needs `nonce="{{ nonce }}"`, and inline `on…=` handlers don't run. |
+| `src/shortcut_key.py` | The key an iPhone Shortcut starts a run with (#309): `/api/shortcut` and nothing else, which `BasicAuth` lets through because it asks for the key itself. Only the key's hash is kept, in `.web/shortcut-key.json`. |
 | `src/web_input.py` | The size of a request (1 MB) and the shape of each JSON body; a wrong one gets a 422 in a sentence. |
 | `src/notify.py` | ntfy / Discord ping on run end (`NOTIFY_URL`). |
 | `src/new_version.py` | System's first block (#308): is a newer release out, and the titles of the PRs in it. Asks GitHub at most once a day. The number only counts in an installed copy, where `installer.yml` writes it; a checkout asks git, Docker and other copies go by the date of their files. |
@@ -248,7 +249,7 @@ downloads/
 ├── .metadata/     playlist JSON
 ├── .icons/        cover art (Spotify: first song's art; engine: playlist thumbnail)
 ├── .errors/       spotdl --save-errors files
-└── .web/          jobs.json, pins.json, groups.json, links.txt.bak1-3 (before each save from the Links tab) + per-job input files (deleted when the job ends) + running-<id>.lock, one per run, so no other process cleans up after it (`src/in_use.py`)
+└── .web/          jobs.json, pins.json, groups.json, shortcut-key.json, links.txt.bak1-3 (before each save from the Links tab) + per-job input files (deleted when the job ends) + running-<id>.lock, one per run, so no other process cleans up after it (`src/in_use.py`)
 ```
 
 Folder names must stay byte-identical to what earlier versions produced, or a

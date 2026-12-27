@@ -14,7 +14,7 @@ import secrets
 import threading
 import time
 from collections import Counter
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any
@@ -49,6 +49,7 @@ from src import (
     pins,
     playlist_page,
     removed,
+    shortcut_key,
     space,
     spreadsheet,
     to_check,
@@ -62,7 +63,7 @@ from src.job_manager import QUEUE_LIMIT, Job, JobManager, job_status
 from src.layout import ICONS_DIR, REMOVED_DIR, WEB_DIR, web_file
 from src.match import Want
 from src.models import CODE_FAILED, PROVIDERS
-from src.notify import configured, notify, ping, run_end
+from src.notify import configured, notify, ping, run_end, run_summary
 from src.preview import Preview
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio, effective, problems
 from src.site_guard import SafeHeaders, SiteGuard
@@ -106,6 +107,7 @@ _job_thread: threading.Thread | None = None
 _unleveller = Unleveller()
 _fetching = threading.Event()       # one song by itself, from its row (#41, #293)
 _closing = threading.Event()
+_totals_now: Callable[[], dict[str, int]] | None = None        # the running job's songs, counted
 
 
 def _stop_for_good() -> None:
@@ -186,6 +188,9 @@ class BasicAuth:
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] == "lifespan":
             await self.app(scope, receive, send)
+            return
+        if scope["type"] == "http" and scope.get("path") == shortcut_key.ADDRESS:
+            await self.app(scope, receive, send)        # asks for its own key (#309)
             return
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
         given = headers.get("authorization", "")
@@ -353,6 +358,7 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
     its first download: the job stayed "running" until a restart, with every
     later run queued behind it (#148).
     """
+    global _totals_now
     mgr = JobManager()
     job_id = job.job_id
 
@@ -380,9 +386,11 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
         coord = Coordinator(output_dir, logger, client_id, client_secret, speed=job.speed,
                             quality=job.quality, format=job.format, progress=WebProgress(bus),
                             cancel_event=mgr.cancel_event)
+        _totals_now = coord.totals
         try:
             exit_code = coord.process_all(input_file, job.providers)
         finally:
+            _totals_now = None
             totals, advice, changes = coord.totals(), coord.advice, coord.changes()
     except Exception as e:
         exit_code = CODE_FAILED
@@ -676,6 +684,80 @@ def api_create_job(data: JobRequest):
         "links": grouped,
         "total_links": len(links),
     }
+
+
+# ── From a Shortcut on the iPhone (src/shortcut_key.py) ──────────────
+
+async def _wrong_key(request: Request) -> PlainTextResponse | None:
+    """The refusal, unless the request has the key. As slow as a wrong password."""
+    given = request.headers.get("authorization", "")
+    if given:
+        fits: bool = await run_in_threadpool(shortcut_key.fits, DEFAULT_OUTPUT, given)
+        if fits:
+            return None
+        await asyncio.sleep(WRONG_LOGIN_SECONDS)
+    return PlainTextResponse("Multi-MP3 doesn't know this key. Make a new one on its System tab.", 401)
+
+
+def _how_it_goes() -> str:
+    """The run that is going, or the last one, in a sentence. Counts only, never a name."""
+    mgr = JobManager()
+    if mgr.is_running():
+        counts = _totals_now() if _totals_now is not None else {}
+        failed = f", {counts['failed']:,} failed" if counts.get("failed") else ""
+        return (f"Downloading: {counts['done']:,} of {counts['total']:,} songs{failed}." if counts.get("total")
+                else "Downloading: reading the playlists.")
+    job = mgr.last_ended()
+    if job is None:
+        return "Nothing has run yet."
+    title, text = run_summary(job.status, job.to_dict())
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(job.finished_at or job.started_at))
+    said = title.removeprefix("Multi-MP3: ").capitalize()
+    return f"Last run, {when}: {said}. {text}"
+
+
+@app.post("/api/shortcut", response_class=PlainTextResponse)
+async def api_shortcut_start(request: Request):
+    """Start a run of everything that is on in Links. Answers in a sentence, for the phone to show."""
+    if (refused := await _wrong_key(request)) is not None:
+        return refused
+    try:
+        made = await run_in_threadpool(api_create_job, JobRequest.model_validate({}))
+    except HTTPException as e:
+        return PlainTextResponse(str(e.detail), e.status_code)
+    if made["position"]:
+        return "It starts when the run that is going now is done."
+    if made["existing"]:
+        return f"Already running. {await run_in_threadpool(_how_it_goes)}"
+    n = made["total_links"]
+    return f"Started: {n} playlist{'' if n == 1 else 's'}."
+
+
+@app.get("/api/shortcut", response_class=PlainTextResponse)
+async def api_shortcut_ask(request: Request):
+    """How the run goes, or how the last one went, in a sentence."""
+    return await _wrong_key(request) or await run_in_threadpool(_how_it_goes)
+
+
+@app.get("/api/system/shortcut")
+def api_shortcut_key():
+    """When the key was made and last used. The key itself is shown once, when it is made."""
+    return shortcut_key.about(DEFAULT_OUTPUT)
+
+
+@app.post("/api/system/shortcut")
+def api_make_shortcut_key():
+    try:
+        key = shortcut_key.make(DEFAULT_OUTPUT)
+    except OSError as e:
+        raise HTTPException(status_code=503, detail=f"The key couldn't be saved: {e.strerror or e}") from e
+    return {"key": key, "address": shortcut_key.ADDRESS, **shortcut_key.about(DEFAULT_OUTPUT)}
+
+
+@app.delete("/api/system/shortcut")
+def api_forget_shortcut_key():
+    shortcut_key.forget(DEFAULT_OUTPUT)
+    return shortcut_key.about(DEFAULT_OUTPUT)
 
 
 # The last look at what a run would do (src/preview.py): one at a time, and gone with the server.

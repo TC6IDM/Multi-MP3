@@ -94,7 +94,7 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 | **Live** | The run in progress: one section per provider with its download rate or rate-limit countdown and, once five songs are through, about how long is left (from how fast this run really goes), one row per playlist, and every track's state (downloaded, downloading, to do, failed with the reason, unavailable). **Refreshing the page mid-run rebuilds all of it**, and other tabs or devices can watch the same run. The browser's own tab shows how far it is (`42% · Multi-MP3`, with a ring for an icon), and how it ended until you look. |
 | **Library** | Every playlist with its cover, progress, size and failures. **Resume**, **Retry failed**, **Reset**, search, sort (name, size, last change, failures), show one service, one group or only those with failures, **pin** the ones that matter most (they stay at the top, and go first among their service's playlists in every run), **Save as spreadsheet** (every song with its artist, playlist, service, status and link, as a CSV for Excel or Numbers), and **Failed tracks**: everything that couldn't be downloaded, why, and YouTube/SoundCloud search links to find it by hand. Click a playlist to play it in the browser. |
 | **History** | Past runs: result, tracks done/failed/left, speed, and how long they took. Open one to see, for each playlist, which songs were new, came from YouTube, failed, or left the playlist, with a **Retry failed** of its own. |
-| **System** | Whether a newer Multi-MP3 is out and what is new in it, versions, a one-click **yt-dlp update**, light or dark (automatic follows the device), notifications, how much space everything uses, songs that left their playlists, and leftover cleanup. |
+| **System** | Whether a newer Multi-MP3 is out and what is new in it, versions, a one-click **yt-dlp update**, light or dark (automatic follows the device), notifications, a key to [start a run from your iPhone](#start-a-run-from-your-iphone), how much space everything uses, songs that left their playlists, and leftover cleanup. |
 
 **Starting a run while one is going queues it.** It starts automatically when the current one finishes, and you can drop it from *Up next* on the Live tab. Starting the same run twice gives you the one that is already there. Only one run downloads at a time on purpose: two at once would double the request rate the limiters manage.
 
@@ -104,6 +104,21 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 
 - **Browser:** allow notifications (System tab, or when you first press Download). You'll get one when a run finishes while the tab is in the background.
 - **Phone:** set `NOTIFY_URL` to an [ntfy](https://ntfy.sh) topic (`https://ntfy.sh/<your-topic>`, then subscribe to it in the ntfy app) or a Discord webhook URL. *System → Send a test* checks it works. Runs from the command line send one too.
+
+### Start a run from your iPhone
+
+A Shortcut on the phone can start a run of everything that is on in Links, and say how it goes.
+
+1. The phone has to reach the page: start it with `./web.ps1 -Lan` (Docker: `WEB_BIND=0.0.0.0` in `.env`), and set `WEB_USERNAME` and `WEB_PASSWORD` first. Open the page on your phone, at `http://<your computer's address>:8080`. If that works, the Shortcut will too.
+2. On the phone, go to **System → Start from your iPhone → Make a key**, and copy the key. It is shown only once.
+3. In the **Shortcuts** app, make a new Shortcut and add the action **Get Contents of URL**. The URL is `http://<your computer's address>:8080/api/shortcut`.
+4. Open the action's options with the arrow. Set **Method** to **POST**. Under **Headers**, add one called `Authorization` with the key as its text.
+5. Add the action **Show Notification**, showing **Contents of URL**. Name the Shortcut, and run it. The first time, the phone asks if it may connect to your computer.
+6. To ask how a run goes, make a second Shortcut the same way, with the Method left at **GET**.
+
+From there you can put it on the Home Screen, say its name to Siri, or let an Automation run it at a fixed time. The computer has to be on, and the phone on the same network.
+
+The key can only do these two things. The page keeps a fingerprint of it, never the key itself. **Take it back** on System ends it at once. It travels unencrypted, like the login, so use it on a network you trust.
 
 ### REST API
 
@@ -144,6 +159,8 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 | `GET` | `/api/system/space` | How much space the songs, removed songs, unfinished downloads and the rest use, and what is free. `?again=true` counts anew |
 | `GET` | `/api/system/removed` | What is in `_removed/`, and how much of it left over 30, 90 or 365 days ago |
 | `POST` | `/api/system/empty-removed` | Delete those: `{days: 30, 90 or 365}` |
+| `GET` / `POST` / `DELETE` | `/api/system/shortcut` | The key for an iPhone Shortcut: when it was made and last used / make a new one, answered once / take it back |
+| `POST` / `GET` | `/api/shortcut` | With that key as the `Authorization` header: start a run of everything that is on in Links / how it goes. Answers in one plain sentence |
 | `POST` | `/api/system/update-ytdlp`, `/api/system/cleanup`, `/api/system/remove-levelling`, `/api/system/test-notification` | Maintenance |
 | `GET` | `/api/files`, `/api/files/{path}/download`, `/api/files/{path}/tags`, `/api/covers/{name}` | File browser, song streaming, a song's tags in words, cover art |
 
@@ -406,6 +423,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── coordinator.py            # one lane per provider, all at once
 │   ├── state.py                  # per-playlist progress records
 │   ├── ratelimit.py              # shared adaptive rate limiter
+│   ├── shortcut_key.py           # the key an iPhone Shortcut starts a run with
 │   ├── reach.py                  # is the songs' folder there, and the internet
 │   ├── dedupe.py                 # download each track once, copy into other playlists
 │   ├── playlist_file.py          # the .m3u8 beside each playlist's folder

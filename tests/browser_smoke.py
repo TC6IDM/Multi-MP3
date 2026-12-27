@@ -344,6 +344,26 @@ def first_run(page: Page, base: str, problems: Problems) -> None:
         problems.add("the steps are back after they were closed")
 
 
+def a_key_for_the_phone(page: Page, base: str, problems: Problems) -> None:
+    """Shown once, and taken back (#309)."""
+    visit(page, f"{base}/#system", TABS["system"], problems)
+    page.get_by_role("button", name="Make a key").click()
+    field = page.get_by_label("Your new key")
+    field.wait_for()
+    if not (key := field.input_value()).startswith("mm3_") or not page.evaluate(
+            "document.activeElement.id === 'key-value' && document.activeElement.selectionEnd > 40"):
+        problems.add(f"the new key {key[:4]!r}… isn't there to copy")
+    fits(page, problems)
+    big_enough(page, "#key-new button, #btn-key-make, #btn-key-drop", 44, problems)
+    page.reload()
+    page.locator("#key-text", has_text="It hasn’t been used yet").wait_for()
+    if field.is_visible() or field.input_value():
+        problems.add("a key is shown a second time")
+    page.get_by_role("button", name="Take it back").click()
+    page.locator("#confirm-ok").click()
+    page.locator("#key-text", has_text="There is no key now").wait_for()
+
+
 def a_tab_nobody_sees(page: Page, base: str, problems: Problems) -> None:
     """Hidden, a tab gives its stream back when two others have theirs, and goes on by asking (#306)."""
     asked = []
@@ -797,6 +817,7 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
             problems.add(f"after Undo with {undo} the keyboard isn't at the row")
 
     another_order(page, base, problems)
+    a_key_for_the_phone(page, base, problems)
     a_tab_nobody_sees(page, base, problems)
     visit(page, f"{base}/#links", TABS["links"], problems)
 

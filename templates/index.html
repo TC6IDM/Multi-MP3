@@ -277,6 +277,25 @@
   </div>
 
   <div class="sys-block">
+    <h2>Start from your iPhone</h2>
+    <p>With a key, a Shortcut on your phone can start a run and say how it goes, and nothing else. <a href="https://github.com/TC6IDM/Multi-MP3#start-a-run-from-your-iphone" target="_blank" rel="noopener">How to make the Shortcut</a>.</p>
+    <p id="key-text">Loading…</p>
+    <div id="key-new" class="key-new" hidden>
+      <label for="key-value">Your new key. It is shown only now, so copy it into the Shortcut before you leave this page.</label>
+      <div class="sys-actions">
+        <input id="key-value" type="text" readonly autocomplete="off" spellcheck="false">
+        <button id="btn-key-copy" class="btn" type="button">Copy</button>
+      </div>
+      <p id="key-address"></p>
+    </div>
+    <div class="sys-actions">
+      <button id="btn-key-make" class="btn" type="button">Make a key</button>
+      <button id="btn-key-drop" class="btn btn-ghost-danger" type="button" hidden>Take it back</button>
+      <span id="key-result" class="result" role="status"></span>
+    </div>
+  </div>
+
+  <div class="sys-block">
     <h2>Volume levelling</h2>
     <p id="level-text">Loading…</p>
     <div class="sys-actions">
@@ -3427,7 +3446,61 @@ async function loadSystem(check) {
   loadLevelling();
   loadRemoved();
   loadSpace();
+  loadKey();
 }
+// The key for a Shortcut on the iPhone (#309). The server keeps only its fingerprint
+let hasKey = false;
+function renderKey(k) {
+  hasKey = !!k.made;
+  setText($('key-text'), !hasKey ? 'There is no key now.'
+    : `There is a key, made ${fmtWhen(k.made)}. ${k.used ? `Last used ${fmtWhen(k.used)}.` : 'It hasn’t been used yet.'}`);
+  setText($('btn-key-make'), hasKey ? 'Make a new key' : 'Make a key');
+  $('btn-key-drop').hidden = !hasKey;
+}
+async function loadKey() {
+  try { renderKey(await api('/api/system/shortcut')); } catch (e) { setText($('key-text'), e.message); }
+}
+function showKey(key, address) {
+  $('key-value').value = key || '';
+  $('key-new').hidden = !key;
+  const here = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  setText($('key-address'), here
+    ? `The address for the Shortcut is the one your phone opens this page with, and then ${address}. “localhost” only works on this computer.`
+    : `The address for the Shortcut: ${location.origin}${address}`);
+}
+$('btn-key-make').addEventListener('click', async () => {
+  if (hasKey && !await confirmDialog({
+    title: 'Make a new key?', body: 'The one you have stops working at once. Put the new one in your Shortcut.', ok: 'Make a new key',
+  })) return;
+  setText($('key-result'), '');
+  try {
+    const k = await api('/api/system/shortcut', { method: 'POST' });
+    renderKey(k);
+    showKey(k.key, k.address);
+    $('key-value').focus();
+    $('key-value').select();
+  } catch (e) { toast(e.message, 'bad'); }
+});
+$('btn-key-copy').addEventListener('click', async () => {
+  const field = $('key-value');
+  field.focus();
+  field.select();
+  // A page over plain http, from another device, may not use the clipboard
+  let done = false;
+  try { await navigator.clipboard.writeText(field.value); done = true; } catch (_) { /* said below */ }
+  $('key-result').className = 'result' + (done ? ' ok' : '');
+  setText($('key-result'), done ? 'Copied.' : 'The key is selected: copy it from there.');
+});
+$('btn-key-drop').addEventListener('click', async () => {
+  if (!await confirmDialog({ title: 'Take the key back?', body: 'Your Shortcut can’t start a run any more. You can make a new key whenever you like.', ok: 'Take it back' })) return;
+  try {
+    renderKey(await api('/api/system/shortcut', { method: 'DELETE' }));
+    showKey('', '');
+    $('key-result').className = 'result ok';
+    setText($('key-result'), 'The key doesn’t work any more.');
+    $('btn-key-make').focus();          // the button that was pressed is gone
+  } catch (e) { toast(e.message, 'bad'); }
+});
 // Is a newer Multi-MP3 out (#308)? It only tells: updating is up to the person
 async function loadApp() {
   let a;

@@ -672,6 +672,9 @@ p + .run-playlist:not(:first-child) { padding-top: 12px; }
 #app-how code { display: block; width: fit-content; margin-top: 6px; }
 .removed-folders { list-style: none; margin: 8px 0 0; padding: 0; }
 .removed-folders li { display: flex; gap: 8px 16px; flex-wrap: wrap; justify-content: space-between; max-width: 64ch; padding: 6px 0; }
+.key-new { margin-bottom: 16px; }
+.key-new label { display: block; margin-bottom: 6px; }
+.key-new input { flex: 0 1 440px; min-width: 0; }
 .sys-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .result { font-size: 0.88rem; color: var(--text-2); }
 .result.ok { color: var(--ok); }
