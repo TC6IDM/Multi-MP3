@@ -546,6 +546,8 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
 @media (max-width: 1200px) { .lib-tools { justify-content: flex-end; max-width: 28rem; } }
 .lib-view { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
 .lib-view .btn { margin-left: auto; }
+.lib-view .btn + .btn { margin-left: 0; }
+.lib-view .btn[aria-pressed="true"] { background: var(--raised); color: var(--text); }
 .link-view { justify-content: flex-end; margin-bottom: 12px; }
 .link-view .btn { margin-left: 0; }
 .lib-view select { flex: 0 1 auto; min-width: 0; width: auto; cursor: pointer; }
@@ -554,6 +556,17 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
   display: grid; grid-template-columns: 48px minmax(0, 1fr) 200px 292px;
   align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line);
 }
+/* Where the cover was, so nothing moves */
+.lib-pick { display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--r-sm); cursor: pointer; }
+.lib-pick:hover { background: var(--hover); }
+.lib-pick input, .group-playlists input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.pick-bar {
+  position: sticky; bottom: 0; z-index: var(--z-run-bar);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  margin: 24px calc(-1 * var(--gutter)) 0; padding: 14px var(--gutter);
+  background: var(--bg); border-top: 1px solid var(--line);
+}
+.pick-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 .cover {
   width: 48px; height: 48px; border-radius: var(--r-sm); object-fit: cover;
   background: var(--raised); display: grid; place-items: center; color: var(--text-3);
@@ -675,7 +688,7 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
 .group-playlists label { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px; cursor: pointer; }
 .group-playlists label:hover { background: var(--hover); }
 .group-playlists label > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-.group-playlists input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.group-playlists input { flex: none; }
 .groups .add-error { margin: 0 0 16px; color: var(--bad); }
 #group-delete { margin-right: auto; }
 
@@ -801,6 +814,9 @@ main.has-player { padding-bottom: var(--player-room); --bar-room: var(--player-r
   #panel-library .lib-tools { grid-column: 1; grid-row: auto; margin-top: 8px; }
   .lib-row { grid-template-columns: 40px minmax(0, 1fr); gap: 6px 12px; padding: 10px 0; }
   .lib-row .cover { width: 40px; height: 40px; grid-row: span 2; align-self: start; }
+  .lib-pick { width: 44px; height: 44px; margin: -2px; grid-row: span 2; align-self: start; }
+  .pick-actions { margin-left: 0; width: 100%; }
+  .pick-actions .btn { flex: 1 1 auto; padding-inline: 8px; }
   .lib-row .progress { grid-column: 2; }
   .lib-row .lib-actions {
     grid-column: 1 / -1; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 4px; margin: -4px;
@@ -815,8 +831,9 @@ main.has-player { padding-bottom: var(--player-room); --bar-room: var(--player-r
   .match-row .btn { grid-area: 1 / 2 / span 3; }
   .lib-tools { width: 100%; max-width: none; justify-content: flex-start; margin-left: 0; }
   .lib-tools input[type="search"] { flex: 1 1 100%; width: auto; }
-  .lib-view select { flex: 1 1 0; }
-  .lib-view .btn { flex: 1 0 100%; }
+  .lib-view select { flex: 1 1 calc(50% - 4px); }
+  .link-view select { flex: 1 1 0; }
+  .lib-view .btn { flex: 1 1 auto; }
   .link-view .btn { flex: none; }
   .table thead { display: none; }
   .table tr { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }

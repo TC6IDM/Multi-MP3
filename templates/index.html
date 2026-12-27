@@ -205,9 +205,20 @@
     </select>
     <label for="lib-show" class="sr-only">Show</label>
     <select id="lib-show"></select>
+    <button id="btn-pick" class="btn btn-ghost" type="button" aria-pressed="false">Select</button>
     <a id="lib-csv" class="btn btn-ghost" href="/api/library.csv" download><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>Save as spreadsheet</a>
   </div>
   <div id="file-list"><p class="empty">Loading…</p></div>
+  <div id="pick-bar" class="pick-bar" role="group" aria-label="Selected playlists" hidden>
+    <strong id="pick-count" role="status"></strong>
+    <button id="pick-all" class="as-link" type="button">Select all shown</button>
+    <div class="pick-actions">
+      <button id="pick-run" class="btn" type="button">Run</button>
+      <button id="pick-retry" class="btn" type="button">Retry failed</button>
+      <button id="pick-reset" class="btn btn-ghost-danger" type="button">Reset</button>
+      <button id="pick-done" class="btn btn-ghost" type="button">Done</button>
+    </div>
+  </div>
 </section>
 
 <!-- ── History ── -->
@@ -620,6 +631,7 @@ function setRunStatus(state) {
   $('btn-cancel').disabled = state !== 'running';
   $('btn-cancel').hidden = !isBusy();         // with nothing to stop it only took the place of the result
   $('btn-reset-all').disabled = isBusy();
+  drawPicked();
   if (isBusy()) TAB.end = null;
   drawTab();
   renderStartButton();
@@ -1726,7 +1738,7 @@ async function launchJob(links, providers) {
     toast(r.existing ? `Already queued — starts after the current run (#${r.position} in line).`
       : `Queued at ${speedName(speed)} speed — starts after the current run (#${r.position} in line).`);
     pollStatus();
-    return;
+    return true;
   }
   attachToJob(r.job_id, { switchTab: true, links: r.links });
   // The button that was pressed is on a tab that is now hidden. Without this the
@@ -1734,6 +1746,7 @@ async function launchJob(links, providers) {
   $('live-heading').focus();
   if (r.existing) toast('This run is already going.');
   else toast(`Started ${plural(r.total_links, 'playlist')} at ${speedName(speed)} speed.`);     // read out as well
+  return true;
 }
 
 // ── Live: state ─────────────────────────────────────────────────────────
@@ -2588,7 +2601,7 @@ function renderLibrary() {
   drawLibrary(root);
   if (!back) return;
   const row = [...root.children].find(r => back.row && r.dataset.key === back.row);
-  const buttons = row ? [...row.querySelectorAll('button:not([disabled])')] : [];
+  const buttons = row ? [...row.querySelectorAll('button:not([disabled]), input')] : [];
   (buttons.find(b => b.dataset.act === back.what) || buttons[0] || $('library-heading')).focus();
 }
 // Sort and filter (#290), kept like the speed. The server sends the list by name, and
@@ -2626,6 +2639,54 @@ function drawViewChoices() {
   $('lib-view').hidden = !libItems.some(i => i.key);
   for (const el of [$('lib-sort'), select]) el.hidden = el.labels[0].hidden = libItems.length < 2;
 }
+// ── Several playlists at once (#294) ────────────────────────────────────
+
+let picking = false;
+const picked = new Set();       // "provider/key"
+let shownItems = [];
+function canPick(it) { return !!(it.key && it.url && !it.gone_at); }
+// Only what is on the screen: one that a search hides is never reset with the others
+function pickedItems() { return shownItems.filter(i => canPick(i) && picked.has(i.provider + '/' + i.key)); }
+function drawPicked() {
+  const items = pickedItems(), n = items.length;
+  $('pick-bar').hidden = !picking;
+  setAttr($('btn-pick'), 'aria-pressed', String(picking));
+  if (!picking) return;
+  setText($('pick-count'), n ? `${plural(n, 'playlist')} selected` : 'Nothing selected');
+  const all = shownItems.filter(canPick).length;
+  setText($('pick-all'), n && n === all ? 'Select none' : 'Select all shown');
+  $('pick-all').disabled = !all;
+  $('pick-run').disabled = !n;
+  $('pick-retry').disabled = isBusy() || !items.some(i => i.failed || i.unavailable);
+  $('pick-reset').disabled = isBusy() || !n;
+}
+function setPicking(on) {
+  picking = on;
+  picked.clear();
+  renderLibrary();
+  if (on) announce('Choose playlists in the list. The buttons for them are after it.');
+}
+function endPicking() { setPicking(false); $('btn-pick').focus(); }
+$('btn-pick').addEventListener('click', () => setPicking(!picking));
+$('pick-done').addEventListener('click', endPicking);
+$('panel-library').addEventListener('keydown', e => { if (e.key === 'Escape' && picking && e.target.type !== 'search') endPicking(); });
+$('pick-all').addEventListener('click', () => {
+  const all = shownItems.filter(canPick), none = pickedItems().length === all.length;
+  for (const i of all) picked[none ? 'delete' : 'add'](i.provider + '/' + i.key);
+  renderLibrary();
+});
+$('pick-run').addEventListener('click', () => launchOnce($('pick-run'), async () => {
+  const items = pickedItems();
+  if (await launchJob(items.map(i => i.url).join('\n'), [...new Set(items.map(i => i.provider))])) setPicking(false);
+}));
+$('pick-retry').addEventListener('click', () => launchOnce($('pick-retry'), async () => {
+  if (await retryAndRun(pickedItems().filter(i => i.failed || i.unavailable))) setPicking(false);
+}));
+$('pick-reset').addEventListener('click', () => {
+  const items = pickedItems();
+  resetProgress(items.map(i => ({ provider: i.provider, key: i.key })), items[0].name);
+});
+
 function drawLibrary(root) {
   root.textContent = '';
   drawViewChoices();
@@ -2633,6 +2694,9 @@ function drawLibrary(root) {
   const items = libraryView(libItems, libView.sort, libView.show, groupOf(libView.show.replace(/^group:/, '')))
     .filter(i => (i.name || '').toLowerCase().includes(q) || (i.folder || '').toLowerCase().includes(q));
   $('btn-reset-all').disabled = !libItems.some(i => i.key) || isBusy();
+  shownItems = items;
+  $('btn-pick').hidden = !picking && libItems.filter(canPick).length < 2;
+  drawPicked();
   if (!items.length) {
     const filtered = libView.show !== 'all';
     const said = mk('p', 'empty', q ? `No ${filtered ? 'shown ' : ''}playlists match that search. ` : libView.show.startsWith('group:') ? 'No playlist of this group is in the Library yet. ' : filtered ? 'No playlist has failures. ' : 'Nothing downloaded yet.');
@@ -2662,7 +2726,16 @@ function libraryRow(it) {
   row.dataset.key = `${it.provider || ''}/${it.key || it.folder}`;
   row.dataset.state = !it.key || it.gone_at ? 'pending' : it.left ? 'partial' : 'completed';
 
-  if (it.cover) {
+  if (picking && canPick(it)) {
+    const pick = mk('label', 'lib-pick'), box = mk('input'), id = it.provider + '/' + it.key;
+    box.type = 'checkbox';
+    box.dataset.act = 'pick';
+    box.checked = picked.has(id);
+    box.setAttribute('aria-label', `Select ${it.name}`);
+    box.addEventListener('change', () => { picked[box.checked ? 'add' : 'delete'](id); drawPicked(); });
+    pick.appendChild(box);
+    row.appendChild(pick);
+  } else if (it.cover) {
     const img = mk('img', 'cover');
     img.src = it.cover;
     img.alt = '';
@@ -2725,7 +2798,7 @@ function libraryRow(it) {
   row.appendChild(progress);
 
   const actions = mk('div', 'lib-actions');
-  if (it.key && it.url) {
+  if (it.key && it.url && !picking) {
     const go = mk('button', 'btn btn-sm', it.gone_at ? 'Check again' : it.left ? 'Resume' : 'Check for new');
     go.type = 'button';
     go.dataset.act = 'go';
@@ -2775,7 +2848,7 @@ async function retryAndRun(items) {
     toast(`Retrying ${plural(r.tracks, 'track')}.`);
   } catch (e) { toast(e.message, 'bad'); return; }
   const byProvider = [...new Set(items.map(i => i.provider))];
-  await launchJob(items.map(i => i.url).join('\n'), byProvider);
+  return launchJob(items.map(i => i.url).join('\n'), byProvider);
 }
 
 // Reset keeps the files: each one is replaced only once its re-download has
@@ -2789,7 +2862,7 @@ async function resetProgress(targets, name) {
     ? `The next run downloads ${songs.toLocaleString()} ${songs === 1 ? 'song' : 'songs'} (about ${fmtBytes(bytes)}) again and replaces the files you have. Each file stays until its replacement has fully downloaded.`
     : 'Nothing here is downloaded yet, so the next run only tries every song again.';
   const ok = await confirmDialog({
-    title: targets ? `Reset “${name}”?` : 'Reset every playlist?',
+    title: !targets ? 'Reset every playlist?' : targets.length > 1 ? `Reset ${plural(targets.length, 'playlist')}?` : `Reset “${name}”?`,
     body: cost,
     ok: 'Reset',
   });

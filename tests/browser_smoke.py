@@ -378,6 +378,53 @@ def group_of_playlists(page: Page, base: str, problems: Problems, view: str) -> 
         problems.add("a deleted group can still be chosen")
 
 
+def several_at_once(page: Page, base: str, problems: Problems, view: str) -> None:
+    """Playlists are chosen with the keyboard, and one run is asked for all of them (#294)."""
+    problems.where = f"{view}, several playlists"
+    visit(page, f"{base}/#library", TABS["library"], problems)
+    items = [i for i in page.request.get(f"{base}/api/library").json()["items"] if i["key"] and not i["gone_at"]]
+    failing = [i for i in items if i["failed"] or i["unavailable"]]
+    good = next(i for i in items if i not in failing)
+    page.get_by_role("button", name="Select", exact=True).press("Enter")
+    if not page.locator("#pick-retry").is_disabled() or page.locator('[data-act="reset"]').count():
+        problems.add("with nothing selected there is something to press")
+    for i in (*failing[:2], good):
+        page.get_by_role("checkbox", name=f"Select {i['name']}", exact=True).press("Space")
+    if (said := page.locator("#pick-count").inner_text()) != "3 playlists selected":
+        problems.add(f"three were selected, and it says {said!r}")
+    big_enough(page, ".lib-pick, #pick-bar button", 44, problems)
+    if (narrow := page.locator("#lib-sort").bounding_box()["width"]) < 120:
+        problems.add(f"the sort order can't be read: its box is {narrow:.0f}px wide")
+    fits(page, problems)
+    page.locator("#lib-search").fill(good["name"])      # what isn't on the screen isn't touched
+    page.locator("#pick-count", has_text="1 playlist selected").wait_for()
+    page.locator("#lib-search").fill("")
+    page.locator("#pick-reset").click()
+    page.get_by_role("dialog", name="Reset 3 playlists?").get_by_role("button", name="Cancel").click()
+    asked: list = []
+
+    def answer(route) -> None:
+        asked.append((route.request.url.rsplit("/", 1)[1], route.request.post_data_json))
+        route.fulfill(json={"tracks": 2, "status": "queued", "position": 1, "job_id": "x"})
+
+    for path in ("state/retry", "jobs"):
+        page.route(f"**/api/{path}", answer)
+    page.locator("#pick-retry").click()
+    page.locator("#pick-bar").wait_for(state="hidden")
+    page.unroute("**/api/state/retry")
+    page.unroute("**/api/jobs")
+    if ([what for what, _ in asked] != ["retry", "jobs"] or len(asked[0][1]["targets"]) != 2
+            or sorted(asked[1][1]["links"].split()) != sorted(i["url"] for i in failing[:2])):
+        problems.add(f"retrying two that failed asked for {asked}")
+    page.get_by_role("button", name="Select", exact=True).click()
+    page.get_by_role("button", name="Select all shown").press("Enter")
+    if page.locator("#pick-count").inner_text() != f"{len(items)} playlists selected":
+        problems.add("Select all shown doesn't select all")
+    page.keyboard.press("Escape")
+    if page.locator("#pick-bar").is_visible() or not page.evaluate("document.activeElement.id === 'btn-pick'"):
+        problems.add("Escape doesn't end it, or the keyboard lost its place")
+
+
 def sort_and_filter(page: Page, base: str, problems: Problems, view: str) -> None:
     """The Library in another order and with less in it, and still so after a reload (#290)."""
     problems.where = f"{view}, sorting the Library"
@@ -712,6 +759,7 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
 
     sort_and_filter(page, base, problems, view)
     group_of_playlists(page, base, problems, view)
+    several_at_once(page, base, problems, view)
 
     problems.where = f"{view}, the failed tracks"
     visit(page, f"{base}/#library", TABS["library"], problems)
