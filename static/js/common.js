@@ -26,6 +26,8 @@ function selectTab(name, focus) {
 }
 for (const t of TABS) $('tab-' + t).addEventListener('click', () => selectTab(t));
 window.addEventListener('hashchange', () => selectTab(location.hash.slice(1)));
+// Its address is #main, which is no tab: it went to Links from everywhere
+document.querySelector('.skip').addEventListener('click', e => { e.preventDefault(); document.querySelector('[role=tabpanel]:not([hidden])').focus(); });
 document.querySelector('.tabs').addEventListener('keydown', e => {
   const i = TABS.findIndex(t => $('tab-' + t).getAttribute('aria-selected') === 'true');
   const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[e.key];

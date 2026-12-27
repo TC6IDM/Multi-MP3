@@ -750,6 +750,9 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     for tab, filled in TABS.items():
         problems.where = f"{view}, {tab}"
         visit(page, f"{base}/#{tab}", filled, problems)
+        page.locator(".skip").press("Enter")
+        if (at := page.evaluate("() => [location.hash, document.activeElement.id]")) != [f"#{tab}", f"panel-{tab}"]:
+            problems.add(f"Skip to content goes to {at}")
         if page.locator(f"#tab-{tab}").get_attribute("aria-selected") != "true":
             problems.add("isn't the open tab")
 
