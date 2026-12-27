@@ -445,7 +445,7 @@ def index():
 @app.get("/listen", response_class=HTMLResponse)
 def show_listen():
     """Everything that is here, to play on a phone (#328)."""
-    return render_template("listen.html")
+    return render_template("listen.html", manifest="listen")       # added to a Home Screen, it opens here
 
 
 @app.get("/playlist/{name:path}", response_class=HTMLResponse)

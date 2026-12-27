@@ -61,6 +61,10 @@ def test_a_browser_can_install_the_page():
         size = "x".join(str(int.from_bytes(png[at:at + 4], "big")) for at in (16, 20))
         assert png[:4] == b"\x89PNG" and size == icon["sizes"], icon
     assert client.get("/static/icons/apple-touch-icon.png").status_code == 200
+    # Listen has an icon of its own, which opens there and not on Links (#330)
+    assert 'rel="manifest" href="/static/listen.webmanifest"' in client.get("/listen").text
+    listen = json.loads(client.get("/static/listen.webmanifest").text)
+    assert listen["start_url"] == listen["id"] == "/listen" and listen["icons"] == manifest["icons"]
 
 
 @pytest.mark.slow

@@ -111,6 +111,8 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 
 On a phone the page has to be reachable first: start it with `./web.ps1 -Lan` (Docker: `WEB_BIND=0.0.0.0` in `.env`), set `WEB_USERNAME` and `WEB_PASSWORD`, and open `http://<your computer's address>:8080/listen` while the phone is on the same network. The songs stay on the computer, so it has to be on.
 
+*Share → Add to Home Screen* on that page gives Listen an icon of its own. If the next song doesn't start there while the iPhone is locked, add it again with **Open as Web App** switched off (iOS 26): it then plays in Safari.
+
 ### Start a run from your iPhone
 
 A Shortcut on the phone can start a run of everything that is on in Links, and say how it goes.

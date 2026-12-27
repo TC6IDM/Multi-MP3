@@ -437,6 +437,17 @@ def listen(page: Page, base: str, problems: Problems, view: str) -> None:
     full.wait_for(state="hidden")
     page.get_by_role("heading", name="GYM ROTATION").wait_for()
     first = title.inner_text()
+    told = page.evaluate("() => { const m = navigator.mediaSession.metadata; return [m.title, m.artist, m.album]; }")
+    page.evaluate("() => lockScreen.seekto({ seekTime: 12 })")
+    page.wait_for_function("() => lockScreen.place.position >= 12 && lockScreen.place.duration > 29")
+    if [told[0], f"{told[1]}, {told[2]}"] != [first, page.locator("#bar-artist").inner_text()]:
+        problems.add(f"the lock screen says {told}, and {first!r} plays")
+    page.reload()                               # a phone does this by itself
+    page.wait_for_function("() => document.getElementById('audio').currentTime >= 11")
+    if title.inner_text() != first or not page.evaluate("document.getElementById('audio').paused"):
+        problems.add(f"opened again, {title.inner_text()!r} is there, and it was {first!r}")
+    page.locator(".bar-in").get_by_role("button", name="Play", exact=True).click()
+    page.wait_for_function("() => document.getElementById('audio').currentTime >= 12.5")
     page.get_by_role("button", name="Next song").click()
     page.wait_for_function("t => document.getElementById('bar-title').textContent !== t", arg=first)
     second = title.inner_text()

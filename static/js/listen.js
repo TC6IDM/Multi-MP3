@@ -63,13 +63,17 @@ function coverOf(list) {
   img.loading = 'lazy';
   return img;
 }
-function where() {
-  const at = location.hash.slice(1), cut = at.indexOf('/');
+const where = () => viewOf(location.hash.slice(1));
+function viewOf(at) {
+  const cut = at.indexOf('/');
   if (cut < 0) return { kind: at === 'all' ? 'all' : 'home', what: '' };
   let what = '';
   try { what = decodeURIComponent(at.slice(cut + 1)); } catch (_) { /* cut off half way */ }
   const kind = at.slice(0, cut);
   return { kind: kind === 'list' || (kind === 'find' && what.trim()) ? kind : 'home', what };
+}
+function songsOf({ kind, what }) {
+  return kind === 'list' ? lists.find(p => p.folder === what)?.songs || [] : kind === 'all' ? every : kind === 'find' ? found(every, what) : [];
 }
 function drawView() {
   const { kind, what } = where(), list = kind === 'list' ? lists.find(p => p.folder === what) : null;
@@ -86,7 +90,7 @@ function drawView() {
   if (atHome && $('find').value.trim() !== words.trim()) $('find').value = words;
   $('tiles').hidden = !atHome || Boolean(words);
 
-  shown = list ? list.songs : kind === 'all' ? every : words ? found(every, words) : [];
+  shown = songsOf({ kind, what });
   numbered = Boolean(list);
   const count = words && !shown.length ? `Nothing here is called “${words.trim()}”.` : plural(shown.length, 'song');
   $('listen-count').hidden = gone || !every.length || (atHome && !words);
@@ -172,19 +176,26 @@ let failures = 0;               // in a row
 let sliding = null;             // the line that is being dragged
 let repeat = 'off';             // 'all' or 'one'
 const AHEAD = 50;               // of what comes next, how much is listed
+let from = '';                  // the view it was started in
+let resumeAt = 0;               // a song from last time that nobody has pressed play on: where it was
+let waiting = false;
 
 function shuffled(songs, first) {
   const rest = songs.filter((_, i) => i !== first);
   for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
   return first >= 0 ? [songs[first], ...rest] : rest;
 }
-function start(songs, i, mix) {
-  if (!songs.length) return;
+function lineUp(songs, i, mix, view) {
   asked = songs.slice();
   mixed = mix;
   queue = mix ? shuffled(asked, i) : asked.slice();
   at = mix ? 0 : i;
+  from = view;
   failures = 0;
+}
+function start(songs, i, mix, view = location.hash.slice(1)) {
+  if (!songs.length) return;
+  lineUp(songs, i, mix, view);
   playNow();
 }
 function setShuffle(on) {
@@ -195,6 +206,8 @@ function setShuffle(on) {
   showPlaying();
 }
 function playNow() {
+  waiting = false;
+  resumeAt = 0;
   audio.src = queue[at].url;
   audio.play().catch(() => {});       // the 'error' and 'pause' events say what came of it
   showPlaying();
@@ -218,7 +231,7 @@ function previous() {
   at -= 1;
   playNow();
 }
-function toggle() { if (audio.paused) audio.play().catch(() => {}); else audio.pause(); }
+function toggle() { waiting = false; if (audio.paused) audio.play().catch(() => {}); else audio.pause(); }
 
 function showPlaying() {
   const song = queue[at];
@@ -247,7 +260,58 @@ function showPlaying() {
   }
   drawQueue();
   markPlaying();
+  showOnLockScreen(song);
 }
+
+// What the phone shows while it is locked, and a headset's buttons
+let locked = null;
+function showOnLockScreen(song) {
+  if (!('mediaSession' in navigator) || locked === song) return;
+  locked = song;
+  navigator.mediaSession.metadata = new MediaMetadata({ title: song.title, artist: song.artist, album: song.list.name,
+    artwork: song.list.cover ? [{ src: song.list.cover }] : [] });
+}
+function placeOnLockScreen() {
+  if (!navigator.mediaSession?.setPositionState || !Number.isFinite(audio.duration)) return;
+  navigator.mediaSession.setPositionState({ duration: audio.duration, playbackRate: audio.playbackRate, position: Math.min(audio.currentTime, audio.duration) });
+}
+if ('mediaSession' in navigator) {
+  const on = { play: () => { if (audio.paused) toggle(); }, pause: () => audio.pause(), previoustrack: previous, nexttrack: next,
+    seekto: e => { audio.currentTime = e.seekTime; } };
+  for (const [what, does] of Object.entries(on)) {
+    try { navigator.mediaSession.setActionHandler(what, does); } catch (_) { /* this browser has no such button */ }
+  }
+}
+for (const when of ['loadedmetadata', 'seeked', 'play', 'pause']) audio.addEventListener(when, placeOnLockScreen);
+
+// Where you were, for the next time the page is opened. A phone throws a page away whenever it likes.
+const songKey = s => [s.list.folder, s.title, s.artist].join('\n');
+let savedAt = 0;
+function remember() {
+  if (at < 0 || waiting) return;
+  savedAt = Date.now();
+  try { localStorage.setItem('mm3-listen', JSON.stringify({ from, song: songKey(queue[at]), at: audio.currentTime, mixed, repeat })); } catch (_) { /* private mode */ }
+}
+function pickUp() {
+  let was;
+  try { was = JSON.parse(localStorage.getItem('mm3-listen')); } catch (_) { /* private mode, or not ours */ }
+  if (!was || typeof was.from !== 'string') return;
+  const songs = songsOf(viewOf(was.from)), i = songs.findIndex(s => songKey(s) === was.song);
+  if (i < 0) return;                          // it isn't there any more
+  lineUp(songs, i, Boolean(was.mixed), was.from);
+  repeat = REPEAT[was.repeat] ? was.repeat : 'off';
+  waiting = true;                             // ready, and quiet until somebody presses play
+  resumeAt = Number(was.at) || 0;
+  audio.src = queue[at].url;
+  showPlaying();
+}
+audio.addEventListener('loadedmetadata', () => {
+  if (resumeAt && resumeAt < audio.duration - 5) audio.currentTime = resumeAt;
+  resumeAt = 0;
+});
+audio.addEventListener('timeupdate', () => { if (Date.now() - savedAt > 5000) remember(); });
+for (const when of ['pause', 'seeked']) audio.addEventListener(when, remember);
+addEventListener('pagehide', remember);
 
 // What comes next. Only while somebody can see it, and only when it changed.
 let queueDrawn = [];
@@ -337,11 +401,11 @@ audio.addEventListener('ended', ended);
 // A run that puts a new song on top gives all the others another number, and their files another
 // name. A page that was open since then would call the whole library broken.
 async function readAgain() {
-  const key = s => [s.list.folder, s.title, s.artist].join('\n'), was = queue[at].url;
+  const was = queue[at].url;
   try { await readLibrary(); } catch (_) { return false; }
-  const now = new Map(lists.flatMap(p => p.songs).map(s => [key(s), s]));
-  asked = asked.map(s => now.get(key(s)) || s);
-  queue = queue.map(s => now.get(key(s)) || s);
+  const now = new Map(lists.flatMap(p => p.songs).map(s => [songKey(s), s]));
+  asked = asked.map(s => now.get(songKey(s)) || s);
+  queue = queue.map(s => now.get(songKey(s)) || s);
   drawTiles();
   drawView();
   return queue[at].url !== was;
@@ -349,6 +413,7 @@ async function readAgain() {
 audio.addEventListener('error', async () => {
   const src = audio.src, song = queue[at];
   if (!song) return;
+  if (waiting) { at = -1; queue = []; $('player').hidden = true; markPlaying(); return; }     // from last time, and gone: say nothing
   if (Date.now() - readAt > 60000 && await readAgain() && audio.src === src) { playNow(); return; }
   if (audio.src !== src) return;              // somebody chose another one meanwhile
   broken.add(song.url);
@@ -370,7 +435,7 @@ $('tracks').addEventListener('click', e => {
   const i = Number(button.dataset.i);
   if (queue[at]?.url === shown[i].url && !audio.error) toggle(); else start(shown, i, mixed);
 });
-$('shuffle-every').addEventListener('click', () => start(every, -1, true));
+$('shuffle-every').addEventListener('click', () => start(every, -1, true, 'all'));
 $('play-list').addEventListener('click', () => start(shown, 0, false));
 $('shuffle-list').addEventListener('click', () => start(shown, -1, true));
 const DO = { toggle, next, previous, shuffle: () => setShuffle(!mixed), repeat: () => setRepeat(REPEAT[repeat][0]) };
@@ -395,6 +460,7 @@ function openPage() {
     }
     drawTiles();
     drawView();
+    pickUp();
   }).catch(e => {
     const again = mk('button', 'btn btn-sm', 'Try again');
     again.type = 'button';
