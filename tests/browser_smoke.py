@@ -180,6 +180,24 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
     page.route("**/api/jobs/demo-live/events", lambda r: r.fulfill(status=204, body=""))
     page.goto("about:blank")
     page.goto(f"{base}/#live")
+    page.wait_for_load_state("networkidle")     # or the first status comes in after the demo began, and ends it
+    # The same for a real run: Start pressed while an answer is on its way
+    state = page.evaluate("""async () => {
+        const real = window.fetch, late = [];
+        window.fetch = (url, o) => String(url).includes('/api/status')
+            ? new Promise(done => late.push(() => done(real(url, o)))) : real(url, o);
+        const poll = pollStatus();
+        attachToJob('demo-live');
+        late.forEach(answer => answer());
+        await poll;
+        window.fetch = real;
+        return runState;
+    }""")
+    if state != "running":
+        problems.add(f"an answer from before the run says it is {state}")
+    page.goto("about:blank")
+    page.goto(f"{base}/#live")
+    page.wait_for_load_state("networkidle")
     page.evaluate(script)
     status = page.evaluate("window.MMP_DEMO_STATUS")
     page.route("**/api/status", lambda r: r.fulfill(json=status))

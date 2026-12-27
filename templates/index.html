@@ -671,6 +671,7 @@ async function pollStatus() {
   let s;
   const asked = attachedJobId;
   try { s = await api('/api/status'); } catch (e) { lostServer(e); return; }
+  const before = attachedJobId !== asked;       // asked before this run began, so it knows nothing of it
   missed = 0;
   seenAt = new Date();
   $('offline').hidden = true;
@@ -693,6 +694,8 @@ async function pollStatus() {
       // A refreshed page, or the next queued job starting: replay its events.
       attachToJob(s.current_job_id, { switchTab: firstPoll && !START_TAB });
     }
+  } else if (before) {
+    // "Idle" over a run that had just started, until the next answer (CI, 2026-12-26)
   } else if (isBusy() || runState === 'offline') {
     // Finished while the stream was down; the History tab has the outcome.
     setRunStatus('idle');
@@ -702,7 +705,7 @@ async function pollStatus() {
   renderLastRun(s);
   // A page that was refreshed or asleep: show the last run again, while the server has its
   // log (#155). Not on an answer from before Start was pressed, which knows only the old one.
-  if (!s.running && s.last_job_id && s.last_job_id !== attachedJobId && attachedJobId === asked && !launching) {
+  if (!s.running && s.last_job_id && s.last_job_id !== attachedJobId && !before && !launching) {
     attachToJob(s.last_job_id, { past: true });
   }
   firstPoll = false;
