@@ -50,7 +50,11 @@ def rows(root: Path, files: Iterable[Path], records: list[PlaylistState]) -> lis
     for f in files:
         if not is_song(f):
             continue
-        row = Row("", path=f.relative_to(root).as_posix(), size=f.stat().st_size)
+        try:
+            size = f.stat().st_size
+        except FileNotFoundError:
+            continue                # a run has just given it another name
+        row = Row("", path=f.relative_to(root).as_posix(), size=size)
         if numbered := NUMBER_PREFIX.match(f.name):
             row.number = int(numbered.group(1))
         if row.path in tracks:

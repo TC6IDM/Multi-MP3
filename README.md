@@ -153,6 +153,7 @@ The key can only do these two things. The page keeps a fingerprint of it, never 
 | `DELETE` | `/api/groups` | Delete the group called `?name=…`; its playlists stay |
 | `PUT` | `/api/library/pin` | Pin a playlist, or unpin it: `{"provider": …, "key": …, "pinned": true}` |
 | `GET` | `/api/library.csv` | Every song on record, as a spreadsheet |
+| `GET` | `/api/listen` | Every playlist with the songs that are there, to play |
 | `GET` | `/api/report/failed`, `/api/report/failed.txt` | Everything that couldn't be downloaded, with search links |
 | `GET` | `/api/system`, `/api/system/levelling` | Versions and tools / how far "Remove levelling" is |
 | `GET` | `/api/system/app` | Whether a newer Multi-MP3 is out, what is new in it, and how this copy is updated |
@@ -442,6 +443,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── groups.py                 # Groups of playlists, to show or download by themselves
 │   ├── pins.py                   # Pinned playlists: on top, and first in a run
 │   ├── spreadsheet.py            # The library as a CSV
+│   ├── listening.py              # Every song that is there, to play on a phone
 │   ├── playlist_page.py          # The songs a playlist's page lists
 │   ├── preview.py                # What a run would do, worked out in a copy (--dry-run)
 │   ├── settings.py               # speed presets + environment overrides

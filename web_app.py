@@ -42,6 +42,7 @@ from src import (
     health,
     liked,
     link_check,
+    listening,
     loudness,
     maintenance,
     new_version,
@@ -1238,6 +1239,16 @@ def api_library_csv() -> Response:
     name = f"multi-mp3-library-{time.strftime('%Y-%m-%d')}.csv"
     return Response(spreadsheet.as_csv(StateStore(DEFAULT_OUTPUT)), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.get("/api/listen")
+def api_listen():
+    """Every playlist with its songs, to play (#327)."""
+    try:
+        found = listening.playlists(DEFAULT_OUTPUT)
+    except OSError as e:
+        raise HTTPException(status_code=503, detail="The folder with your songs can’t be reached.") from e
+    return {"playlists": [{**p, "cover": _cover_for(p["folder"], p["name"])} for p in found]}
 
 
 @app.get("/api/covers/{name}")
