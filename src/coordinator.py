@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-from src import aac, acoustid, health, lyrics, removed, run_report
+from src import aac, acoustid, health, lyrics, pins, removed, run_report
 from src.chosen import ChosenLinks
 from src.dedupe import DoneIndex
 from src.downloaders.applemusic import AppleMusicDownloader
@@ -232,7 +232,8 @@ class Coordinator:
             providers = list(PROVIDERS)
 
         links_by_provider = read_links(input_file, self.logger)
-        active = [(p, links_by_provider.get(p, [])) for p in providers if links_by_provider.get(p)]
+        active = [(p, pins.first(self.output_dir, p, links_by_provider[p]))
+                  for p in providers if links_by_provider.get(p)]
         if not active:
             self.logger.info("ℹ️ No links found for any provider")
             return 0

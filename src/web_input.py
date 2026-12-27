@@ -84,6 +84,11 @@ class Target(BaseModel):
     key: str
 
 
+class Pin(Target):
+    """A playlist to keep at the top, or not any more (#291)."""
+    pinned: bool
+
+
 class Targets(BaseModel):
     """Which playlists. None at all means every one, so a misspelled name mustn't pass for that."""
     model_config = ConfigDict(extra="forbid")

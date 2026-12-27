@@ -45,6 +45,7 @@ from src import (
     loudness,
     maintenance,
     new_version,
+    pins,
     playlist_page,
     removed,
     space,
@@ -78,6 +79,7 @@ from src.web_input import (
     LinksSave,
     LinksText,
     OneSong,
+    Pin,
     RemovedLink,
     SongChoice,
     SongLink,
@@ -367,7 +369,8 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
         # The link list rides on the first event so a page that connects (or
         # reconnects) later can lay out every playlist before replaying progress.
         bus.push(events.JOB_STARTED, job_id=job_id, speed=job.speed,
-                 links=_group_links(job.links, job.providers))
+                 links={p: pins.first(output_dir, p, links)
+                        for p, links in _group_links(job.links, job.providers).items()})
         input_file.parent.mkdir(parents=True, exist_ok=True)
         input_file.write_text("\n".join(job.links), encoding="utf-8")
         client_id, client_secret = get_spotify_creds(logger)
@@ -1050,6 +1053,7 @@ def api_library():
                } if DEFAULT_OUTPUT.is_dir() else {}
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
+    at_the_top = pins.pinned(DEFAULT_OUTPUT)
     for s in StateStore(DEFAULT_OUTPUT).summaries():
         folder = s.get("folder") or ""
         d = folders.get(folder)
@@ -1057,6 +1061,7 @@ def api_library():
         if d:
             seen.add(folder)
         items.append({**s, "files": files, "size_bytes": size, "has_folder": d is not None,
+                      "pinned": (s["provider"], s["key"]) in at_the_top,
                       "cover": _cover_for(folder, s.get("name") or "")})
     for name, d in folders.items():
         if name in seen:
@@ -1072,6 +1077,14 @@ def api_library():
             "total_files": sum(i["files"] for i in items),
             # Songs that left their playlist (kept, not deleted).
             "removed_files": len(left), "removed_bytes": sum(left)}
+
+
+@app.put("/api/library/pin")
+def api_pin(data: Pin):
+    """Keep a playlist at the top of the Library, and first in its service's part of a run."""
+    if not pins.pin(StateStore(DEFAULT_OUTPUT), data.provider, data.key, data.pinned):
+        raise HTTPException(status_code=404, detail="There is no such playlist any more. Reload the page.")
+    return {"pinned": data.pinned}
 
 
 @app.get("/api/library.csv")

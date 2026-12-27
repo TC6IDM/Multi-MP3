@@ -86,6 +86,9 @@ def test_the_library_sorted_and_filtered():
     assert [names(s) for s in ("name", "size", "changed", "failures")] == ["abcd", "bacd", "cadb", "cabd"]
     assert [names("name", s) for s in ("failed", "youtube", "spotify", "soundcloud")] == ["ac", "ad", "c", ""]
     assert names("changed", "youtube") == "ad" and names("made up") == "abcd"
+    items[3]["pinned"] = items[2]["pinned"] = True          # at the top in every order, and sorted among themselves
+    assert [names(s) for s in ("name", "size", "failures")] == ["cdab", "cdba", "cdab"]
+    assert names("name", "failed") == "ca"
 
 
 def test_the_percentage_in_the_tab():

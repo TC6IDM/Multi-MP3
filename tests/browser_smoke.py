@@ -314,6 +314,20 @@ def sort_and_filter(page: Page, base: str, problems: Problems, view: str) -> Non
     items = page.request.get(f"{base}/api/library").json()["items"]
     names = page.locator(".lib-row .lib-name")
     by_name = names.all_inner_texts()
+    # Pinned with the keyboard, which goes along to the top (#291)
+    big_enough(page, ".lib-pin", 44, problems)
+    last = by_name[-1]
+    for on in (True, False):
+        with page.expect_response(re.compile("/api/library/pin")):
+            page.get_by_role("button", name=f"Pin {last}", exact=True).press("Enter")
+        at = page.evaluate("[document.activeElement.ariaLabel, document.activeElement.ariaPressed]")
+        wanted = [last, *by_name[:-1]] if on else by_name
+        if at != [f"Pin {last}", str(on).lower()] or names.all_inner_texts() != wanted:
+            problems.add(f"pinned: {on}, and the list is {names.all_inner_texts()} with the keyboard on {at}")
+        if on:
+            visit(page, f"{base}/#library", TABS["library"], problems)
+            if names.first.inner_text() != last:
+                problems.add("a pinned playlist isn't on top any more after a reload")
     page.get_by_label("Sort playlists").select_option("Largest first")
     largest = [i["name"] for i in sorted(items, key=lambda i: -i["size_bytes"])]
     if names.all_inner_texts() != largest or largest == by_name:

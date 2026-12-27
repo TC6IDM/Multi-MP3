@@ -2457,7 +2457,7 @@ function libraryView(items, sort, show) {
   const failures = i => (i.failed || 0) + (i.unavailable || 0);
   const by = { size: i => i.size_bytes || 0, changed: i => i.key ? i.changed_at || 0 : -1, failures }[sort];
   const shown = items.filter(i => show === 'all' || (show === 'failed' ? failures(i) > 0 : i.provider === show));
-  return by ? shown.sort((a, b) => by(b) - by(a)) : shown;
+  return shown.sort((a, b) => !!b.pinned - !!a.pinned || (by ? by(b) - by(a) : 0));
 }
 const libView = { sort: 'name', show: 'all' };
 for (const name of Object.keys(libView)) {
@@ -2540,7 +2540,20 @@ function libraryRow(it) {
   const name = mk(it.has_folder ? 'a' : 'span', 'lib-name', it.name || it.folder);
   if (it.has_folder) name.href = '/playlist/' + encodeURIComponent(it.folder);
   name.title = name.textContent;        // a long one is cut
-  main.appendChild(name);
+  const head = mk('div', 'lib-head');
+  head.appendChild(name);
+  if (it.key) {
+    const pin = mk('button', 'icon-btn lib-pin');
+    pin.type = 'button';
+    pin.dataset.act = 'pin';
+    pin.appendChild(icon('pin'));
+    pin.setAttribute('aria-label', `Pin ${it.name}`);
+    pin.setAttribute('aria-pressed', String(!!it.pinned));
+    pin.title = it.pinned ? 'Pinned: at the top, and first in a run. Press to unpin' : 'Pin: at the top here, and first in a run';
+    pin.addEventListener('click', () => pinPlaylist(it));
+    head.appendChild(pin);
+  }
+  main.appendChild(head);
   const meta = mk('div', 'lib-meta');
   if (it.provider) meta.appendChild(mk('span', '', PROVIDER_BRANDS[it.provider]?.label || it.provider));
   if (it.gone_at) {
@@ -2602,6 +2615,20 @@ function libraryRow(it) {
   for (const b of actions.children) b.setAttribute('aria-label', `${b.textContent}: ${it.name}`);
   row.appendChild(actions);
   return row;
+}
+
+// The row moves, and the keyboard with it (renderLibrary). Shown at once, and put back
+// when it wasn't kept (#291).
+async function pinPlaylist(it) {
+  const pinned = !it.pinned;
+  it.pinned = pinned;
+  renderLibrary();
+  announce(pinned ? `${it.name} is pinned: at the top, and first in a run` : `${it.name} is no longer pinned`);
+  try { await api('/api/library/pin', { method: 'PUT', body: { provider: it.provider, key: it.key, pinned } }); } catch (e) {
+    it.pinned = !pinned;
+    renderLibrary();
+    toast(e.message, 'bad');
+  }
 }
 
 async function retryAndRun(items) {

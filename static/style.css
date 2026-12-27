@@ -558,6 +558,11 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
 .lib-name { font: 600 1rem var(--font-ui); color: var(--text); text-decoration: none; display: block;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-name:hover { text-decoration: underline; }
+.lib-head { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.lib-pin { flex: none; margin: -6px 0; }
+.lib-pin .icon { width: 16px; height: 16px; }
+.lib-pin[aria-pressed="true"] { color: var(--accent); }
+.lib-pin[aria-pressed="true"] .icon { fill: currentColor; }
 .lib-meta { display: flex; flex-wrap: wrap; gap: 2px 6px; font-size: 0.84rem; color: var(--text-3); }
 .lib-meta > :not(:last-child)::after { content: "·"; margin-left: 6px; color: var(--text-3); }
 .lib-meta .left { color: var(--warn); }
@@ -850,6 +855,7 @@ main.has-player { padding-bottom: var(--player-room); --bar-room: var(--player-r
   .add-link textarea { padding-block: 11px; }
   .run-old button { min-height: 44px; margin-block: -10px; }
   .icon-btn { width: 44px; height: 44px; }
+  .lib-pin { margin: -10px 0; }
   .chip, .segmented span { min-height: 40px; display: inline-flex; align-items: center; }
   .link-row .link-label { min-height: 44px; }
   .lane-toggle { min-height: 44px; }
