@@ -41,8 +41,11 @@ def _quit_with_input(server: uvicorn.Server, source: int) -> None:
 
 def log_to(path: Path) -> None:
     """What would be in the window: uvicorn's messages, and a run's."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handler = logging.handlers.RotatingFileHandler(path, maxBytes=1_000_000, backupCount=1, encoding="utf-8")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handler = logging.handlers.RotatingFileHandler(path, maxBytes=1_000_000, backupCount=1, encoding="utf-8")
+    except OSError:
+        return          # songs on a drive that isn't connected: the page opens all the same, and says so (#307)
     handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s"))
     logging.getLogger().addHandler(handler)
     logging.getLogger("uvicorn").propagate = True

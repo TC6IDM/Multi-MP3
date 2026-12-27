@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, urlparse
 
 from src.layout import ARCHIVE_DIR, STATE_DIR
 from src.models import NO_REASON, PROVIDERS
+from src.reach import folder_is_there
 from src.utils import write_safely
 
 PENDING = "pending"
@@ -111,6 +112,10 @@ class RecordError(Exception):
 
 class RecordSaveError(RecordError):
     """A record that couldn't be written: what happens from here on is forgotten."""
+
+
+class UnreachableError(RecordSaveError):
+    """The folder with the songs is gone for now: a network drive that dropped out."""
 
 
 def folder_key(folder: str) -> str:
@@ -480,17 +485,35 @@ class PlaylistState:
         """
         healed = 0
         with self._lock:
-            for t in self.data["tracks"].values():
-                if t.get("status") != DONE:
-                    continue
-                path = self.file_path(t)
-                if path is not None and not path.exists():
-                    t["status"] = PENDING
-                    t["file"] = ""
-                    healed += 1
+            done = [t for t in self.data["tracks"].values() if t.get("status") == DONE]
+            missing = [t for t in done if not self._has_file(t)]
+            if missing:
+                # Every file of a network drive that drops out looks deleted: the whole playlist
+                # would be fetched again (#307). So the drive has to be there, before and after.
+                self._must_be_there()
+                missing = [t for t in missing if not self._has_file(t)]
+                self._must_be_there()
+            for t in missing:
+                t["status"] = PENDING
+                t["file"] = ""
+                healed += 1
             if self._had is None:
                 self._had = {k for k, t in self.data["tracks"].items() if t.get("status") == DONE}
         return healed
+
+    def _has_file(self, t: dict[str, Any]) -> bool:
+        path = self.file_path(t)
+        try:
+            return path is None or path.exists()
+        except OSError:         # before Python 3.14 some of what a lost drive says gets through
+            return False
+
+    def _must_be_there(self) -> None:
+        """Raises UnreachableError when our own record can't be seen either."""
+        with suppress(OSError):
+            if folder_is_there(self.root) and (self.is_new or self.path.is_file()):
+                return
+        raise UnreachableError(f"couldn't reach the folder with your songs ({self.root})")
 
     def reset(self) -> None:
         """Forget every track's progress so the next run re-downloads it all.
@@ -551,6 +574,8 @@ class PlaylistState:
             try:
                 write_safely(self.path, data)
             except OSError as e:
+                if not folder_is_there(self.root):
+                    raise UnreachableError(f"couldn't reach the folder with your songs ({self.root})") from e
                 raise RecordSaveError(f"couldn't save the progress of {self.data.get('name') or self.key}: {e}") from e
             self.is_new = False
             self._saved_at = time.monotonic()

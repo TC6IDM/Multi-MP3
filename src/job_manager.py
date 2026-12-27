@@ -335,7 +335,7 @@ class JobManager:
                 job.total = int(counts.get("total", 0))
                 job.new = int(counts.get("new", 0))
                 job.changes = changes
-                job.finished_at = time.time()
+                job.finished_at = max(time.time(), job.started_at or 0)      # a clock set back during the run
                 self._current_job_id = None
                 finished = job
         self._save_history()

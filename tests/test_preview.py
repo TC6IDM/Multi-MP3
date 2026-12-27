@@ -3,6 +3,7 @@
 import json
 import os
 import time
+from pathlib import PureWindowsPath
 
 import pytest
 
@@ -166,12 +167,20 @@ def test_the_copy_has_names_and_dates_and_no_way_out(tmp_path):
 
 @pytest.mark.skipif(os.name != "nt", reason="only Windows drops the space")
 def test_a_folder_whose_name_ends_in_a_space_is_copied_as_it_is(tmp_path):
-    os.mkdir(f"\\\\?\\{tmp_path}\\Mine ")
-    with open(f"\\\\?\\{tmp_path}\\Mine \\(0001) A.mp3", "wb"):
+    mine = preview_module._exact(tmp_path) + "\\Mine "
+    os.mkdir(mine)
+    with open(f"{mine}\\(0001) A.mp3", "wb"):
         pass
     with copy_of(tmp_path) as copy:
         assert (copy / "Mine " / "(0001) A.mp3").is_file()
     assert not copy.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows has two forms for it")
+def test_songs_on_a_network_drive_are_found():
+    """Its copy came out empty, so every song was going to be downloaded (#307)."""
+    assert preview_module._exact(PureWindowsPath(r"C:\Songs")) == r"\\?\C:\Songs"
+    assert preview_module._exact(PureWindowsPath(r"\\nas\music\Songs")) == r"\\?\UNC\nas\music\Songs"
 
 
 def test_names_are_cut_for_the_real_folder(tmp_path, monkeypatch):

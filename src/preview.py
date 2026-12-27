@@ -74,8 +74,12 @@ class Plan:
 
 def _exact(path: Path) -> str:
     """The path as it is, for Windows: it drops the space that a folder's name ends
-    in, and stops at 260 characters."""
-    return f"\\\\?\\{path}" if os.name == "nt" else str(path)
+    in, and stops at 260 characters. A network drive's has its own form: without it the copy
+    was empty, and the preview said that every song would be downloaded (#307)."""
+    exact = str(path)
+    if os.name != "nt":
+        return exact
+    return "\\\\?\\UNC" + exact[1:] if exact.startswith("\\\\") else "\\\\?\\" + exact
 
 
 def _copy_names(real: str, copy: str, depth: int = 0) -> None:

@@ -52,8 +52,18 @@ from src.lanes import Planned, known_playlist, log_end, log_start, show_gone, ui
 from src.link_kinds import cant_read
 from src.links import once_each
 from src.match import Scored
-from src.models import CODE_CANCELLED, CODE_FAILED, CODE_GONE, CODE_OK, NO_REASON, PROVIDER_LABELS, LinkResult
+from src.models import (
+    CODE_CANCELLED,
+    CODE_FAILED,
+    CODE_GONE,
+    CODE_OK,
+    CODE_PARTIAL,
+    NO_REASON,
+    PROVIDER_LABELS,
+    LinkResult,
+)
 from src.playlist_file import write_playlist
+from src.reach import AWAY, BACK, Internet, disk_time, looks_offline
 from src.settings import Lane
 from src.state import DONE, FAILED, SETTLED, PlaylistState, StateStore
 from src.tidy import TidyReport, tidy_playlist
@@ -88,6 +98,8 @@ class _Link:
     chosen: list[str] = field(default_factory=list)     # to fetch from the link a person gave (src/chosen.py)
     stuck: set[str] = field(default_factory=set)    # their old file can't be moved: left alone
     refused: bool = False           # _prepare failed, so spotdl was stopped
+    before: dict[str, tuple[int, int]] | None = None    # the folder just before spotdl
+    offline: bool = False           # no internet: what isn't here is still to do
     # Set by spotdl
     exit_code: int = 1
     ended: float = 0
@@ -102,12 +114,14 @@ class _Link:
 class SpotifyLane:
     def __init__(self, downloader: SpotifyDownloader, cfg: Lane, output_dir: Path, logger: logging.Logger,
                  store: StateStore, progress: DownloadProgress, cancel: threading.Event,
-                 done_index: DoneIndex, finisher: Finisher, chosen: ChosenLinks | None = None) -> None:
+                 done_index: DoneIndex, finisher: Finisher, chosen: ChosenLinks | None = None,
+                 internet: Internet | None = None) -> None:
         self.downloader = downloader
         self.chosen = chosen
         self.cfg = cfg
         self.output_dir = output_dir
         self.logger = logger
+        self.internet = internet or Internet(logger)
         self.store = store
         self.progress = progress
         self.cancel = cancel
@@ -149,7 +163,10 @@ class SpotifyLane:
         try:
             if self.cancel.is_set():
                 code = CODE_CANCELLED
+            elif self.internet.is_away():
+                code = CODE_PARTIAL             # said already, and it is still to do
             else:
+                ln.started = disk_time(self.output_dir)
                 self.logger.info(f"\n{'=' * 60}")
                 self.logger.info(f"[SPOTIFY {index}/{total}] {url.split('?')[0]}")
                 known = known_playlist(self.store, PROVIDER, url)
@@ -250,6 +267,14 @@ class SpotifyLane:
     def _ask_spotdl(self, ln: _Link, answer: Callable[[list[dict[str, Any]]], dict[str, Any]]) -> None:
         began = time.monotonic()
         self._spotdl(ln, answer)
+        if self._never_listed(ln):
+            how = self.internet.outage(self.cancel)
+            if how == AWAY:
+                ln.offline = True
+                return
+            if how == BACK:
+                self._spotdl(ln, answer)
+                return
         # In the first real run one request to Spotify timed out, and all 67 songs were
         # searched for instead, one by one. An hour later spotdl listed them in 10 s (#285).
         if self._never_listed(ln) and spotdl_command() and not self._searched \
@@ -262,7 +287,7 @@ class SpotifyLane:
         songs on disk, so it's logged and the link is settled all the same."""
         try:
             self._ask_spotdl(ln, lambda songs: self._answer(ln, songs))
-            if self.cancel.is_set() or ln.refused:
+            if self.cancel.is_set() or ln.refused or ln.offline:
                 return
             if ln.st is not None:
                 self._recover(ln)
@@ -275,7 +300,7 @@ class SpotifyLane:
 
     def _from_links(self, ln: _Link) -> None:
         """The songs a person gave a link for (#41). spotdl was told to leave them out."""
-        if self.chosen is None or ln.st is None or ln.refused:
+        if self.chosen is None or ln.st is None or ln.refused or ln.offline:
             return
         emit = self._emit(ln)
         for t in filter(None, map(ln.st.track, ln.chosen)):
@@ -307,7 +332,7 @@ class SpotifyLane:
         else:
             ln.exit_code, ln.errors_file = self.downloader.download(
                 ln.url, on_progress=self._emit(ln), on_songs=answer)
-        ln.ended = time.time()
+        ln.ended = disk_time(self.output_dir)
         if ln.exit_code not in (0, 130, GONE):
             self.logger.warning(f"spotdl exited with code {ln.exit_code}")
 
@@ -326,8 +351,8 @@ class SpotifyLane:
     def _without_spotdl(self, ln: _Link) -> None:
         """spotdl never listed the songs. Spotify's own page does, and YouTube has them."""
         self.logger.warning(f"⚠️ spotdl couldn't read {ln.url.split('?')[0]}. "
-                            + ("" if ln.listed else "Reading Spotify's page and ")
-                            + "Searching YouTube for its songs instead")
+                            + ("Searching" if ln.listed else "Reading Spotify's page and searching")
+                            + " YouTube for its songs instead")
         try:
             songs = ln.listed or spotify_page.read_songs(ln.url)
         except (spotify_page.PageError, OSError) as e:
@@ -348,7 +373,7 @@ class SpotifyLane:
         ln.exit_code = 0            # from here on it is about the songs, not about spotdl
         by_key = {t["key"]: t for t in ln.tracks}
         self._search(ln, [(t.get("id") or "", t) for t in map(by_key.get, ln.todo) if t is not None])
-        ln.ended = time.time()
+        ln.ended = disk_time(self.output_dir)
 
     def _read(self, ln: _Link, songs: list[dict[str, Any]]) -> TidyReport:
         """The playlist's songs are known: bring its folder, record and files in line."""
@@ -379,6 +404,7 @@ class SpotifyLane:
         todo = [t for t in st.ordered() if t.get("status") not in SETTLED and t["key"] not in ln.stuck]
         ln.chosen = [t["key"] for t in todo if t.get("chosen") and self.chosen is not None]
         ln.todo = [t["key"] for t in todo if t["key"] not in ln.chosen]
+        ln.before = self.downloader.listing(ln.folder)
         # The first song's artwork stands for the playlist. Fetched at the end:
         # spotdl is waiting for this answer, and a slow picture took 15 s of it (#112).
         ln.cover_url = songs[0].get("cover_url") if songs and not (ln.searched and known) else None
@@ -462,6 +488,9 @@ class SpotifyLane:
         """Search YouTube for these songs, one after the other: (Spotify's id, track)."""
         if not targets:
             return
+        if self.internet.outage(self.cancel) == AWAY:
+            ln.offline = True
+            return
         # Same numbering as spotdl's {list-position} / {track-number}.
         padding = len(str(max((t["index"] for t in ln.tracks), default=0))) if ln.kind == "playlist" else 2
         emit = self._emit(ln)
@@ -495,6 +524,9 @@ class SpotifyLane:
             except SearchError as e:
                 found, why = None, str(e)
                 unanswered += 1
+                if looks_offline(why) and self.internet.outage(self.cancel) == AWAY:
+                    ln.offline = True
+                    break
             except DiskFullError as e:
                 msg = (f"🛑 {ln.name}: the disk with your songs on it is full ({e}). Make some room and run again: "
                        f"the other {len(targets) - i + 1} track(s) wait for that")
@@ -541,15 +573,16 @@ class SpotifyLane:
         if st is None:
             # No songs were listed (or spotdl ran without the handshake): no
             # record to settle, only its exit code to go on.
-            return CODE_CANCELLED if stopped else (CODE_OK if ln.exit_code == 0 else CODE_FAILED)
+            return (CODE_CANCELLED if stopped else CODE_PARTIAL if ln.offline
+                    else CODE_OK if ln.exit_code == 0 else CODE_FAILED)
         if ln.refused:
             # spotdl fetched nothing, so the record stands as it is; only what
             # was already moved out of its way has to go back.
             self.downloader.restore_stale(st, ln.folder, ln.tracks)
             return CODE_FAILED
 
-        self.downloader.reconcile(st, ln.folder, ln.tracks, ln.started, ln.errors_file,
-                                  completed=not stopped and ln.exit_code != 130,
+        self.downloader.reconcile(st, ln.folder, ln.tracks, ln.started, None if ln.offline else ln.errors_file,
+                                  completed=not stopped and ln.exit_code != 130 and not ln.offline, before=ln.before,
                                   check_truncation=stopped or ln.exit_code != 0, stuck=ln.stuck,
                                   written_since=ln.ended - 30 if stopped else 0, matches=ln.matches, reasons=ln.reasons)
         restored = self.downloader.restore_stale(st, ln.folder, ln.tracks)

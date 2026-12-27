@@ -63,6 +63,7 @@ from src.models import (
 from src.naming import plan_for
 from src.playlist_file import write_playlist
 from src.ratelimit import AdaptiveRateLimiter
+from src.reach import AWAY, NO_INTERNET, ONLINE, Internet, disk_time, folder_is_there, looks_offline
 from src.songfile import replace_file
 from src.state import (
     DONE,
@@ -72,6 +73,7 @@ from src.state import (
     PlaylistState,
     RecordSaveError,
     StateStore,
+    UnreachableError,
     key_for,
     read_legacy_archive,
 )
@@ -98,6 +100,7 @@ class Failure:
     # search       — its source has nothing to download (Apple Music): it was
     #                always going to be searched for on YouTube
     # full         — no room on the disk: the lane stops, and the track stays pending
+    # away         — the folder with the songs can't be reached: the same
     # cancelled    — Cancel was pressed mid-track; the track stays pending
     kind: str
     message: str
@@ -373,6 +376,7 @@ class _Track:
     miss: str = ""          # why the YouTube fallback didn't find it
     gone: Failure | None = None     # its source can't deliver it: only YouTube is left to ask
     ready: _Ready | None = None     # downloaded and finished: only its place is still taken
+    offline: bool = False   # the YouTube fallback couldn't be reached: no connection
     recheck: bool = False   # unavailable for RECHECK_DAYS: one request, to see if it still is
 
 
@@ -430,8 +434,10 @@ class YtDlpEngine:
                  done_index: DoneIndex | None = None,
                  finisher: Finisher | None = None,
                  matcher: YouTubeMatcher | None = None,
-                 chosen: Callable[[str, str], tuple[Path, dict[str, Any]]] | None = None) -> None:
+                 chosen: Callable[[str, str], tuple[Path, dict[str, Any]]] | None = None,
+                 internet: Internet | None = None) -> None:
         self.p = profile
+        self.internet = internet or Internet(logger)
         self.look_again = False         # ask for playlists that were gone, too
         # Tracks already downloaded for another playlist are copied, not fetched.
         self.done_index = done_index
@@ -564,7 +570,7 @@ class YtDlpEngine:
                 self.p.before_run(self)
             except Exception as e:
                 self.logger.warning(f"{self.p.label} setup step failed: {e}")
-        self.run_started = time.time()
+        self.run_started = disk_time(self.output_dir)       # compared with file times
 
     def plan(self, links: list[str], tell: Callable[[Planned], None]) -> None:
         """A dry run: each playlist as run() starts on it, and nothing downloaded.
@@ -696,6 +702,14 @@ class YtDlpEngine:
                     pl.gone = True
                     pl.error = f.message
                     return None
+                if f.kind == "error" and looks_offline(f.message):
+                    how = self.internet.outage(self._stop)
+                    if how == AWAY:
+                        pl.error = NO_INTERNET
+                        self._halt.set()
+                        return None
+                    if how != ONLINE:
+                        continue
                 attempts += 1
                 if f.kind == "error" and attempts < self.p.max_attempts:
                     self._log(pl, f"🔁 Couldn't read the playlist ({f.message[:150]}) — retrying")
@@ -1008,6 +1022,9 @@ class YtDlpEngine:
         A full disk used to end the workers one by one without a line in the
         log, or have a song that was already in place fetched again (#69).
         """
+        if isinstance(e, UnreachableError):
+            self._folder_away()
+            return
         if not self._halt.is_set():
             self._halt.set()
             self.logger.error(f"🛑 {self.p.label} stops here: it {e}. Is the disk full, or does another program "
@@ -1018,10 +1035,29 @@ class YtDlpEngine:
         no room for the song, so an error nobody knows is checked against the disk."""
         f = classify(e)
         if f.kind == "error":
+            if not folder_is_there(self.output_dir):
+                return Failure("away", f.message)
             with contextlib.suppress(OSError):
                 if shutil.disk_usage(self.output_dir).free < FULL_BELOW:
                     f.kind = "full"
         return f
+
+    def _folder_away(self) -> None:
+        """Stop the lane. A network drive dropped out: every song left would have failed
+        three times, and been written down as failed once the drive was back (#307)."""
+        if not self._halt.is_set():
+            self._halt.set()
+            self.logger.error(f"🛑 {self.p.label} stops here: the folder with your songs can't be reached "
+                              f"({self.output_dir}). Is its drive connected? Everything not downloaded yet is "
+                              f"still to do: run again once it is back.")
+
+    def _no_internet(self) -> bool:
+        """After a failure that looks like it: was it the connection? Waits for it a while,
+        and stops the lane if it doesn't come back."""
+        how = self.internet.outage(self._stop)
+        if how == AWAY:
+            self._halt.set()
+        return how != ONLINE
 
     def _disk_full(self, why: str) -> None:
         """Stop the lane. Every song left used to be downloaded three times into a full
@@ -1119,7 +1155,7 @@ class YtDlpEngine:
                 self._blocked(item, e, queue)
                 return
             f = self._failure(e)
-            if f.kind in ("cancelled", "full"):
+            if f.kind in ("cancelled", "full", "away") or looks_offline(f.message):
                 self._handle_failure(item, f, 0.0, queue)
                 return
             self._record_failure(item, f"The link chosen for it didn't work: {f.message}", breakage=False)
@@ -1132,6 +1168,9 @@ class YtDlpEngine:
         self._track_finished(item.pl)
 
     def _blocked(self, item: _Track, e: OSError, queue: _WorkQueue) -> None:
+        if not folder_is_there(self.output_dir):
+            self._handle_failure(item, Failure("away", str(e)), 0.0, queue)
+            return
         if disk_is_full(e):
             self._handle_failure(item, Failure("full", str(e)), 0.0, queue)
             return
@@ -1256,7 +1295,10 @@ class YtDlpEngine:
         pl = item.pl
         if f.kind == "full":
             self._disk_full(f.message)
-        if f.kind in ("cancelled", "full"):
+        if f.kind == "away":
+            self._folder_away()
+        if f.kind in ("cancelled", "full", "away") or (
+                f.kind == "error" and looks_offline(f.message) and self._no_internet()):
             queue.put(item, front=True)
             return
         limited = self._as_rate_limit(pl, f, issued)
@@ -1288,7 +1330,7 @@ class YtDlpEngine:
             self._track_finished(pl)
             return
         if f.kind in ("unavailable", "drm", "search"):
-            item.gone = f
+            item.gone, item.offline = f, False
             try:
                 found = self._from_youtube(item, f)
             except OSError as e:
@@ -1296,7 +1338,7 @@ class YtDlpEngine:
                 return
             if found:
                 return
-            if self._stopping():
+            if self._stopping() or (item.offline and self._no_internet()):
                 queue.put(item, front=True)   # stays to do, like any track Stop interrupts
                 return
             if found is None:
@@ -1381,8 +1423,11 @@ class YtDlpEngine:
             if isinstance(e, RecordSaveError) or (item.ready is not None and isinstance(e, OSError)):
                 raise           # found and downloaded: nothing to do with YouTube
             failure = self._failure(e)
+            item.offline = failure.kind == "error" and looks_offline(failure.message)
             if failure.kind == "full":
                 self._disk_full(failure.message)
+            elif failure.kind == "away":
+                self._folder_away()
             elif failure.kind != "cancelled":
                 item.miss = f"the YouTube match failed ({failure.message[:150]})"
                 self._log(pl, f"❌ #{item.index}: {item.miss}")

@@ -406,6 +406,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── coordinator.py            # one lane per provider, all at once
 │   ├── state.py                  # per-playlist progress records
 │   ├── ratelimit.py              # shared adaptive rate limiter
+│   ├── reach.py                  # is the songs' folder there, and the internet
 │   ├── dedupe.py                 # download each track once, copy into other playlists
 │   ├── playlist_file.py          # the .m3u8 beside each playlist's folder
 │   ├── naming.py                 # "(0001) Song.m4a", clean titles and tags

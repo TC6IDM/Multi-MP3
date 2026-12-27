@@ -109,6 +109,7 @@ main.py / web_app.py
 | `src/settings.py` | Speed and quality presets; `read_env` and the tables with every variable's default and range. |
 | `src/tools.py` | Finding the programs we run (`deno_path`, `spotdl_python`), and `subprocess_env`: what they see of our settings. |
 | `src/utils.py` | Logging, `write_safely`, `disk_is_full`, `clean_url` / `provider_for`. |
+| `src/reach.py` | Is the folder with the songs there, and the internet (#307)? A lost network drive isn't 5,000 deleted songs (`heal`, `UnreachableError`), an outage is waited for and said once for all lanes (`Internet`), and `disk_time` is the clock file times are in. |
 | `src/ratelimit.py` | Adaptive token bucket shared by all workers of a provider; AIMD + global cooldown. |
 | `src/dedupe.py` | Done-track index across all records; copy + retag into another playlist. Spotify's songs also go into SoundCloud and YouTube playlists (`find_song`, #50; `spotify_id` on the track), never the other way. |
 | `src/naming.py` | Clean titles, `(0001) Song.mp3` names, tags: `plan_for` a track. A title or artist typed on the playlist page (#295, `Coordinator.rename_song`) is `my_title` / `my_artist` on the track, beside the source's: names and tags go by it (`song_for`), searches by the source's, and matching a file by either. |

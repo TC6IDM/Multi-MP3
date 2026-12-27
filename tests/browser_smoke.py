@@ -256,6 +256,10 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
     page.evaluate("""() => handleLiveEvent({ type: 'job.partial', status: 'partial', title: 'T', summary: 's',
         counts: { done: 300, failed: 12, pending: 31, unavailable: 9, total: 352, new: 24 },
         started_at: Date.now() / 1000 - 1440, finished_at: Date.now() / 1000 - 180 })""")
+    said = page.evaluate("""() => runEndWords({ status: 'cancelled',
+        counts: { done: 3, pending: 2, total: 5, new: 1 } })[1]""")
+    if not said.endswith("2 are still to do. The next run carries on from there."):
+        problems.add(f"after Stop it says {said!r}")
     if (chip := page.locator("#run-status").inner_text().strip()) == "Idle":
         problems.add("the top bar doesn't say how it ended")
     page.evaluate("() => { resultUntil = 0; }")          # a minute later

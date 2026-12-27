@@ -24,6 +24,7 @@ from pathlib import Path
 import psutil
 
 from src.layout import WEB_DIR, web_file
+from src.reach import disk_time
 
 _FRESHEN_EVERY = 60.0
 _OVER_AFTER = 600.0         # a run that was killed leaves its file: nobody has touched it for this long
@@ -72,7 +73,10 @@ def is_in_use(output_dir: Path) -> bool:
             dead = False
             with suppress(ValueError, psutil.Error):        # one from an older version says nothing
                 dead = _is_dead(note)
-            if not dead and time.time() - note.stat().st_mtime < _OVER_AFTER:
+            touched = note.stat().st_mtime
+            # Old by our clock. By the drive's own it can be fresh: a network drive that is
+            # ten minutes behind had each run's file deleted under it (#307)
+            if not dead and (time.time() - touched < _OVER_AFTER or disk_time(note.parent) - touched < _OVER_AFTER):
                 found = True
             else:
                 note.unlink()

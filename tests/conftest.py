@@ -50,6 +50,13 @@ def every_track_is_saved_at_once(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def there_is_internet(monkeypatch):
+    """As far as the app knows; tests/test_reach.py takes it away."""
+    from src import reach
+    monkeypatch.setattr(reach, "is_online", lambda: True)
+
+
+@pytest.fixture(autouse=True)
 def tried_online(monkeypatch):
     """No test reaches the network: it fails, and says where it was going.
 

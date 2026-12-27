@@ -23,6 +23,7 @@ from src.models import CODE_FAILED, CODE_GONE, CODE_OK, ENGINE_PROVIDERS, PROVID
 from src.naming import plan_for_file, source_song
 from src.playlist_file import write_playlist
 from src.ratelimit import AdaptiveRateLimiter
+from src.reach import Internet
 from src.settings import DEFAULT_SPEED, Lane, audio, effective, env_rate_override, lane, problems
 from src.state import DONE, FAILED, PlaylistState, StateStore
 from src.tidy import to_its_name
@@ -79,6 +80,7 @@ class Coordinator:
         self._active: set[str] = set()          # providers with a lane in this run
         self._look_again = False                # at a playlist that was gone
         self.chosen = ChosenLinks(self._link_engine, logger)
+        self.internet = Internet(logger)
         # Suggestions for after the run (e.g. "update yt-dlp"), for the UI.
         self.advice: list[str] = []
 
@@ -90,7 +92,8 @@ class Coordinator:
             self.output_dir, self.logger, self.spotify_client_id, self.spotify_client_secret,
             threads=cfg.threads, cancel=self.cancel, audio=self.audio, matcher=self._matcher())
         return SpotifyLane(downloader, cfg, self.output_dir, self.logger, self.store, self.progress, self.cancel,
-                           done_index=self.done_index, finisher=self.finisher, chosen=self.chosen)
+                           done_index=self.done_index, finisher=self.finisher, chosen=self.chosen,
+                           internet=self.internet)
 
     def _link_engine(self, provider: str) -> YtDlpEngine:
         """For the songs a person gave a link for, whichever lane they are in (src/chosen.py)."""
@@ -216,7 +219,7 @@ class Coordinator:
                                                     "workers": cfg.workers})
         return YtDlpEngine(profile, self.output_dir, self.logger, self.store, self.progress, self.cancel,
                            done_index=self.done_index, finisher=self.finisher,
-                           matcher=self._matcher(), chosen=self.chosen.download)
+                           matcher=self._matcher(), chosen=self.chosen.download, internet=self.internet)
 
     # ── Cross-provider orchestration ─────────────────────────────────
 
@@ -224,6 +227,7 @@ class Coordinator:
         """A dry run: what process_all would do, told playlist by playlist, from the
         lanes' own threads. In a copy of the downloads folder only (src/preview.py)."""
         active = [(p, urls) for p, urls in links.items() if urls]
+        self.internet.patience = 0          # somebody is looking at the page for the answer
         self._look_again = sum(len(urls) for _, urls in active) == 1
 
         def one(provider: str, urls: list[str]) -> None:

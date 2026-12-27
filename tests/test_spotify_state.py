@@ -18,6 +18,7 @@ from src.finisher import Finisher
 from src.lanes import ui_tracks
 from src.match import Candidate, Scored
 from src.models import CODE_FAILED, CODE_OK, CODE_PARTIAL, LinkResult
+from src.preview import _exact
 from src.state import DONE, FAILED, IGNORED, PENDING, StateStore
 from src.tidy import tidy_playlist
 from src.tui import DownloadProgress
@@ -52,7 +53,7 @@ def _mkdir_raw(path):
     """A folder whose name ends in a space or a dot: Windows trims those from a
     normal path, so make it through the \\\\?\\ prefix, which keeps the name
     (os.path.abspath would trim it too: join the parent's absolute path instead)."""
-    os.mkdir("\\\\?\\" + os.path.join(os.path.abspath(path.parent), path.name) if os.name == "nt" else path)
+    os.mkdir(_exact(Path(os.path.join(os.path.abspath(path.parent), path.name))))
 
 
 def test_find_folder_finds_a_name_ending_in_a_space_or_dot(tmp_path):

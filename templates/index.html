@@ -2361,7 +2361,8 @@ function runEndWords({ status, counts }) {
   if (c.pending && said !== 'pending') parts.push(`${are(c.pending)} still to do`);
   if (c.unavailable) parts.push(`${are(c.unavailable)} gone at the source`);
   const more = lists && said !== 'lists' ? ` ${n(lists, 'playlist')} failed.` : '';
-  return [title, `${c.new ? n(c.new, 'new song') : 'No new songs'}. ${parts.join(', ')}.${more}`];
+  const next = status === 'cancelled' && c.pending ? ' The next run carries on from there.' : '';
+  return [title, `${c.new ? n(c.new, 'new song') : 'No new songs'}. ${parts.join(', ')}.${more}${next}`];
 }
 // When there is nothing of it left to show: one line, from the history
 function renderLastRun(s) {

@@ -50,6 +50,9 @@ Add the name to `ALLOWED_HOSTS` in `.env`. This keeps other websites from using 
 **SoundCloud keeps cooling down**
 SoundCloud refused, so the app waits: carrying on would only make the block longer. Leave it, or use **Careful**. Nothing is lost: a later run continues where this one stopped. `SOUNDCLOUD_AUTH_TOKEN` gives a signed-in session with much higher limits.
 
+**"No internet connection, so this run stops here"**
+The app waited five minutes for it to come back. No song counts as failed: start the run again later and it carries on from there.
+
 **Many songs fail that used to work**
 Usually a site has changed. **System → Update yt-dlp**, then restart. With Docker that update lasts until the next build; a newer version of the app brings it for good.
 
@@ -72,6 +75,9 @@ Spotify songs come from YouTube, and spotdl picks the video, so downloading it a
 
 **A song's old file "couldn't be replaced", or a song keeps its old name**
 Another program has the file open. Close it in your player or CopyTrans and run the playlist again.
+
+**"The folder with your songs can't be reached"**
+It is on a network or USB drive that isn't connected, or that dropped out during a run. Connect it and run again. Songs that are already there aren't downloaded twice.
 
 **A folder can't be opened in PowerShell**
 Its name ends in a space or a dot, because the playlist's name does. Windows Explorer opens it.

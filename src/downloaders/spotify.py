@@ -354,6 +354,15 @@ class SpotifyDownloader(BaseDownloader):
             (aside / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         return len(manifest), stuck
 
+    def listing(self, folder: str) -> dict[str, tuple[int, int]]:
+        """The files in a playlist's folder, each with its time and size, as the folder tells them."""
+        found = {}
+        with suppress(OSError), os.scandir(self.output_dir / folder) as entries:
+            for entry in entries:
+                stat = entry.stat()
+                found[entry.name] = (stat.st_mtime_ns, stat.st_size)
+        return found
+
     def restore_stale(self, st: PlaylistState, folder: str,
                       tracks: list[dict[str, Any]] | None = None) -> int:
         """Put set-aside copies back wherever no new file took their place."""
@@ -431,7 +440,8 @@ class SpotifyDownloader(BaseDownloader):
                   run_started: float, errors_file: Path | None, completed: bool,
                   check_truncation: bool = False, stuck: Collection[str] = (),
                   written_since: float = 0, matches: dict[str, dict[str, Any]] | None = None,
-                  reasons: dict[str, str] | None = None) -> None:
+                  reasons: dict[str, str] | None = None,
+                  before: dict[str, tuple[int, int]] | None = None) -> None:
         """Record what this run actually produced.
 
         The files on disk are the truth: a file written during this run means
@@ -443,8 +453,12 @@ class SpotifyDownloader(BaseDownloader):
         also shorter than Spotify's song, and Stop deleted those too (#104).
         `matches`: by track, what a YouTube search found where spotdl's own pick failed.
         `reasons`: by track, why there is no file, where spotdl had no part in it.
+        `before`: listing() from before the download. What differs from it is new, whatever
+        the clock says: set back an hour during a run, or on a network drive that is ten
+        minutes behind, every song it fetched counted as an old one and was fetched again (#307).
         """
         files = self.match_files(folder, tracks)
+        now = self.listing(folder) if before is not None else {}
         errors = read_errors(errors_file)
         for t in st.ordered():
             if t.get("status") in SETTLED:
@@ -459,6 +473,8 @@ class SpotifyDownloader(BaseDownloader):
                 with suppress(OSError):
                     written = path.stat().st_mtime
             fresh = written >= run_started - 5
+            if before is not None:
+                fresh = path is not None and path.name in now and now[path.name] != before.get(path.name)
             # A song our own search found was moved into place whole, so it can't be cut off
             if fresh and path is not None and check_truncation and written >= written_since \
                     and t["key"] not in (matches or {}) \

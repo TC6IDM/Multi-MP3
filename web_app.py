@@ -694,6 +694,8 @@ def api_start_preview(data: JobRequest):
     links = _group_links(parse_link_text(data.links or _read_links()), data.providers)
     if not any(links.values()):
         raise HTTPException(status_code=400, detail="No links for the selected services")
+    if problem := maintenance.cant_write(DEFAULT_OUTPUT):
+        raise HTTPException(status_code=503, detail=problem)
     with _starting:
         _refuse_while_changing()
         if JobManager().is_running():
