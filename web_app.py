@@ -537,7 +537,8 @@ def _link_entries(text: str) -> list[dict[str, Any]]:
     for e in links_file.entries(text):
         s = store.summary(e.provider, e.key)
         out.append({**e.to_dict(), "record": None if s is None else {
-            "name": s["name"], "total": s["total"], "done": s["done"], "left": s["left"],
+            "name": s["name"], "cover": _cover_for(s["folder"], s["name"]),
+            "total": s["total"], "done": s["done"], "left": s["left"],
             "failed": s["failed"], "unavailable": s["unavailable"], "gone": bool(s["gone_at"])}})
     return out
 

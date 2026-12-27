@@ -340,6 +340,61 @@ def first_run(page: Page, base: str, problems: Problems) -> None:
         problems.add("the steps are back after they were closed")
 
 
+def another_order(page: Page, base: str, problems: Problems) -> None:
+    """The rows of Links moved with the keys, the buttons and by dragging (#301), and links.txt with them."""
+    def names() -> list[str]:
+        return [str(n)[6:-1] for n in page.locator(".link-grip").evaluate_all(
+            "all => all.map(b => b.getAttribute('aria-label'))")]
+
+    def saved(want: list[str]) -> bool:
+        for _ in range(30):             # each step is saved after the one before it
+            if [e["url"] for e in page.request.get(f"{base}/api/links").json()["entries"]] == want:
+                return True
+            page.wait_for_timeout(100)
+        return False
+
+    before = page.request.get(f"{base}/api/links").json()
+    urls, first = [e["url"] for e in before["entries"]], names()
+    if not page.locator(".link-row img.cover").count() or not page.locator(".link-row div.cover .brand-svg").count():
+        problems.add("Links shows no covers, or no logo where there is none")
+    big_enough(page, ".link-grip", 44, problems)
+    grip = page.locator(".link-grip")
+    grip.nth(1).focus()
+    for key, at in (("ArrowUp", 0), ("ArrowUp", 0), ("ArrowDown", 1), ("End", len(first) - 1), ("Home", 0)):
+        page.keyboard.press(key)
+        if names()[at] != first[1] or not grip.nth(at).evaluate("b => b === document.activeElement"):
+            problems.add(f"{key} on a handle: the order is {names()}, or the keyboard isn't at it")
+    if not saved([urls[1], urls[0], *urls[2:]]):
+        problems.add("after moving with the keys links.txt has another order than the page")
+    page.keyboard.press("Enter")
+    big_enough(page, ".link-move button", 44, problems)
+    fits(page, problems)
+    page.get_by_role("button", name=f"Down: {first[1]}").press("Enter")
+    if names() != first or not page.evaluate("document.activeElement.matches('.link-row:nth-child(2) .move-down')"):
+        problems.add("Down didn't move the row back, or the keyboard lost its place")
+    grip.nth(1).click()
+    if page.locator(".link-move").count():
+        problems.add("a second press on a handle doesn't close its buttons")
+    # Dragged from the third place to the first, with one stop on the way
+    grip.nth(0).scroll_into_view_if_needed()
+    page.locator(".link-row").nth(0).evaluate("r => scrollBy(0, r.getBoundingClientRect().top - 160)")
+    start, end = grip.nth(2).bounding_box(), page.locator(".link-row").nth(0).bounding_box()
+    page.mouse.move(start["x"] + 10, start["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(start["x"] + 10, start["y"] - 20, steps=4)
+    page.mouse.move(start["x"] + 10, end["y"] + 8, steps=6)
+    page.locator(".link-row.drop-above").wait_for()
+    page.mouse.up()
+    if names()[0] != first[2] or not saved([urls[2], *urls[:2], *urls[3:]]):
+        problems.add(f"dragging the third playlist to the top gave {names()}, or wasn't saved")
+    if page.locator(".link-move, .dragging, .drop-above").count():
+        problems.add("the end of a drag was taken for a press, or left its marks")
+    now = page.request.get(f"{base}/api/links").json()
+    page.request.put(f"{base}/api/links", data={"version": now["version"], "text": before["text"]})
+    page.reload()
+    page.locator(".link-row").first.wait_for()
+
+
 def group_of_playlists(page: Page, base: str, problems: Problems, view: str) -> None:
     """A group is made, shown in Links and Library, renamed and deleted, and the run bar follows it (#292)."""
     problems.where = f"{view}, a group"
@@ -701,6 +756,8 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
             problems.add(f"Undo with {undo} didn't give links.txt back as it was")
         if not page.evaluate("document.activeElement.matches('.link-row:nth-child(2) .icon-btn')"):
             problems.add(f"after Undo with {undo} the keyboard isn't at the row")
+
+    another_order(page, base, problems)
 
     problems.where = f"{view}, the run's settings"
     page.locator("#run-settings").click()

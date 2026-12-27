@@ -173,12 +173,14 @@ def apply_edits(text: str, edited: list[dict[str, object]]) -> str:
     """Rewrite the file from the Dashboard's list, keeping raw lines in place.
 
     `edited` is the complete list of links, in order. Entries that still exist
-    keep their line; removed ones disappear; new ones go at the end.
+    keep their line, or go where they were `moved` to (_moved); removed ones
+    disappear; new ones go at the end.
     """
     parsed = parse(text)
     by_line = {e.line: e for e in parsed if isinstance(e, LinkEntry)}
     wanted: dict[int, LinkEntry] = {}
     added: list[LinkEntry] = []
+    dragged: set[int] = set()
     for item in edited:
         url = clean_url(str(item.get("url", "")).strip())
         provider = provider_for(url) if url else None
@@ -195,20 +197,53 @@ def apply_edits(text: str, edited: list[dict[str, object]]) -> str:
         if isinstance(line, int) and line in by_line:
             entry.line = line
             wanted[line] = entry
+            if item.get("moved"):
+                dragged.add(line)
         else:
             added.append(entry)
 
-    lines: list[str] = []
+    kept: list[tuple[int, str]] = []
     for i, e in enumerate(parsed):
         if not isinstance(e, LinkEntry):
-            lines.append(e)
+            kept.append((i, e))
         elif i in wanted:
-            lines.append(e.raw if e.same_as(wanted[i]) else render_entry(wanted[i]))
+            kept.append((i, e.raw if e.same_as(wanted[i]) else render_entry(wanted[i])))
+    lines = _moved(kept, list(wanted), dragged) if dragged else [text for _, text in kept]
     if added:
         if lines and not lines[-1]:
             lines.pop()             # what follows the file's last line break
         lines += [*map(render_entry, added), ""]
     return "\n".join(lines)
+
+
+def _moved(kept: list[tuple[int, str]], order: list[int], dragged: set[int]) -> list[str]:
+    """The lines with the dragged links in their new places (#301).
+
+    `order` is every link by its line number, as the list shows them. Comments and blank
+    lines stay, a heading above a block too, and so does every link that wasn't dragged. One
+    dragged up goes straight above the link it was put before, one dragged down straight
+    below the one it was put after: into that link's block, whichever way it came.
+    """
+    texts = dict(kept)
+    first = kept[0][0]
+    mark = chr(0xFEFF) if texts[first].startswith(chr(0xFEFF)) else ""      # the file's, not its first line's
+    texts[first] = texts[first].removeprefix(mark)
+    at = [i for i, _ in kept]
+    for n, line in enumerate(order):
+        if line not in dragged:
+            continue
+        before = order[n - 1] if n else None
+        after = next((o for o in order[n + 1:] if o not in dragged), None)
+        now = at.index(line)
+        if (before is None or at.index(before) < now) and (after is None or now < at.index(after)):
+            continue                                        # dragged there and back
+        up = after is not None and at.index(after) < now
+        at.remove(line)
+        if up or before is None:
+            at.insert(at.index(after) if after is not None else now, line)
+        else:
+            at.insert(at.index(before) + 1, line)
+    return [mark + texts[i] if n == 0 else texts[i] for n, i in enumerate(at)]
 
 
 def removed_by(text: str, edited: list[dict[str, object]]) -> list[dict[str, object]]:

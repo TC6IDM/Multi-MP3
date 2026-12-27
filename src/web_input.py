@@ -38,6 +38,7 @@ class LinkEdit(BaseModel):
     label: str = Field("", max_length=MAX_LINE)
     enabled: bool = True
     markdown: bool = False
+    moved: bool = False             # dragged to where it is in the list (#301)
 
 
 class LinksSave(BaseModel):

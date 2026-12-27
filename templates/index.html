@@ -980,7 +980,7 @@ function saveEntries({ rerender } = {}) {
     const sent = linkEntries.slice();
     try {
       const d = await api('/api/links', { method: 'PUT', body: { version: linksVersion,
-        entries: sent.map(e => ({ line: e.line, url: e.url, label: e.label, enabled: e.enabled, markdown: e.markdown })),
+        entries: sent.map(e => ({ line: e.line, url: e.url, label: e.label, enabled: e.enabled, markdown: e.markdown, moved: !!e.moved })),
       } });
       for (const r of d.removed || []) removedLines.set(r.url, r);
       if (seq !== saveSeq) {
@@ -989,10 +989,12 @@ function saveEntries({ rerender } = {}) {
         linksVersion = d.version;
         let i = 0;
         for (const e of sent) if (d.entries[i] && e.url.includes(d.entries[i].url)) e.line = d.entries[i++].line;
+        for (const e of sent) if (e.moved <= seq) e.moved = 0;       // it is there now
         return;
       }
       showSaved(d);
-      if (rerenderOnSave) { rerenderOnSave = false; renderLinks(); }
+      // Each row goes by its place in the list, so the two may never differ
+      if (rerenderOnSave || sent.some((e, n) => !d.entries[n] || !e.url.includes(d.entries[n].url))) { rerenderOnSave = false; renderLinks(); }
       return true;
     } catch (e) {
       if (e.status !== 409) { toast('Couldn’t save links: ' + e.message, 'bad'); return; }
@@ -1139,6 +1141,125 @@ function renderLinks() {
   const same = now && [...now.querySelectorAll('input, a, button')].find(c => c.tagName === at.tagName && c.className === at.className);
   (same || $('add-url')).focus();
 }
+// ── Another order (#301): by dragging a row's handle, or its arrow keys, or the buttons it opens ──
+let movable = '';           // the playlist whose buttons are open
+function moveLink(i, to, control) {
+  const name = nameOf(linkEntries[i]);
+  if (to !== i && linkEntries[to]) {
+    const [e] = linkEntries.splice(i, 1);
+    linkEntries.splice(to, 0, e);
+    e.moved = saveSeq + 1;          // by the save that is next
+    drawLinks($('link-list'));
+    saveEntries();
+  }
+  $('link-list').children[to].querySelector(control).focus();
+  const shown = linkEntries.filter(inLinks);
+  announce(`“${name}” is ${shown.indexOf(linkEntries[to]) + 1} of ${shown.length}`);
+}
+function nameOf(e) { return e.label || (e.record && e.record.name) || shortUrl(e.url); }
+// Where a step leads among the rows that are shown: a group hides the others.
+function stepFrom(i, step) {
+  const shown = linkEntries.map((e, n) => n).filter(n => inLinks(linkEntries[n]));
+  return shown[Math.max(0, Math.min(shown.length - 1, shown.indexOf(i) + step))];
+}
+function moveButtons(i) {
+  const box = mk('div', 'link-move');
+  for (const [cls, text, step] of [['move-up', 'Up', -1], ['move-down', 'Down', 1], ['move-top', 'To the top', -Infinity]]) {
+    const b = mk('button', 'btn btn-sm ' + cls, text);
+    b.type = 'button';
+    b.setAttribute('aria-label', `${text}: ${nameOf(linkEntries[i])}`);
+    // Not disabled: the one that was just pressed would lose the keyboard's place
+    b.setAttribute('aria-disabled', String(stepFrom(i, step) === i));
+    b.addEventListener('click', () => moveLink(i, stepFrom(i, step), '.' + cls));
+    box.appendChild(b);
+  }
+  return box;
+}
+function moveHandle(i, row) {
+  const grip = mk('button', 'link-grip');
+  grip.type = 'button';
+  grip.appendChild(icon('grip'));
+  grip.setAttribute('aria-label', `Move “${nameOf(linkEntries[i])}”`);
+  grip.setAttribute('aria-expanded', String(movable === linkEntries[i].url));
+  grip.addEventListener('keydown', ev => {
+    const step = { ArrowUp: -1, ArrowDown: 1, Home: -Infinity, End: Infinity }[ev.key];
+    if (!step || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    ev.preventDefault();
+    moveLink(i, stepFrom(i, step), '.link-grip');
+  });
+  let dragged = false;
+  grip.addEventListener('click', () => {
+    if (dragged) { dragged = false; return; }           // the end of a drag is a click as well
+    movable = movable === linkEntries[i].url ? '' : linkEntries[i].url;
+    drawLinks($('link-list'));
+    $('link-list').children[i].querySelector('.link-grip').focus();
+  });
+  grip.addEventListener('pointerdown', ev => {
+    if (ev.button || !ev.isPrimary) return;
+    dragged = false;
+    const from = ev.clientY + scrollY;
+    let y = ev.clientY, to = i, frame = 0;
+    const rows = [...$('link-list').children];
+    const follow = () => {
+      if (!row.isConnected) { end(); return; }          // the list was drawn again under it
+      // At an edge of what the two bars leave free, the page goes along
+      const bottom = $('run-bar').getBoundingClientRect().top - 48, top = document.querySelector('.topbar').getBoundingClientRect().bottom + 48;
+      if (y > bottom) scrollBy(0, Math.min(14, (y - bottom) / 4));
+      else if (y < top) scrollBy(0, Math.max(-14, (y - top) / 4));
+      row.style.transform = `translateY(${y + scrollY - from}px)`;
+      to = i;
+      for (const [n, r] of rows.entries()) {
+        if (r === row || r.hidden) continue;
+        const box = r.getBoundingClientRect(), middle = box.top + box.height / 2;
+        if (n < i && y < middle) { to = n; break; }
+        if (n > i && y > middle) to = n;
+      }
+      for (const [n, r] of rows.entries()) {
+        r.classList.toggle('drop-above', n === to && to < i);
+        r.classList.toggle('drop-below', n === to && to > i);
+      }
+      frame = requestAnimationFrame(follow);
+    };
+    const move = e => {
+      if (e.pointerId !== ev.pointerId) return;
+      y = e.clientY;
+      if (dragged || Math.abs(y + scrollY - from) < 5) return;
+      dragged = true;
+      row.classList.add('dragging');
+      follow();
+    };
+    const end = () => {
+      cancelAnimationFrame(frame);
+      row.style.transform = '';
+      row.classList.remove('dragging');
+      for (const r of rows) r.classList.remove('drop-above', 'drop-below');
+      for (const [type, fn] of heard) document.removeEventListener(type, fn, true);
+    };
+    const drop = e => {
+      if (e.pointerId !== ev.pointerId) return;
+      end();
+      if (dragged && to !== i && row.isConnected) moveLink(i, to, '.link-grip');
+    };
+    const stop = e => { if (e.type !== 'keydown' || e.key === 'Escape') end(); };
+    const heard = [['pointermove', move], ['pointerup', drop], ['pointercancel', stop], ['keydown', stop]];
+    for (const [type, fn] of heard) document.addEventListener(type, fn, true);
+    grip.setPointerCapture(ev.pointerId);
+  });
+  return grip;
+}
+// The playlist's cover, and in its place the service's logo while there is none.
+function linkCover(e) {
+  const box = mk('div', 'cover');
+  const cover = e.record && e.record.cover;
+  if (!cover) { box.appendChild(brandMark(e.provider, 20)); return box; }
+  const img = mk('img', 'cover');
+  img.src = cover;
+  img.alt = '';
+  img.loading = 'lazy';
+  img.draggable = false;
+  img.addEventListener('error', () => { box.appendChild(brandMark(e.provider, 20)); img.replaceWith(box); });
+  return img;
+}
 function drawLinks(root) {
   root.textContent = '';
   renderLinkView();
@@ -1152,7 +1273,9 @@ function drawLinks(root) {
     const row = mk('div', 'link-row' + (e.enabled ? '' : ' off'));
     row.hidden = !inLinks(e);           // there all the same: a row's place is its entry's
     row.setAttribute('role', 'listitem');
-    const name = e.label || (e.record && e.record.name) || shortUrl(e.url);
+    const name = nameOf(e);
+    if (linkEntries.filter(inLinks).length > 1) row.appendChild(moveHandle(i, row));
+    else row.classList.add('alone');
 
     const sw = mk('label', 'switch');
     const cb = mk('input');
@@ -1168,7 +1291,7 @@ function drawLinks(root) {
     sw.appendChild(cb);
     sw.appendChild(mk('span'));
     row.appendChild(sw);
-    row.appendChild(brandMark(e.provider, 18));
+    row.appendChild(linkCover(e));
 
     const main = mk('div', 'link-main');
     const label = mk('input', 'link-label');
@@ -1180,7 +1303,10 @@ function drawLinks(root) {
     label.addEventListener('change', () => { entry().label = label.value.trim(); saveEntries(); });
     label.addEventListener('keydown', ev => { if (ev.key === 'Enter') label.blur(); });
     main.appendChild(label);
-    main.appendChild(extLink(e.url, shortUrl(e.url), 'link-url'));
+    const where = mk('div', 'link-where');
+    if (e.record && e.record.cover) where.appendChild(brandMark(e.provider, 14));
+    where.appendChild(extLink(e.url, shortUrl(e.url), 'link-url'));
+    main.appendChild(where);
     row.appendChild(main);
 
     const [cls, text] = syncBadge(e.record);
@@ -1207,6 +1333,7 @@ function drawLinks(root) {
       toast(`Removed “${name}”. Its downloaded files are untouched.`, '', { label: 'Undo', name: `Undo: put “${name}” back`, run: () => undoRemove(url, name) });
     });
     row.appendChild(rm);
+    if (movable === e.url && !row.classList.contains('alone')) row.appendChild(moveButtons(i));
     root.appendChild(row);
   });
 }

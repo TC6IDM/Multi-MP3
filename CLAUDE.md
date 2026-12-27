@@ -126,7 +126,7 @@ main.py / web_app.py
 | `src/acoustid.py` | Is a song our own YouTube search found really that song (#46)? `fpcalc` makes a fingerprint, AcoustID names it, `verdict` compares; asked by the Finisher once per file, noted as `match.heard` on the track. Only a doubt (`as`) is told, and the file stays. The list to go through is #42. |
 | `src/match.py` | Pure scoring of YouTube search results against a wanted song (title, length, artist, version words); `ACCEPT` threshold. |
 | `src/health.py` | Per-provider failure history in `.cache/health.json` → "update yt-dlp" advice. |
-| `src/links.py` | links.txt ⇄ entries (label, on/off, markdown) preserving raw lines. |
+| `src/links.py` | links.txt ⇄ entries (label, on/off, markdown) preserving raw lines. A dragged link (#301) goes right beside the one it was dropped at, into that one's block; comments, blank lines and all other links stay (`_moved`). |
 | `src/link_check.py` | The Links tab's Check (#33): name, songs and cover of a pasted link, one request each through `YtDlpEngine.peek`. Never asks Spotify, nor SoundCloud during a run. |
 | `src/link_kinds.py` | What a link leads to, from its address alone (#305): `cant_read` (a run fails it at once, unasked), `is_everything` (a channel, user or artist: Check counts up to 100, the page asks twice), `is_list` (a playlist among a page's songs is left out: it came down as one song). |
 | `src/liked.py` | Spotify's Liked Songs (#314) from a file: Spotify's own data or an Exportify CSV. The list we keep stands in for the playlist's page: the lane gives it to spotdl as a `.spotdl` file, and to the YouTube search without spotdl. Numbers are the place in it, so new songs go last; songs a newer file hasn't got leave only when the person says so. |

@@ -1,6 +1,7 @@
 import errno
 import logging
 import os
+import random
 from pathlib import Path
 
 import pytest
@@ -218,6 +219,57 @@ def test_what_is_pasted_in_the_field():
     assert [r["text"].split("/")[-1] for r in rejected] == ["playlist?list=PL1", "abc", "hello there"]
     assert rejected[0]["why"].endswith("Did you mean youtube.com?")
     assert "short link" in rejected[1]["why"] and "Did you mean" not in rejected[2]["why"]
+
+
+BLOCKS = """# --- gym ---
+https://soundcloud.com/me/sets/a?si=1 one
+
+# --- study ---
+#https://soundcloud.com/me/sets/b two
+# a note
+[Three](https://www.youtube.com/playlist?list=PL3)
+https://soundcloud.com/me/sets/d four
+"""
+
+
+def _moved(text, line, to):
+    """The list with one link taken to another's place, as the Links tab sends it (#301)."""
+    left = [e.to_dict() for e in links.entries(text)]
+    left.insert(to, {**left.pop(line), "moved": True})
+    after = links.apply_edits(text, left)
+    assert [e.url for e in links.entries(after)] == [e["url"] for e in left]
+    return after
+
+
+@pytest.mark.parametrize("line, to, order", [
+    (3, 2, "#g A . #s B #n D C ."),         # one step, inside its block
+    (3, 0, "#g D A . #s B #n C ."),         # up into the first block, under its heading
+    (2, 1, "#g A . #s C B #n D ."),         # the note stays, and so does the heading
+    (0, 1, "#g . #s B A #n C D ."),         # down past a heading: it is in the next block
+    (0, 3, "#g . #s B #n C D A .")])
+def test_a_moved_link_joins_the_block_it_is_dropped_in(line, to, order):
+    lines = dict(zip(["#g", "A", ".", "#s", "B", "#n", "C", "D"], BLOCKS.split("\n"), strict=False))
+    assert _moved(BLOCKS, line, to) == "\n".join(lines[name] for name in order.split())
+
+
+@pytest.mark.parametrize("text", [TEXT, BLOCKS, BLOCKS.rstrip("\n"), chr(0xFEFF) + BLOCKS.split("\n", 1)[1]])
+def test_moving_never_loses_a_line(text):
+    lots, n = random.Random(301), len(links.entries(text))
+    now = text
+    for _ in range(60):
+        now = _moved(now, lots.randrange(n), lots.randrange(n))
+        assert sorted(now.lstrip(chr(0xFEFF)).split("\n")) == sorted(text.lstrip(chr(0xFEFF)).split("\n"))
+        assert now.startswith(chr(0xFEFF)) == text.startswith(chr(0xFEFF))
+
+
+def test_two_moves_a_switch_and_a_removal_in_one_save():
+    a, b, c, d = (e.to_dict() for e in links.entries(BLOCKS))
+    now = links.apply_edits(BLOCKS, [{**d, "moved": True}, {**c, "moved": True}, {**a, "enabled": False}])
+    assert [(e.url[-1], e.enabled) for e in links.entries(now)] == [("d", True), ("3", True), ("1", False)]
+    assert [x for x in now.split("\n") if x.startswith("# ")] == ["# --- gym ---", "# --- study ---", "# a note"]
+    # Dragged there and back before the save: nothing to do. Another order without a drag: neither
+    assert links.apply_edits(BLOCKS, [a, {**b, "moved": True}, c, d]) == BLOCKS
+    assert links.apply_edits(BLOCKS, [d, c, b, a]) == BLOCKS
 
 
 def _without(text, *lines):
