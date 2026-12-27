@@ -2,6 +2,7 @@
 
 import logging
 import os
+import shutil
 import socket
 import threading
 import time
@@ -37,7 +38,11 @@ class Drive:
                 break
             except PermissionError:
                 time.sleep(0.1)
-        self.at.write_text("")
+        while not self.at.is_file():
+            try:
+                self.at.write_text("")
+            except OSError:                 # another worker made the folder again, in between the two
+                shutil.rmtree(self.at, ignore_errors=True)
 
     def back(self):
         self.at.unlink()
