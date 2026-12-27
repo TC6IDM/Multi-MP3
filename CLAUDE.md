@@ -111,7 +111,7 @@ main.py / web_app.py
 | `src/utils.py` | Logging, `write_safely`, `disk_is_full`, `clean_url` / `provider_for`. |
 | `src/ratelimit.py` | Adaptive token bucket shared by all workers of a provider; AIMD + global cooldown. |
 | `src/dedupe.py` | Done-track index across all records; copy + retag into another playlist. Spotify's songs also go into SoundCloud and YouTube playlists (`find_song`, #50; `spotify_id` on the track), never the other way. |
-| `src/naming.py` | Clean titles, `(0001) Song.mp3` names, tags: `plan_for` a track. |
+| `src/naming.py` | Clean titles, `(0001) Song.mp3` names, tags: `plan_for` a track. A title or artist typed on the playlist page (#295, `Coordinator.rename_song`) is `my_title` / `my_artist` on the track, beside the source's: names and tags go by it (`song_for`), searches by the source's, and matching a file by either. |
 | `src/tidy.py` | A folder made to match its record: renames, `_removed/`, matching files to tracks. |
 | `src/finisher.py` | `finish_file` (tags, lyrics, volume in one rewrite) and the background `Finisher`. |
 | `src/playlist_file.py` | The `.m3u8` beside each playlist's folder, after tidy (#45). |

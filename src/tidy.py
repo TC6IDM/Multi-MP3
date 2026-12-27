@@ -140,6 +140,27 @@ def name_matches(path: Path, title: str) -> bool:
     return _fits(_stem_key(path), _title_keys(title))
 
 
+def _names(t: dict[str, Any]) -> list[str]:
+    """What a track's file can be called after: the source's title, the one somebody typed
+    (#295), and the one typed before that, while the file couldn't be renamed."""
+    return [str(t.get("title") or ""), *(str(t[k]) for k in ("my_title", "my_title_was") if t.get(k))]
+
+
+def _is_its(path: Path, t: dict[str, Any]) -> bool:
+    return any(name_matches(path, name) for name in _names(t))
+
+
+def to_its_name(path: Path, name: str) -> Path:
+    """One file by itself renamed, never over another. Returns where it is now."""
+    target = path.with_name(name)
+    if path.name == name or _beside(path, target):
+        return path
+    if _respelled(path, target):
+        os.rename(path, target)
+        return target
+    return _move(path, target)
+
+
 def _mtime(path: Path) -> float:
     try:
         return path.stat().st_mtime
@@ -161,7 +182,7 @@ def match_files(folder: Path, tracks: list[dict[str, Any]], number_key: str = "i
     # Once per file and per title, not once per pair: 500 songs in a new order
     # took 5 seconds, several times per run, while spotdl waited (#106).
     stems = {p: _stem_key(p) for p in files}
-    titles = {str(t["key"]): _title_keys(str(t.get("title") or "")) for t in tracks}
+    titles = {str(t["key"]): [_title_keys(name) for name in _names(t)] for t in tracks}
     by_number: dict[int, list[Path]] = {}
     for p in files:
         m = NUMBER_PREFIX.match(p.name)
@@ -174,7 +195,7 @@ def match_files(folder: Path, tracks: list[dict[str, Any]], number_key: str = "i
         if n is None:
             continue
         fits = [p for p in by_number.get(int(n), []) if p not in claimed
-                and _fits(stems[p], titles[str(t["key"])])]
+                and any(_fits(stems[p], k) for k in titles[str(t["key"])])]
         if fits:
             best = max(fits, key=_mtime)
             found[str(t["key"])] = best
@@ -183,7 +204,7 @@ def match_files(folder: Path, tracks: list[dict[str, Any]], number_key: str = "i
         key = str(t["key"])
         if key in found or t.get(number_key) is None or not plain_name(str(t.get("title") or "")):
             continue
-        fits = [p for p in files if p not in claimed and _fits(stems[p], titles[key])]
+        fits = [p for p in files if p not in claimed and any(_fits(stems[p], k) for k in titles[key])]
         if len(fits) == 1:
             found[key] = fits[0]
             claimed.add(fits[0])
@@ -333,7 +354,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
         if path is None or path not in foreign:
             continue
         done = t.get("status") == DONE
-        if done and name_matches(path, str(t.get("title") or "")):
+        if done and _is_its(path, t):
             continue
         st.note(t["key"], file="")
         if done:
@@ -361,7 +382,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
                 path.resolve().name == target.name or path in foreign or path.is_symlink()):
             continue            # resolve() has the name as it is on the disk, capitals and all
         parked_before = path.name.startswith(PARKED_PREFIX)     # by a run that ended mid-swap
-        if not returning and not parked_before and not name_matches(path, str(t.get("title") or "")):
+        if not returning and not parked_before and not _is_its(path, t):
             # The record pairs this track with a file named after some other
             # song. Retitling it would only make the mix-up permanent.
             if logger:
@@ -443,7 +464,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
     # songs that left the playlist before _removed/ existed.
     if not shared_folder and not st.is_new:
         owned = {p for t in st.ordered() if (p := st.file_path(t)) is not None}
-        keys = [_title_keys(str(t.get("title") or "")) for t in tracks if plain_name(str(t.get("title") or ""))]
+        keys = [_title_keys(name) for t in tracks for name in _names(t) if plain_name(name)]
         for path in numbered_files(folder):
             if path in owned or path in foreign or _mtime(path) >= since or _mtime(path) == 0.0:
                 continue

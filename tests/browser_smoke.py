@@ -27,7 +27,7 @@ from pathlib import Path
 
 from playwright.sync_api import Page, Playwright, Route, sync_playwright
 
-MADE_UP = re.compile("/api/state/song/(link|again)$")      # some of their answers in here are failures, on purpose
+MADE_UP = re.compile("/api/state/song/(name|link|again)$")      # some of their answers in here are failures, on purpose
 
 
 def _to_check(playlist: str, title: str, artist: str, length: int,
@@ -921,6 +921,37 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     if (n := page.locator(".song-more:visible dt", has_text="Sorts as").count()) != 1:
         problems.add(f"a song opened twice quickly lists its tags {n} times")
     big_enough(page, ".song button", 44, problems)
+    fits(page, problems)
+    # Another title for it (#295). The answers are made up: the demo's songs are no real ones to write tags in
+    names = []
+    told = [{"status": 502, "json": {"detail": "Is it open in a player?"}}, {"json": {"ok": True}}]
+    page.route("**/api/state/song/name", lambda r: (names.append(r.request.post_data_json),
+                                                    r.fulfill(**told[len(names) - 1])))
+    first = page.locator(".song[data-key]:not(.missing)").first
+    if first.locator(".song-more").is_hidden():
+        first.locator(".song-open").click()
+    was = first.locator(".song-title").inner_text()
+    first.get_by_role("button", name="Change title or artist").click()
+    title = first.get_by_label("Title", exact=True)
+    if title.input_value() != was or not title.evaluate("f => f === document.activeElement"):
+        problems.add("changing a title doesn't start with the one it has, with the keyboard in it")
+    big_enough(page, ".rename :is(input, button)", 44, problems)
+    title.fill("A title of my own")
+    title.press("Enter")
+    page.locator('.rename [role="alert"]', has_text="Is it open in a player?").wait_for()
+    fits(page, problems)
+    beside = first.get_by_role("button", name="Use another source").bounding_box()
+    form = first.locator(".rename").bounding_box()
+    if beside["y"] + beside["height"] > form["y"]:
+        problems.add("the form for a title is beside a button, not under it")
+    if title.input_value() != "A title of my own":
+        problems.add("a title that couldn't be saved is gone")
+    first.get_by_role("button", name="Save").click()
+    page.get_by_text("Saved. Later runs keep it.").wait_for()
+    if len(names) != 2 or names[1]["title"] != "A title of my own" or not names[1]["artist"] or not names[1]["key"]:
+        problems.add(f"a title typed for a song was sent as {names}")
+    if first.locator(".rename").count():
+        problems.add("the form for a title is still there after it was saved")
     fits(page, problems)
     page.goto(f"{base}/playlist/Sunday%20Morning%20Coffee#missing")
     row = page.locator(".song.missing:visible")

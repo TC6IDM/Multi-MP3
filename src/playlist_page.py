@@ -16,7 +16,7 @@ from typing import Any
 
 from src import loudness
 from src.models import NO_REASON, PROVIDER_LABELS
-from src.naming import known, song_for
+from src.naming import known, song_for, source_song
 from src.songfile import NUMBER_PREFIX, is_song, read_tag
 from src.state import DONE, FAILED, IGNORED, PENDING, UNAVAILABLE, PlaylistState, StateStore
 
@@ -34,6 +34,7 @@ class Row:
     found: bool = False             # and the playlist's own service didn't have it
     provider: str = ""              # and its key in the record: which song its buttons mean
     key: str = ""
+    source: tuple[str, str] = ("", "")          # its title and artist there, whatever somebody typed (#295)
 
 
 def records_of(store: StateStore, folder: str) -> list[PlaylistState]:
@@ -54,7 +55,8 @@ def rows(root: Path, files: Iterable[Path], records: list[PlaylistState]) -> lis
             row.number = int(numbered.group(1))
         if row.path in tracks:
             st, t = tracks[row.path]
-            row.title = known(song_for(st.provider, t)[0])
+            row.title, row.artist = _said(t, *song_for(st.provider, t))
+            row.source = _said(t, *source_song(st.provider, t))
             row.provider, row.key = st.provider, t["key"]
             row.video = _video(t.get("match"))
             # Every song of an Apple Music playlist comes from YouTube, so there it says nothing
@@ -63,6 +65,10 @@ def rows(root: Path, files: Iterable[Path], records: list[PlaylistState]) -> lis
         found.append(row)
     return sorted(found + _missing(records, {r.path for r in found}),
                   key=lambda r: (r.number is None, r.number or 0, r.title.casefold()))
+
+
+def _said(t: dict[str, Any], title: str, artist: str | None) -> tuple[str, str]:
+    return known(title), known(artist or ", ".join(str(a) for a in t.get("artists") or [] if a))
 
 
 def _video(match: dict[str, Any] | None) -> dict[str, Any] | None:

@@ -267,11 +267,13 @@ class SpotifyDownloader(BaseDownloader):
             return {}
         # An empty key is a name with no letter in it. This kept only a to z once, and
         # every Korean or Russian song on an artist's page took the same file (#91).
-        found = {t["key"]: by_name[k] for t in tracks if (k := self._name_key(t)) and k in by_name}
+        # A song somebody renamed (#295) by either of its names
+        both = [*tracks, *({**t, "title": t["my_title"]} for t in tracks if t.get("my_title"))]
+        found = {t["key"]: by_name[k] for t in both if (k := self._name_key(t)) and k in by_name}
         # Tidied files are named after the song alone ("Song.mp3", plan_for):
         # match those by title, where exactly one track has that title.
         titles: dict[str, list[str]] = {}
-        for t in tracks:
+        for t in both:
             titles.setdefault(plain_name(str(t.get("title") or "")), []).append(t["key"])
         taken = set(found.values())
         for k, keys in titles.items():
@@ -290,6 +292,9 @@ class SpotifyDownloader(BaseDownloader):
         first_sight = st.is_new
         st.update_meta(name=name, folder=folder, url=link)
         st.sync_tracks(tracks)
+        for t in tracks:                    # the file can be called after what somebody typed (#295)
+            if mine := (st.track(t["key"]) or {}).get("my_title"):
+                t["my_title"] = mine
         if first_sight:
             # Seen for the first time: whatever an earlier version already
             # downloaded counts as done, so nothing gets fetched again.

@@ -728,8 +728,12 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
 .another > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .another input { flex: 1 1 230px; min-width: 0; }
 .another .bad, .song-more > .bad { margin: 6px 0 0; color: var(--bad); font-size: 0.88rem; }
-.song-more .facts + .btn { margin-top: 10px; }
-.song-more .facts ~ div .another { margin-top: 12px; }
+.song-more .facts + .actions { margin-top: 10px; }
+.song-more .actions > :is(div, form) { flex: 1 1 100%; }
+.actions > .rename { max-width: none; margin-top: 0; }           /* a line of its own, not beside a button */
+.rename label { max-width: 620px; }
+.rename input { width: 100%; margin-top: 4px; font: 400 1rem var(--font-ui); }
+.rename .btn { margin-top: 10px; }
 .song-more .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .song.missing .song-title { display: block; color: var(--text-2); }
 .song .why { display: block; font-size: 0.82rem; color: var(--text-3); overflow-wrap: anywhere; }

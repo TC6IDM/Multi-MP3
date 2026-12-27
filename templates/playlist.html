@@ -105,8 +105,11 @@
           {% endif %}
         </dl>
         {% if song.key %}
-        <button class="btn btn-sm" type="button" data-another>Use another source</button>
-        <div hidden>{{ another(loop.index) }}</div>
+        <div class="actions">
+          <button class="btn btn-sm" type="button" data-another>Use another source</button>
+          <div hidden>{{ another(loop.index) }}</div>
+          <button class="btn btn-sm" type="button" data-rename data-title="{{ song.title }}" data-artist="{{ song.artist }}" data-source-title="{{ song.source[0] }}" data-source-artist="{{ song.source[1] }}">Change title or artist</button>
+        </div>
         {% endif %}
       </div>
     </li>
@@ -117,6 +120,15 @@
   <p class="empty">No songs in this folder yet.</p>
   {% endif %}
 </main>
+
+<template id="rename">
+  <form class="another rename">
+    <label>Title<input name="title" type="text" maxlength="200" autocomplete="off"></label>
+    <label>Artist<input name="artist" type="text" maxlength="200" autocomplete="off"></label>
+    <p class="why">Changes the file now, and later runs keep it. Empty a field to go back to what the playlist says.</p>
+    <button class="btn btn-sm" type="submit">Save</button>
+  </form>
+</template>
 
 {% if songs or record %}
 <div id="toasts" class="toasts" aria-live="polite"></div>
@@ -290,6 +302,7 @@ document.getElementById('songs')?.addEventListener('click', e => {
 });
 document.getElementById('songs')?.addEventListener('submit', async e => {
   e.preventDefault();
+  if (e.target.matches('.rename')) { rename(e.target); return; }
   const form = e.target, row = form.closest('.song'), { provider, key } = row.dataset, title = titleOf(row);
   const field = form.querySelector('input'), button = form.querySelector('button');
   button.disabled = field.readOnly = true;
@@ -306,6 +319,37 @@ document.getElementById('songs')?.addEventListener('submit', async e => {
     field.focus();
   }
 });
+
+// Another title or artist for one song (#295). One form for the whole page: with one in
+// every row a long playlist's page was mostly forms.
+document.getElementById('songs')?.addEventListener('click', e => {
+  const button = e.target.closest('[data-rename]');
+  if (!button) return;
+  const form = document.getElementById('rename').content.firstElementChild.cloneNode(true);
+  for (const [name, now, source] of [['title', button.dataset.title, button.dataset.sourceTitle], ['artist', button.dataset.artist, button.dataset.sourceArtist]]) {
+    form.elements[name].value = now;
+    form.elements[name].placeholder = source;
+  }
+  button.replaceWith(form);
+  form.elements.title.select();
+});
+async function rename(form) {
+  const row = form.closest('.song'), { provider, key } = row.dataset, button = form.querySelector('button');
+  button.disabled = true;
+  button.textContent = 'Saving…';
+  form.querySelector('.bad')?.remove();
+  try {
+    await post('/api/state/song/name', { folder: document.getElementById('songs').dataset.folder, provider, key,
+      title: form.elements.title.value, artist: form.elements.artist.value });
+    await redraw(row);
+    toast('Saved. Later runs keep it.', '');
+  } catch (err) {
+    sayWhy(form, err);
+    button.disabled = false;
+    button.textContent = 'Save';
+    form.elements.title.focus();
+  }
+}
 
 function sayWhy(where, err) {
   const said = document.createElement('p');

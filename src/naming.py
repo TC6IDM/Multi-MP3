@@ -217,7 +217,14 @@ NAMES_ITS_SONGS = ("spotify", "applemusic")
 
 
 def song_for(provider: str, t: dict[str, Any]) -> tuple[str, str | None]:
-    """(title, artist-or-None) for a record's track."""
+    """(title, artist-or-None) for a record's track: what somebody typed on its row
+    (`my_title`, `my_artist`, #295), or else what the source says."""
+    title, artist = source_song(provider, t)
+    return str(t.get("my_title") or "") or title, str(t.get("my_artist") or "") or artist
+
+
+def source_song(provider: str, t: dict[str, Any]) -> tuple[str, str | None]:
+    """The same, whatever anybody typed."""
     if provider in NAMES_ITS_SONGS:
         # The title is right as it is, and the artists are the record's.
         return str(t.get("title") or ""), None
@@ -239,7 +246,7 @@ def title_counts(st: PlaylistState) -> Counter[str]:
     """How many of a record's songs have each title. Only Spotify's names need it."""
     if st.provider != "spotify":
         return Counter()
-    return Counter(plain_name(str(t.get("title") or "")) for t in st.ordered())
+    return Counter(plain_name(song_for(st.provider, t)[0]) for t in st.ordered())
 
 
 def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
@@ -269,6 +276,9 @@ def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
             tags["TALB"] = _composed(str(st.data["name"]))
             if number:
                 tags["TRCK"] = str(number)
+    if t.get("my_artist") is not None:      # "" is one that was taken back: the file still has it
+        artist = _composed(known(str(t["my_artist"]))) or artist or _composed(
+            known(", ".join(str(a) for a in t.get("artists") or [] if a))) or None
     if artist:
         tags["TPE1"] = artist
     if provider != "spotify":

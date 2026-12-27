@@ -49,6 +49,8 @@ class DoneIndex:
         self._ids: dict[Path, set[tuple[str, str]]] = {}
         # Which video a song came from, for the ones our own YouTube search found (#39)
         self._matches: dict[tuple[str, str], dict[str, Any]] = {}
+        # What somebody typed for a song (#295), for the copies of it
+        self._typed: dict[tuple[str, str], dict[str, str]] = {}
         # Spotify's songs by their length in seconds, to compare an upload with a few and not with all
         self._songs: dict[int, dict[str, tuple[Want, set[str]]]] = {}
         for st in store.everyone():
@@ -57,6 +59,9 @@ class DoneIndex:
     def add_all(self, st: PlaylistState) -> None:
         """Every song this playlist has."""
         for t in st.ordered():
+            if t.get("id") and (typed := {k: t[k] for k in ("my_title", "my_artist") if t.get(k)}):
+                with self._lock:
+                    self._typed.setdefault((st.provider, str(t["id"])), typed)
             path = st.file_path(t) if t.get("status") == DONE else None
             if path is not None and path.is_file():
                 self.add(st.provider, t.get("id"), path, t.get("match"))
@@ -112,6 +117,10 @@ class DoneIndex:
     def match_of(self, provider: str, track_id: str | None) -> dict[str, Any] | None:
         with self._lock:
             return self._matches.get((provider, str(track_id)))
+
+    def typed_for(self, provider: str, track_id: str | None) -> dict[str, str]:
+        with self._lock:
+            return dict(self._typed.get((provider, str(track_id)), {}))
 
     def drop(self, provider: str, track_id: str | None, path: Path) -> None:
         """Stop trusting a source that could not be copied or retagged (#72).
@@ -174,6 +183,8 @@ def copy_duplicate(index: DoneIndex, st: PlaylistState, t: dict[str, Any], folde
     # A song from a YouTube search is one in every playlist: it is marked there, and tagged as one
     match = index.match_of(source, source_id)
     extra: dict[str, Any] = {"match": dict(match)} if match else {}
+    if t.get("my_title") is None and t.get("my_artist") is None:
+        extra |= index.typed_for(source, source_id)
     plan = plan_for(st, {**t, **extra}, suffix=src.suffix)      # copied in the format it has
     if target_dir / (plan.name or src.name) == src:
         return None

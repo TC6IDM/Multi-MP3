@@ -67,7 +67,7 @@ from src.preview import Preview
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio, effective, problems
 from src.site_guard import SafeHeaders, SiteGuard
 from src.songfile import MEDIA_TYPES, is_song
-from src.state import DONE, FAILED, IGNORED, PENDING, UNAVAILABLE, StateStore, playlist_key
+from src.state import DONE, FAILED, IGNORED, PENDING, UNAVAILABLE, PlaylistState, StateStore, playlist_key
 from src.tools import deno_path, spotdl_command, use_own_tools
 from src.try_again import RefusedError, StillMissingError
 from src.unlevel import Unleveller, levelled
@@ -85,6 +85,7 @@ from src.web_input import (
     RemovedLink,
     SongChoice,
     SongLink,
+    SongName,
     Targets,
     say_what_is_wrong,
 )
@@ -951,6 +952,37 @@ def api_state_song_again(data: OneSong):
     return _download_one(data)
 
 
+@app.post("/api/state/song/name")
+def api_name_song(data: SongName):
+    """Give one song another title or artist, in its file and for every later run (#295)."""
+    title, artist = (" ".join("".join(c for c in text if c.isprintable() or c.isspace()).split())
+                     for text in (data.title, data.artist))
+    if problem := maintenance.cant_write(DEFAULT_OUTPUT):
+        raise HTTPException(status_code=503, detail=problem)
+    with _starting:                 # so that no run starts meanwhile
+        _refuse_while_running()
+        _fetching.set()
+    try:
+        with in_use(DEFAULT_OUTPUT):
+            run = Coordinator(DEFAULT_OUTPUT, logging.getLogger("multi-mp3"), cancel_event=_closing)
+            if not run.rename_song(_records_with(run.store, data), data.key, title, artist):
+                raise HTTPException(status_code=502, detail=(
+                    "The new name is kept, but the song’s file couldn’t be changed, so it is as it was. "
+                    "Is it open in a player or CopyTrans? The next run tries again."))
+    finally:
+        _fetching.clear()
+    return {"ok": True}
+
+
+def _records_with(store: StateStore, data: OneSong) -> list[PlaylistState]:
+    """The playlist's records that have this song. Under two links it has two."""
+    found = [st for st in playlist_page.records_of(store, data.folder)
+             if st.provider == data.provider and st.track(data.key) is not None]
+    if not found:
+        raise HTTPException(status_code=404, detail="That song isn’t in this playlist any more. Reload the page.")
+    return found
+
+
 def _download_one(data: OneSong, url: str = "") -> dict[str, bool]:
     """From this link, or without one from wherever a run would look for it."""
     if problem := maintenance.cant_write(DEFAULT_OUTPUT):
@@ -962,11 +994,7 @@ def _download_one(data: OneSong, url: str = "") -> dict[str, bool]:
     try:
         with in_use(DEFAULT_OUTPUT):
             run = Coordinator(DEFAULT_OUTPUT, log, cancel_event=_closing, quality=data.quality, format=data.format)
-            records = [st for st in playlist_page.records_of(run.store, data.folder)
-                       if st.provider == data.provider and st.track(data.key) is not None]
-            if not records:
-                raise HTTPException(status_code=404, detail="That song isn’t in this playlist any more. "
-                                                            "Reload the page.")
+            records = _records_with(run.store, data)
             if url:
                 run.use_link(records, data.key, url)
                 return {"ok": True}

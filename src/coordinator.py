@@ -20,10 +20,12 @@ from src.lanes import Planned
 from src.layout import cache_file
 from src.links import read_links
 from src.models import CODE_FAILED, CODE_GONE, CODE_OK, ENGINE_PROVIDERS, PROVIDER_LABELS, PROVIDERS, LinkResult
+from src.naming import plan_for_file, source_song
 from src.playlist_file import write_playlist
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import DEFAULT_SPEED, Lane, audio, effective, env_rate_override, lane, problems
 from src.state import DONE, FAILED, PlaylistState, StateStore
+from src.tidy import to_its_name
 from src.try_again import asked, look_for, note_failure
 from src.tui import DownloadProgress
 from src.utils import provider_for
@@ -117,6 +119,43 @@ class Coordinator:
             note_failure(records, key, e)
             raise
         self._settle(records, key, path)
+
+    def rename_song(self, records: list[PlaylistState], key: str, title: str, artist: str) -> bool:
+        """Call one song what somebody typed on its row (#295), its file's name and tags at once.
+        An empty one goes back to the source's. False when that is on record and the file wouldn't
+        change: it is as it was, and the next run tries again."""
+        for st in records:
+            t = st.track(key) or {}
+            its_title, its_artist = source_song(st.provider, t)
+            its_artist = its_artist or ", ".join(str(a) for a in t.get("artists") or [] if a)
+            # "" and not None for an artist that is taken back: the file has the old one (plan_for)
+            taken_back = None if t.get("my_artist") is None else ""
+            st.note(key, my_title=title if title != its_title else "",
+                    my_artist=artist if artist and artist != its_artist else taken_back,
+                    # What the file is still called, for tidy, when it can't be renamed below
+                    my_title_was=t.get("my_title_was") or t.get("my_title") or None)
+            st.save()
+        first = records[0]
+        t = first.track(key) or {}
+        path = first.file_path(t) if t.get("status") == DONE else None
+        if path is None or not path.is_file():
+            return True
+        self._settle(records, key, path)
+        t = first.track(key) or {}
+        plan = plan_for_file(first, t)
+        if t.get("tagged") != plan.sig:
+            return False
+        try:
+            now = to_its_name(path, plan.name or path.name)
+        except OSError as e:
+            self.logger.warning(f"⚠️ Couldn't rename {path.name}: {e}")
+            return False
+        for st in records:
+            if st.file_path(st.track(key) or {}) == path:
+                st.note(key, file=now, my_title_was=None)
+                st.save()
+        write_playlist(first, self.logger)
+        return True
 
     def _settle(self, records: list[PlaylistState], key: str, path: Path) -> None:
         """After one song was downloaded by itself: what a run does at its end."""

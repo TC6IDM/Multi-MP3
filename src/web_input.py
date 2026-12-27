@@ -128,6 +128,12 @@ class SongLink(OneSong):
     url: str = Field(max_length=MAX_LINE)
 
 
+class SongName(OneSong):
+    """What a song is called and by whom, as somebody typed it (#295). Empty: as the source says."""
+    title: str = Field("", max_length=200)
+    artist: str = Field("", max_length=200)
+
+
 class EmptyRemoved(BaseModel):
     days: Literal[30, 90, 365]      # src/removed.py AGES: never "all" by a slip
 
