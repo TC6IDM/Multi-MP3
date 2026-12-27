@@ -32,8 +32,6 @@ def quick(monkeypatch):
 
 def song(root, title="Mara Ellis - Glass Hour (Free DL)"):
     st = library(root, (title, "(0001) Glass Hour.mp3", DONE), ("Other", "(0002) Other.mp3", DONE))
-    st.track("1")["artists"] = ["uploader"]
-    st.save()
     return st
 
 
@@ -83,7 +81,9 @@ def test_a_run_and_a_reset_keep_it(tmp_path):
     assert there(tmp_path) == ["(0001) Other.mp3", "(0002) Nothing like it.mp3"]
     st.reset()
     assert plan_for(st, st.track("1")).tags["TIT2"] == "Nothing like it"
-    st.track("1").update(status=DONE, file="")          # and a file the record lost is found by it
+    st.mark("1", DONE, file="", save=False)             # and a file the record lost is found by it
+    st.note("1", file="")
+    assert st.file_path(st.track("1")) is None
     tidy_playlist(st, since=10.0)
     assert st.file_path(st.track("1")).name == "(0002) Nothing like it.mp3"
 
