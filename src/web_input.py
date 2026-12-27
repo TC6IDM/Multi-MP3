@@ -89,6 +89,13 @@ class Pin(Target):
     pinned: bool
 
 
+class Group(BaseModel):
+    """A group of playlists to keep (#292). `was`: the name it had, for one that is there already."""
+    name: str = Field(max_length=40)
+    was: str | None = Field(None, max_length=MAX_LINE)
+    playlists: list[Target] = Field(max_length=MAX_ENTRIES)
+
+
 class Targets(BaseModel):
     """Which playlists. None at all means every one, so a misspelled name mustn't pass for that."""
     model_config = ConfigDict(extra="forbid")

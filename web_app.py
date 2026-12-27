@@ -39,6 +39,7 @@ from src import (
     __version__,
     acoustid,
     events,
+    groups,
     health,
     liked,
     link_check,
@@ -75,6 +76,7 @@ from src.web_handler import SSELogHandler
 from src.web_input import (
     BodyLimit,
     EmptyRemoved,
+    Group,
     JobRequest,
     LinksSave,
     LinksText,
@@ -1085,6 +1087,26 @@ def api_pin(data: Pin):
     if not pins.pin(StateStore(DEFAULT_OUTPUT), data.provider, data.key, data.pinned):
         raise HTTPException(status_code=404, detail="There is no such playlist any more. Reload the page.")
     return {"pinned": data.pinned}
+
+
+@app.get("/api/groups")
+def api_groups():
+    return {"groups": groups.groups(DEFAULT_OUTPUT)}
+
+
+@app.put("/api/groups")
+def api_save_group(data: Group):
+    """Make a group of playlists, or rename and refill the one that was called `was` (#292)."""
+    try:
+        playlists = [(p.provider, p.key) for p in data.playlists]
+        return {"groups": groups.save(DEFAULT_OUTPUT, data.name, data.was, playlists)}
+    except groups.GroupError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+
+
+@app.delete("/api/groups")
+def api_delete_group(name: str):
+    return {"groups": groups.delete(DEFAULT_OUTPUT, name)}
 
 
 @app.get("/api/library.csv")

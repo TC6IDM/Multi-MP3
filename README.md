@@ -90,9 +90,9 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 
 | Tab | What it's for |
 |-----|---------------|
-| **Links** | Your playlists. Add by pasting a link, on any tab (it says first what is behind it, or why it isn't a playlist), rename with a label, switch one off without deleting it, take one off the list (**Undo**, or Ctrl+Z, puts the line back where it was), and see at a glance which are up to date (`Up to date · 182`, `14 of 182 to do`, `New`). Pick providers and a **Speed**, then **Download**. *Spotify Liked Songs* brings those in [from a file](#spotifys-liked-songs). *Edit links.txt as text* is there for bulk changes. |
+| **Links** | Your playlists. Add by pasting a link, on any tab (it says first what is behind it, or why it isn't a playlist), rename with a label, switch one off without deleting it, take one off the list (**Undo**, or Ctrl+Z, puts the line back where it was), and see at a glance which are up to date (`Up to date · 182`, `14 of 182 to do`, `New`). Pick providers and a **Speed**, then **Download**. **Groups** (such as *Gym* or *Study*) show some playlists by themselves, and **Download** then takes only the ones in that group that are on; a playlist can be in several. *Spotify Liked Songs* brings those in [from a file](#spotifys-liked-songs). *Edit links.txt as text* is there for bulk changes. |
 | **Live** | The run in progress: one section per provider with its download rate or rate-limit countdown, one row per playlist, and every track's state (downloaded, downloading, to do, failed with the reason, unavailable). **Refreshing the page mid-run rebuilds all of it**, and other tabs or devices can watch the same run. The browser's own tab shows how far it is (`42% · Multi-MP3`, with a ring for an icon), and how it ended until you look. |
-| **Library** | Every playlist with its cover, progress, size and failures. **Resume**, **Retry failed**, **Reset**, search, sort (name, size, last change, failures), show one service or only those with failures, **pin** the ones that matter most (they stay at the top, and go first among their service's playlists in every run), **Save as spreadsheet** (every song with its artist, playlist, service, status and link, as a CSV for Excel or Numbers), and **Failed tracks**: everything that couldn't be downloaded, why, and YouTube/SoundCloud search links to find it by hand. Click a playlist to play it in the browser. |
+| **Library** | Every playlist with its cover, progress, size and failures. **Resume**, **Retry failed**, **Reset**, search, sort (name, size, last change, failures), show one service, one group or only those with failures, **pin** the ones that matter most (they stay at the top, and go first among their service's playlists in every run), **Save as spreadsheet** (every song with its artist, playlist, service, status and link, as a CSV for Excel or Numbers), and **Failed tracks**: everything that couldn't be downloaded, why, and YouTube/SoundCloud search links to find it by hand. Click a playlist to play it in the browser. |
 | **History** | Past runs: result, tracks done/failed/left, speed, and how long they took. Open one to see, for each playlist, which songs were new, came from YouTube, failed, or left the playlist, with a **Retry failed** of its own. |
 | **System** | Whether a newer Multi-MP3 is out and what is new in it, versions, a one-click **yt-dlp update**, light or dark (automatic follows the device), notifications, how much space everything uses, songs that left their playlists, and leftover cleanup. |
 
@@ -132,6 +132,9 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 | `POST` | `/api/state/song/again` | Look for one missing song now: `{folder, provider, key}`, and `format` and `quality` as for a run. Answers when it is there, or 502 with why not; 503 while its service is refusing downloads |
 | `POST` | `/api/state/song/link` | Download one song now from another YouTube or SoundCloud link: `{folder, provider, key, url}` |
 | `GET` | `/api/matches` | Missing songs YouTube has something close for, with up to three videos each. The answer goes to `/api/state/song/link`, or to `/api/state/song` (`do: none`) |
+| `GET` | `/api/groups` | The groups of playlists |
+| `PUT` | `/api/groups` | Make a group, or change the one called `was`: `{"name": …, "was": …, "playlists": [{"provider": …, "key": …}]}` |
+| `DELETE` | `/api/groups` | Delete the group called `?name=…`; its playlists stay |
 | `PUT` | `/api/library/pin` | Pin a playlist, or unpin it: `{"provider": …, "key": …, "pinned": true}` |
 | `GET` | `/api/library.csv` | Every song on record, as a spreadsheet |
 | `GET` | `/api/report/failed`, `/api/report/failed.txt` | Everything that couldn't be downloaded, with search links |
@@ -413,6 +416,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── link_check.py             # What a link leads to, before it is added
 │   ├── liked.py                  # Spotify's Liked Songs, from a file
 │   ├── link_kinds.py             # A channel, an artist, Liked Songs: links that aren't a playlist
+│   ├── groups.py                 # Groups of playlists, to show or download by themselves
 │   ├── pins.py                   # Pinned playlists: on top, and first in a run
 │   ├── spreadsheet.py            # The library as a CSV
 │   ├── playlist_page.py          # The songs a playlist's page lists

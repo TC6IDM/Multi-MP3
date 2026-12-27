@@ -64,7 +64,13 @@
     <p id="liked-error" class="add-error" role="alert"></p>
   </details>
 
+  <div id="link-view" class="lib-view link-view" hidden>
+    <label for="link-show" class="sr-only">Show and download</label>
+    <select id="link-show"></select>
+    <button id="btn-groups" class="btn btn-ghost" type="button" aria-haspopup="dialog">Groups</button>
+  </div>
   <div id="link-list" class="link-list" role="list" aria-label="Playlists"></div>
+  <p id="link-none" class="empty" hidden>No playlist of this group is in Links.</p>
   <div id="links-empty" hidden></div>
 
   <details id="raw-editor" class="raw-editor">
@@ -319,6 +325,24 @@
     <div class="dialog-actions">
       <button class="btn btn-ghost" value="cancel">Cancel</button>
       <button class="btn btn-danger" value="ok" id="confirm-ok">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="groups" class="groups" aria-labelledby="groups-title">
+  <form id="groups-form" method="dialog">
+    <h2 id="groups-title"></h2>
+    <p>Show a group by itself in Links and Library, and download only that one. A playlist can be in several.</p>
+    <label for="group-pick">Group</label>
+    <select id="group-pick"></select>
+    <label for="group-name">Name</label>
+    <input id="group-name" type="text" maxlength="40" autocomplete="off" aria-describedby="group-error">
+    <fieldset><legend>Playlists in it</legend><div id="group-playlists" class="group-playlists"></div></fieldset>
+    <p id="group-error" class="add-error" role="alert"></p>
+    <div class="dialog-actions">
+      <button id="group-delete" class="btn btn-ghost-danger" type="button">Delete group</button>
+      <button class="btn btn-ghost" value="cancel" type="button" id="group-close">Cancel</button>
+      <button class="btn btn-primary" value="save">Save</button>
     </div>
   </form>
 </dialog>
@@ -808,9 +832,111 @@ function applyLinksData(d) {
 }
 
 async function loadLinks() {
-  try { applyLinksData(await api('/api/links')); } catch (e) { toast(e.message, 'bad'); }
+  try {
+    const [d] = await Promise.all([api('/api/links'), loadGroups()]);
+    applyLinksData(d);
+  } catch (e) { toast(e.message, 'bad'); }
   renderLinks();
 }
+
+// ── Groups of playlists (#292) ──────────────────────────────────────────
+
+let groups = [];
+// The group Links shows, and the button there downloads. Not kept over a reload: a
+// forgotten one would leave playlists out of a run.
+let linkGroup = '';
+async function loadGroups() {
+  groups = (await api('/api/groups')).groups;
+  if (!groups.some(g => g.name === linkGroup)) linkGroup = '';       // deleted on another page
+}
+function groupOf(name) { return (groups.find(g => g.name === name) || { playlists: [] }).playlists; }
+function isIn(playlists, it) { return playlists.some(p => p.provider === it.provider && p.key === it.key); }
+function inLinks(e) { return !linkGroup || isIn(groupOf(linkGroup), e); }
+function groupChoices() { return groups.map(g => ['group:' + g.name, 'Group: ' + g.name]); }
+function fillSelect(select, choices, value) {
+  const same = select.options.length === choices.length && choices.every((c, i) => select.options[i].value === c[0]);
+  if (!same) {
+    select.replaceChildren(...choices.map(([v, label]) => { const o = mk('option', '', label); o.value = v; return o; }));
+  }
+  select.value = value;
+}
+function showGroup(name) {
+  linkGroup = name;
+  renderLinks();
+  renderChips();
+  renderStartButton();
+}
+$('link-show').addEventListener('change', e => {
+  showGroup(e.target.value.replace(/^group:/, ''));
+  const n = linkEntries.filter(inLinks).length;
+  announce(n ? `${plural(n, 'playlist')} shown` : 'No playlists to show');
+});
+function renderLinkView() {
+  fillSelect($('link-show'), [['', 'All playlists'], ...groupChoices()], linkGroup && 'group:' + linkGroup);
+  $('link-show').hidden = $('link-show').labels[0].hidden = !groups.length;
+  $('link-view').hidden = !groups.length && linkEntries.length < 2;
+  $('link-none').hidden = !linkGroup || linkEntries.some(inLinks);
+}
+
+// Every playlist there is to put in one: those in Links, and those only in the Library.
+let groupable = [];
+$('btn-groups').addEventListener('click', async () => {
+  let kept = [];
+  try { kept = (await api('/api/library')).items.filter(i => i.key); } catch (e) { toast(e.message, 'bad'); return; }
+  const all = new Map(kept.map(i => [i.provider + '/' + i.key, { provider: i.provider, key: i.key, name: i.name }]));
+  for (const e of linkEntries) {
+    if (e.key) all.set(e.provider + '/' + e.key, { provider: e.provider, key: e.key, name: e.label || (e.record && e.record.name) || shortUrl(e.url) });
+  }
+  groupable = [...all.values()].sort((a, b) => a.name.localeCompare(b.name));
+  setText($('groups-title'), 'Groups of playlists');
+  editGroup(linkGroup || (groups[0] || {}).name || '');
+  $('groups').showModal();
+});
+function editGroup(name) {
+  fillSelect($('group-pick'), [...groups.map(g => ['group:' + g.name, g.name]), ['', 'New group']], name && 'group:' + name);
+  $('group-pick').hidden = $('group-pick').labels[0].hidden = !groups.length;
+  $('group-name').value = name;
+  $('group-delete').hidden = !name;
+  sayGroup('');
+  const mine = groupOf(name);
+  $('group-playlists').replaceChildren(...groupable.map(p => {
+    const row = mk('label'), box = mk('input');
+    box.type = 'checkbox';
+    box.checked = isIn(mine, p);
+    row.append(box, brandMark(p.provider, 16), mk('span', '', p.name));
+    return row;
+  }));
+}
+function sayGroup(why) {
+  $('group-error').replaceChildren(...(why ? [icon('alert'), mk('span', '', why)] : []));
+  setAttr($('group-name'), 'aria-invalid', String(!!why));
+}
+$('group-pick').addEventListener('change', e => editGroup(e.target.value.replace(/^group:/, '')));
+$('group-close').addEventListener('click', () => $('groups').close());
+$('groups-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const was = $('group-pick').value.replace(/^group:/, '') || null;
+  const name = $('group-name').value.trim().replace(/\s+/g, ' ');
+  const boxes = [...$('group-playlists').querySelectorAll('input')];
+  const playlists = groupable.filter((_, i) => boxes[i].checked).map(p => ({ provider: p.provider, key: p.key }));
+  try {
+    groups = (await api('/api/groups', { method: 'PUT', body: { name, was, playlists } })).groups;
+  } catch (e) { sayGroup(e.message); $('group-name').focus(); return; }
+  if (was && libView.show === 'group:' + was) setView('show', 'group:' + name);
+  $('groups').close();
+  showGroup(was && linkGroup === was ? name : linkGroup);
+  toast(`Saved “${name}” with ${plural(playlists.length, 'playlist')}.`);
+});
+$('group-delete').addEventListener('click', async () => {
+  const name = $('group-pick').value.replace(/^group:/, '');
+  if (!await confirmDialog({ title: `Delete the group “${name}”?`, body: 'Only the group goes. Its playlists and their songs stay as they are.', ok: 'Delete group' })) return;
+  try {
+    groups = (await api('/api/groups?name=' + encodeURIComponent(name), { method: 'DELETE' })).groups;
+  } catch (e) { sayGroup(e.message); return; }
+  $('groups').close();
+  showGroup(linkGroup === name ? '' : linkGroup);
+  toast(`Deleted the group “${name}”.`);
+});
 
 // A save's answer, or an undo's: the file as it is now.
 function showSaved(d) {
@@ -877,8 +1003,8 @@ function undoRemove(url, name) {
       removedLines.delete(url);
       if (seq !== saveSeq) return;      // clicked meanwhile: that save finds the file changed, and says so
       showSaved(d);
-      renderLinks();
       const at = linkEntries.findIndex(e => e.url === url);
+      showGroup(at >= 0 && !inLinks(linkEntries[at]) ? '' : linkGroup);
       $('link-list').children[at]?.querySelector('.icon-btn').focus();
       toast(`“${name}” is back in the list.`);
     } catch (e) { toast('Couldn’t put it back: ' + e.message, 'bad'); }
@@ -995,12 +1121,14 @@ function renderLinks() {
   const row = at ? [...root.children].indexOf(at.closest('.link-row')) : -1;
   drawLinks(root);
   if (row < 0) return;
-  const now = root.children[Math.min(row, root.children.length - 1)];
+  const rows = [...root.children];
+  const now = rows.slice(row).find(r => !r.hidden) || rows.reverse().find(r => !r.hidden);
   const same = now && [...now.querySelectorAll('input, a, button')].find(c => c.tagName === at.tagName && c.className === at.className);
   (same || $('add-url')).focus();
 }
 function drawLinks(root) {
   root.textContent = '';
+  renderLinkView();
   renderNoLinks();
   linkEntries.forEach((e, i) => {
     // Every save swaps linkEntries for the server's copy, so the handlers
@@ -1009,6 +1137,7 @@ function drawLinks(root) {
     // the button's count didn't move and links.txt never heard about it.
     const entry = () => linkEntries[i] || e;
     const row = mk('div', 'link-row' + (e.enabled ? '' : ' off'));
+    row.hidden = !inLinks(e);           // there all the same: a row's place is its entry's
     row.setAttribute('role', 'listitem');
     const name = e.label || (e.record && e.record.name) || shortUrl(e.url);
 
@@ -1265,6 +1394,7 @@ async function addLinks(urls, rejected) {
     enabled: e.enabled, markdown: e.markdown,
   }));
   linkEntries.push(...fresh);
+  linkGroup = '';           // it isn't in the group that is shown, so it wouldn't be seen
   saveEntries({ rerender: true });
   // A switch clicked meanwhile makes that save the one that counts
   let last, saved;
@@ -1391,7 +1521,7 @@ $('run-settings').addEventListener('click', () => {
 function renderChips() {
   const root = $('provider-chips');
   for (const p of PROVIDER_ORDER) {
-    const n = linkEntries.filter(e => e.enabled && e.provider === p).length;
+    const n = linkEntries.filter(e => e.enabled && e.provider === p && inLinks(e)).length;
     let chip = $('chip-' + p);
     if (!chip) {
       chip = mk('label', 'chip');
@@ -1424,13 +1554,19 @@ function listJoin(items) {
 // "Download 4 playlists from SoundCloud": what a click will start, kept in
 // step with the switches and the services in the bar.
 let launching = false;
+function pickedLinks() {
+  const on = selectedProviders();
+  return linkEntries.filter(e => e.enabled && on.includes(e.provider) && inLinks(e));
+}
+// What a run is asked for: nothing means links.txt as it is
+function linksToRun() { return linkGroup ? pickedLinks().map(e => e.url).join('\n') : ''; }
 function renderStartButton() {
-  const providers = selectedProviders();
-  const picked = linkEntries.filter(e => e.enabled && providers.includes(e.provider));
+  const picked = pickedLinks();
   const from = PROVIDER_ORDER.filter(p => picked.some(e => e.provider === p)).map(p => PROVIDER_BRANDS[p].label);
   setText($('btn-start-label'), picked.length
     ? `${isBusy() ? 'Queue' : 'Download'} ${plural(picked.length, 'playlist')}` : 'No playlists selected');
-  setText($('btn-start-from'), picked.length ? `from ${listJoin(from)}` : '');
+  setText($('btn-start-from'), !picked.length ? '' : linkGroup ? `in ${linkGroup}` : `from ${listJoin(from)}`);
+  $('btn-start-from').classList.toggle('group', !!linkGroup);
   $('btn-start').disabled = launching || picked.length === 0;
   $('btn-preview').hidden = isBusy();          // the records change under it
   $('btn-preview').disabled = picked.length === 0;
@@ -1441,8 +1577,8 @@ function renderStartButton() {
 
 let preview = { id: null, of: '', shown: -1 };
 function previewOf() {
-  const on = selectedProviders(), { format, quality } = selectedSound();
-  return JSON.stringify([linkEntries.filter(e => e.enabled && on.includes(e.provider)).map(e => e.url), format, quality]);
+  const { format, quality } = selectedSound();
+  return JSON.stringify([pickedLinks().map(e => e.url), format, quality]);
 }
 function closePreview() {
   if ($('run-preview').hidden) return;
@@ -1465,7 +1601,7 @@ $('btn-preview').addEventListener('click', async () => {
   $('preview-heading').focus();
   try {
     let p = await api('/api/preview', { method: 'POST',
-      body: { links: '', providers: selectedProviders(), speed: selectedSpeed(), ...selectedSound() } });
+      body: { links: linksToRun(), providers: selectedProviders(), speed: selectedSpeed(), ...selectedSound() } });
     mine.id = p.id;
     while (mine === preview) {
       renderPreview(p);
@@ -1575,7 +1711,8 @@ $('btn-start').addEventListener('click', () => launchOnce($('btn-start'), async 
   if ('Notification' in window && Notification.permission === 'default') {
     Notification.requestPermission().catch(() => {});
   }
-  await launchJob('', selectedProviders());
+  if (linkGroup && !pickedLinks().length) return;      // no links at all would mean every one
+  await launchJob(linksToRun(), selectedProviders());
 }));
 
 // Shared by Links' start button and the Library's Resume / Retry buttons.
@@ -2429,7 +2566,7 @@ let libraryStale = true;
 async function loadLibrary(force) {
   if (!force && !libraryStale && libItems.length) { renderLibrary(); return; }
   try {
-    const d = await api('/api/library');
+    const [d] = await Promise.all([api('/api/library'), loadGroups()]);
     libItems = d.items;
     libraryStale = false;
     let totals = `${plural(d.items.length, 'playlist')} · ${d.total_files.toLocaleString()} tracks · ${fmtBytes(d.total_bytes)}`;
@@ -2456,10 +2593,11 @@ function renderLibrary() {
 }
 // Sort and filter (#290), kept like the speed. The server sends the list by name, and
 // playlists that are equal stay in that order.
-function libraryView(items, sort, show) {
+function libraryView(items, sort, show, group) {
   const failures = i => (i.failed || 0) + (i.unavailable || 0);
   const by = { size: i => i.size_bytes || 0, changed: i => i.key ? i.changed_at || 0 : -1, failures }[sort];
-  const shown = items.filter(i => show === 'all' || (show === 'failed' ? failures(i) > 0 : i.provider === show));
+  const inIt = i => (group || []).some(p => p.provider === i.provider && p.key === i.key);
+  const shown = items.filter(i => show === 'all' || (show === 'failed' ? failures(i) > 0 : show.startsWith('group:') ? inIt(i) : i.provider === show));
   return shown.sort((a, b) => !!b.pinned - !!a.pinned || (by ? by(b) - by(a) : 0));
 }
 const libView = { sort: 'name', show: 'all' };
@@ -2479,13 +2617,10 @@ function setView(name, value) {
 // Only the services there are. One that was chosen and is gone since would show nothing.
 function drawViewChoices() {
   const here = Object.keys(PROVIDER_BRANDS).filter(p => libItems.some(i => i.provider === p));
-  const choices = [['all', 'All playlists'], ['failed', 'With failures'], ...here.map(p => [p, PROVIDER_BRANDS[p].label])];
+  const choices = [['all', 'All playlists'], ['failed', 'With failures'], ...here.map(p => [p, PROVIDER_BRANDS[p].label]), ...groupChoices()];
   const select = $('lib-show');
-  if ([...select.options].map(o => o.value).join() !== choices.map(c => c[0]).join()) {
-    select.replaceChildren(...choices.map(([value, label]) => { const o = mk('option', '', label); o.value = value; return o; }));
-  }
   if (!choices.some(c => c[0] === libView.show)) libView.show = 'all';
-  select.value = libView.show;
+  fillSelect(select, choices, libView.show);
   $('lib-sort').value = libView.sort;
   if (!$('lib-sort').value) $('lib-sort').value = libView.sort = 'name';
   $('lib-view').hidden = !libItems.some(i => i.key);
@@ -2495,12 +2630,12 @@ function drawLibrary(root) {
   root.textContent = '';
   drawViewChoices();
   const q = $('lib-search').value.trim().toLowerCase();
-  const items = libraryView(libItems, libView.sort, libView.show)
+  const items = libraryView(libItems, libView.sort, libView.show, groupOf(libView.show.replace(/^group:/, '')))
     .filter(i => (i.name || '').toLowerCase().includes(q) || (i.folder || '').toLowerCase().includes(q));
   $('btn-reset-all').disabled = !libItems.some(i => i.key) || isBusy();
   if (!items.length) {
     const filtered = libView.show !== 'all';
-    const said = mk('p', 'empty', q ? `No ${filtered ? 'shown ' : ''}playlists match that search. ` : filtered ? 'No playlist has failures. ' : 'Nothing downloaded yet.');
+    const said = mk('p', 'empty', q ? `No ${filtered ? 'shown ' : ''}playlists match that search. ` : libView.show.startsWith('group:') ? 'No playlist of this group is in the Library yet. ' : filtered ? 'No playlist has failures. ' : 'Nothing downloaded yet.');
     if (filtered) {
       const all = mk('button', 'as-link', 'Show all playlists');
       all.type = 'button';

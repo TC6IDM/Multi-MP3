@@ -325,6 +325,59 @@ def first_run(page: Page, base: str, problems: Problems) -> None:
         problems.add("the steps are back after they were closed")
 
 
+def group_of_playlists(page: Page, base: str, problems: Problems, view: str) -> None:
+    """A group is made, shown in Links and Library, renamed and deleted, and the run bar follows it (#292)."""
+    problems.where = f"{view}, a group"
+    visit(page, f"{base}/#links", TABS["links"], problems)
+    everything = page.locator("#btn-start-label").inner_text()
+    dialog = page.get_by_role("dialog", name="Groups of playlists")
+    page.get_by_role("button", name="Groups", exact=True).press("Enter")
+    dialog.wait_for()
+    fits(page, problems)
+    big_enough(page, "#groups select, #groups input[type=text], #groups .btn, .group-playlists label", 44, problems)
+    problems.on_purpose = "409"
+    page.keyboard.press("Enter")        # it opens at the name
+    dialog.get_by_text("Give the group a name.").wait_for()
+    problems.on_purpose = ""
+    dialog.get_by_label("Name", exact=True).fill("Gym")
+    chosen = page.locator(".link-row").filter(has=page.locator(".switch input:checked")).first
+    name = chosen.locator(".link-label").evaluate("e => e.value || e.placeholder")
+    dialog.get_by_role("checkbox", name=re.compile(re.escape(name) + "$")).first.check()
+    dialog.get_by_role("button", name="Save").click()
+    dialog.wait_for(state="hidden")
+    page.get_by_label("Show and download").select_option("Group: Gym")
+    if page.locator(".link-row:visible").count() != 1:
+        problems.add(f"a group of one shows {page.locator('.link-row:visible').count()} rows")
+    bar = page.locator("#btn-start").inner_text().split("\n")
+    if bar != ["Download 1 playlist", "in Gym"]:
+        problems.add(f"the button for a group says {bar}")
+    with page.expect_request("**/api/preview") as asked:
+        page.get_by_role("button", name="Preview").click()
+    if len(asked.value.post_data_json["links"].split()) != 1:
+        problems.add(f"a preview of the group asks for {asked.value.post_data_json['links']!r}")
+    page.get_by_role("button", name="Close preview").click()
+    fits(page, problems)
+    page.get_by_role("button", name="Groups", exact=True).click()
+    dialog.get_by_label("Name", exact=True).fill("Weights")
+    dialog.get_by_role("button", name="Save").click()
+    dialog.wait_for(state="hidden")
+    if not page.locator("#btn-start").inner_text().endswith("in Weights"):
+        problems.add("a renamed group isn't shown any more")
+    visit(page, f"{base}/#library", TABS["library"], problems)
+    page.get_by_label("Show", exact=True).select_option("Group: Weights")
+    if page.locator(".lib-row").count() > 1:
+        problems.add("the Library shows more than the group")
+    visit(page, f"{base}/#links", TABS["links"], problems)
+    if page.locator("#btn-start-label").inner_text() != everything:
+        problems.add("after a reload a run still leaves playlists out")
+    page.get_by_role("button", name="Groups", exact=True).click()
+    dialog.get_by_role("button", name="Delete group").click()
+    page.get_by_role("dialog", name="Delete the group “Weights”?").get_by_role("button", name="Delete group").click()
+    dialog.wait_for(state="hidden")
+    if page.get_by_label("Show and download").is_visible():
+        problems.add("a deleted group can still be chosen")
+
+
 def sort_and_filter(page: Page, base: str, problems: Problems, view: str) -> None:
     """The Library in another order and with less in it, and still so after a reload (#290)."""
     problems.where = f"{view}, sorting the Library"
@@ -658,6 +711,7 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
         problems.add("an error can't be closed")
 
     sort_and_filter(page, base, problems, view)
+    group_of_playlists(page, base, problems, view)
 
     problems.where = f"{view}, the failed tracks"
     visit(page, f"{base}/#library", TABS["library"], problems)
@@ -762,7 +816,7 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.locator("#btn-reset-all").click()
     page.locator("dialog[open]").wait_for()
     big_enough(page, "dialog button, #panel-library button", 44, problems)
-    if "downloads" not in str(page.locator("dialog").evaluate("d => d.ariaDescribedByElements[0].textContent")):
+    if "downloads" not in str(page.locator("#confirm").evaluate("d => d.ariaDescribedByElements[0].textContent")):
         problems.add("the question isn't read out, only its title")
     long_word(page, "dialog h2", problems)
     page.keyboard.press("Escape")               # and never OK

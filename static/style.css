@@ -385,6 +385,8 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
 .btn-lines { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.25; }
 .btn-from { font-weight: 500; font-size: 0.8rem; }
 .btn-from:empty { display: none; }
+.btn-lines { min-width: 0; }
+.btn-from.group { max-width: min(100%, 24ch); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #provider-chips { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
 /* position: its checkbox is absolute, and escaped the bar on a phone */
 .chip {
@@ -544,6 +546,8 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
 @media (max-width: 1200px) { .lib-tools { justify-content: flex-end; max-width: 28rem; } }
 .lib-view { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
 .lib-view .btn { margin-left: auto; }
+.link-view { justify-content: flex-end; margin-bottom: 12px; }
+.link-view .btn { margin-left: 0; }
 .lib-view select { flex: 0 1 auto; min-width: 0; width: auto; cursor: pointer; }
 .lib-row {
   /* Three buttons wide, whatever a row has: with `auto` every bar began somewhere else. */
@@ -663,6 +667,17 @@ dialog {
 dialog::backdrop { background: oklch(0 0 0 / 0.5); }
 dialog p { color: var(--text-2); margin: 10px 0 20px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.groups { width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+.groups form > label, .groups legend { display: block; margin-bottom: 4px; padding: 0; font-weight: 600; font-size: 0.9rem; }
+.groups form > :is(select, input) { width: 100%; margin-bottom: 14px; }
+.groups fieldset { min-width: 0; margin: 0 0 16px; padding: 0; border: 0; }
+.group-playlists { max-height: 34dvh; overflow-y: auto; border-block: 1px solid var(--line); }
+.group-playlists label { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px; cursor: pointer; }
+.group-playlists label:hover { background: var(--hover); }
+.group-playlists label > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.group-playlists input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.groups .add-error { margin: 0 0 16px; color: var(--bad); }
+#group-delete { margin-right: auto; }
 
 /* ── Playlist page ── */
 
@@ -769,7 +784,7 @@ main.has-player { padding-bottom: var(--player-room); --bar-room: var(--player-r
   .run-option { grid-template-columns: minmax(0, 1fr); }
   #provider-chips { grid-column: auto; }
   .run-settings { flex: 1 1 100%; margin-right: -8px; justify-content: space-between; }
-  .btn-from { display: none; }
+  .btn-from:not(.group) { display: none; }
   .segmented span { padding: 5px 9px; }
   .run-bar .btn-primary { flex: 1; min-width: 0; min-height: 44px; margin-left: 0; padding: 4px 12px; }
   #btn-preview { margin: 0; min-height: 44px; }
@@ -802,6 +817,7 @@ main.has-player { padding-bottom: var(--player-room); --bar-room: var(--player-r
   .lib-tools input[type="search"] { flex: 1 1 100%; width: auto; }
   .lib-view select { flex: 1 1 0; }
   .lib-view .btn { flex: 1 0 100%; }
+  .link-view .btn { flex: none; }
   .table thead { display: none; }
   .table tr { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .table td { border: 0; padding: 2px 0; }
@@ -856,6 +872,7 @@ main.has-player { padding-bottom: var(--player-room); --bar-room: var(--player-r
   .run-old button { min-height: 44px; margin-block: -10px; }
   .icon-btn { width: 44px; height: 44px; }
   .lib-pin { margin: -10px 0; }
+  .group-playlists label { min-height: 44px; }
   .chip, .segmented span { min-height: 40px; display: inline-flex; align-items: center; }
   .link-row .link-label { min-height: 44px; }
   .lane-toggle { min-height: 44px; }

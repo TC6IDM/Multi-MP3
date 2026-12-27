@@ -89,6 +89,9 @@ def test_the_library_sorted_and_filtered():
     items[3]["pinned"] = items[2]["pinned"] = True          # at the top in every order, and sorted among themselves
     assert [names(s) for s in ("name", "size", "failures")] == ["cdab", "cdba", "cdab"]
     assert names("name", "failed") == "ca"
+    gym = [{"provider": p, "key": k} for p, k in (("youtube", "1"), ("spotify", "3"), ("youtube", "3"))]
+    assert "".join(i["name"] for i in js("libraryView", [items, "name", "group:Gym", gym])[0]) == "ca"
+    assert js("libraryView", [items, "name", "group:Gym", []]) == [[]]
 
 
 def test_the_percentage_in_the_tab():
