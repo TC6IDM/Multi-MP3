@@ -27,6 +27,62 @@ def js(name: str, *calls: list) -> list:
     return json.loads(out.stdout)
 
 
+def run(*names: str, script: str) -> object:
+    """What `script` returns, with these functions of the page to call."""
+    page = PAGE.read_text(encoding="utf-8")
+    parts = [re.search(rf"^function {name}\(.*?(?:^\}}|\}}$)", page, re.S | re.M) for name in names]
+    assert all(parts), names
+    code = "\n".join(p.group(0) for p in parts if p) + f"\nconsole.log(JSON.stringify((() => {{ {script} }})()));"
+    out = subprocess.run([str(NODE), "-e", code], capture_output=True, encoding="utf-8", timeout=30, check=True)
+    return json.loads(out.stdout)
+
+
+def minutes_left(script: str) -> object:
+    """Of a made-up run. T is when it began, and s(n) is n seconds after that."""
+    return run("paceTime", "songEnded", "coolDown", "timeLeft", script=(
+        "const T = 1.8e12, s = n => T + n * 1000, p = {}, min = ms => ms === null ? null : Math.round(ms / 6000) / 10;"
+        + script))
+
+
+def test_the_time_left_of_a_steady_run():
+    steady = "for (let i = 1; i <= 30; i++) songEnded(p, s(i * 10)); "
+    assert minutes_left(steady + "return min(timeLeft(p, s(300), 60))") == 10
+    # Nothing has ended for five minutes: it is slower than it was
+    assert minutes_left(steady + "return min(timeLeft(p, s(600), 60))") > 20
+    # It got faster: only the last 20 count
+    assert minutes_left(steady + "for (let i = 1; i <= 20; i++) songEnded(p, s(300 + i * 5));"
+                                 "return min(timeLeft(p, s(400), 60))") == 5
+    assert minutes_left(steady + "return timeLeft(p, s(300), 0)") is None
+
+
+def test_nothing_is_said_before_there_is_enough_to_go_on():
+    assert minutes_left("return timeLeft(p, s(60), 100)") is None
+    assert minutes_left("for (let i = 1; i <= 4; i++) songEnded(p, s(i * 20)); return timeLeft(p, s(80), 100)") is None
+    assert minutes_left("for (let i = 1; i <= 9; i++) songEnded(p, s(i)); return timeLeft(p, s(10), 100)") is None
+
+
+def test_a_cooldown_is_waited_for_and_isnt_the_pace():
+    before = "for (let i = 1; i <= 10; i++) songEnded(p, s(i * 10)); coolDown(p, s(100), 180000); "
+    assert minutes_left(before + "return min(timeLeft(p, s(100), 60))") == 13
+    assert minutes_left(before + "return min(timeLeft(p, s(220), 60))") == 11
+    # A song that was on its way when it began, and the first ones after it
+    after = before + "songEnded(p, s(105)); for (let i = 1; i <= 5; i++) songEnded(p, s(280 + i * 10)); "
+    assert 9 <= minutes_left(after + "return min(timeLeft(p, s(330), 60))") <= 10
+    # A second one before the first is over counts once
+    twice = before + "coolDown(p, s(160), 180000); return [p.paused, (p.cooldownUntil - T) / 1000]"
+    assert minutes_left(twice) == [240000, 340]
+
+
+def test_the_time_left_in_words():
+    def words(*minutes, more=False):
+        return js("timeWords", *[[m * 60000, more] for m in minutes])
+
+    assert words(0.2, 1.4, 1.6, 9.4) == ["about a minute left"] * 2 + ["about 2 min left", "about 9 min left"]
+    assert words(9.6, 12.4, 13, 57) == ["about 10 min left"] * 2 + ["about 15 min left", "about 55 min left"]
+    assert words(58, 80, 119, 610) == ["about 1 h left", "about 1 h 30 min left", "about 2 h left", "about 10 h left"]
+    assert words(20, more=True) == ["over 20 min left"]
+
+
 def test_a_duration_never_shows_sixty_seconds():
     # 119.6 s used to print "1m 60s": the seconds were rounded after the split.
     assert js("fmtDuration", [59.4], [59.6], [119.6], [3599.6], [3600], [0], [None], [5400]) == [

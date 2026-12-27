@@ -224,6 +224,21 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
         { type: 'link.complete', provider: 'youtube', link: 'x', name: 'With one ignored', code: 0 }])
             handleLiveEvent(e); }""")
     page.locator('[role="progressbar"][aria-valuetext="2 of 2 tracks"]').wait_for()       # the ignored one isn't
+    # About how long is left (#297): one song every 30 s, and 34 to go of 40
+    page.evaluate("""() => {
+        const link = 'y', provider = 'applemusic', now = Date.now() / 1000;
+        handleLiveEvent({ type: 'link.started', provider, link, name: 'Long', total_tracks: 40 });
+        handleLiveEvent({ type: 'link.metadata', provider, link, tracks: [...Array(40)].map((_, i) =>
+            ({ num: i + 1, title: 'Song ' + i, artists: [], status: 'pending' })) });
+        for (let i = 1; i <= 6; i++) handleLiveEvent({ type: 'track.progress', provider, link, index: i,
+            ts: now - (6 - i) * 30, event: i === 3 ? 'track_failed' : 'track_complete', title: 'Song ' + (i - 1) });
+    }""")
+    page.locator(".lane-rate", has_text="about 15 min left").wait_for()
+    page.evaluate("""() => handleLiveEvent({ type: 'provider.cooldown', provider: 'applemusic', seconds: 600, rate: 10,
+        ts: Date.now() / 1000 - 60 })""")
+    waiting = re.compile(r"resuming in (9:00|8:5\d) at 10/min · about 25 min left")
+    page.locator(".lane-rate.cooling", has_text=waiting).wait_for()
+    fits(page, problems)
     # The browser's own tab (#298)
     if not re.fullmatch(r"[1-9]\d% · Multi-MP3", page.title()):
         problems.add(f"the tab's title doesn't say how far the run is: {page.title()!r}")

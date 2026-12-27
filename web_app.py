@@ -490,6 +490,7 @@ def api_status():
     last = mgr.last_ended()
     spotdl, deno = _spotdl_found(int(time.monotonic() // 60)), bool(deno_path())
     return {
+        "now": time.time(),             # a phone's own clock can be minutes off (#297)
         "running": mgr.is_running(),
         "current_job_id": mgr.current_job_id,
         "current_status": job.status if job else None,
