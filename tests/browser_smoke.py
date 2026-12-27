@@ -1369,6 +1369,36 @@ def light_or_dark(p: Playwright, channel: str, base: str, problems: Problems) ->
     browser.close()
 
 
+def short_window(p: Playwright, channel: str, base: str, problems: Problems) -> None:
+    """A phone held sideways, and a small laptop at 200%: the open bar leaves the list to be read (#324)."""
+    print("short window")
+    browser = p.chromium.launch(channel=channel)
+    top = "document.getElementById('run-bar').getBoundingClientRect().top"
+    for width, height in ((844, 390), (640, 400)):
+        page = browser.new_page(viewport={"width": width, "height": height})
+        problems.where = f"{width}x{height}, the run's settings"
+        visit(page, f"{base}/#links", TABS["links"], problems)
+        for panel, button in (("#run-options", "#run-settings"), ("#run-preview", "#btn-preview")):
+            page.evaluate("scrollTo(0, 150)")
+            if page.evaluate(f"{top} >= innerHeight"):
+                problems.add("the closed bar isn't at the bottom of the window")
+            page.locator(button).click()
+            page.wait_for_function("which => { const r = document.querySelector(which).getBoundingClientRect();"
+                                   " return r.height && r.top >= 0 && r.top < innerHeight / 2 + 60; }", arg=panel)
+            page.evaluate("scrollTo(0, 150)")
+            if page.evaluate(f"{top} < innerHeight"):
+                problems.add(f"{panel} still lies over the list")
+            if panel == "#run-options":
+                in_sight(page, problems, 30)
+                page.locator(button).click()
+                page.wait_for_function("() => scrollY === 150")
+            else:
+                page.locator("#btn-preview-close").click()
+        fits(page, problems)
+        page.close()
+    browser.close()
+
+
 def high_contrast(p: Playwright, channel: str, base: str, problems: Problems) -> None:
     """In Windows' contrast themes, what is on or chosen still looks different from what isn't (#323)."""
     print("high contrast")
@@ -1486,6 +1516,7 @@ def main() -> int:
                     page.close()
                 browser.close()
                 large_text(p, args.channel, base, problems)
+                short_window(p, args.channel, base, problems)
                 high_contrast(p, args.channel, base, problems)
                 light_or_dark(p, args.channel, base, problems)
         finally:

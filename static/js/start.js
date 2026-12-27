@@ -8,7 +8,7 @@
 const barsMoved = new ResizeObserver(() => {
   const root = document.documentElement.style;
   root.setProperty('--top-room', document.querySelector('.topbar').offsetHeight + 'px');
-  root.setProperty('--bar-room', $('run-bar').offsetHeight + 'px');
+  root.setProperty('--bar-room', (barSticks() ? $('run-bar').offsetHeight : 0) + 'px');
 });
 barsMoved.observe(document.querySelector('.topbar'));
 barsMoved.observe($('run-bar'));

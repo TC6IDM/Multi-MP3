@@ -351,7 +351,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 .songs-in strong { color: var(--text); font-weight: 600; overflow-wrap: anywhere; user-select: all; }
 .songs-in + .run-bar { margin-top: 12px; }
 .run-bar {
-  position: sticky; bottom: 0; z-index: var(--z-run-bar);
+  position: sticky; bottom: 0; z-index: var(--z-run-bar); scroll-margin-top: calc(var(--top-room) + 8px);
   margin: 24px calc(-1 * var(--gutter)) 0; padding: 14px var(--gutter);
   background: color-mix(in oklch, var(--bg) 94%, transparent); backdrop-filter: blur(8px);
   border-top: 1px solid var(--line);
@@ -993,6 +993,11 @@ html:has(.full[open]) { overflow: hidden; }
 }
 
 /* In em, so a larger text size counts as a smaller screen: 360px at the normal size. */
+/* A phone held sideways, or 200% zoom: with its settings open the bar covered the whole list (#324) */
+@media (max-height: 559px) {
+  .run-bar:has(> .run-options:not([hidden])) { position: static; }
+  .run-options { max-height: none; }
+}
 @media (max-width: 22.5em) {
   .run-bar .btn { padding-inline: 8px; font-size: 0.92rem; }     /* "Download 13 playlists" beside Preview */
   #btn-start .icon { display: none; }

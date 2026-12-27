@@ -369,7 +369,7 @@ function moveHandle(i, row) {
     const follow = () => {
       if (!row.isConnected) { end(); return; }          // the list was drawn again under it
       // At an edge of what the two bars leave free, the page goes along
-      const bottom = $('run-bar').getBoundingClientRect().top - 48, top = document.querySelector('.topbar').getBoundingClientRect().bottom + 48;
+      const bottom = Math.min(innerHeight, $('run-bar').getBoundingClientRect().top) - 48, top = document.querySelector('.topbar').getBoundingClientRect().bottom + 48;
       if (y > bottom) scrollBy(0, Math.min(14, (y - bottom) / 4));
       else if (y < top) scrollBy(0, Math.max(-14, (y - top) / 4));
       row.style.transform = `translateY(${y + scrollY - from}px)`;
@@ -817,11 +817,24 @@ function renderRunSettings() {
   if (preview.of && preview.of !== previewOf()) closePreview();
   setText($('quality-caption'), `About ${size} MB a minute.` + (quality === 'best' ? ' It can’t sound better than its source.' : ''));
 }
+// On a short window the open bar goes to its place under the list (#324): follow it there, and back
+const barSticks = () => getComputedStyle($('run-bar')).position === 'sticky';
+let wasAt = null;
+function followBar() {
+  if (barSticks()) {
+    if (wasAt !== null) scrollTo(0, wasAt);
+    wasAt = null;
+    return;
+  }
+  $('run-bar').scrollIntoView({ block: 'nearest' });
+}
 $('run-settings').addEventListener('click', () => {
-  const open = $('run-options').hidden;
+  const open = $('run-options').hidden, from = scrollY;
   if (open) closePreview();
   $('run-options').hidden = !open;
   setAttr($('run-settings'), 'aria-expanded', String(open));
+  if (open && !barSticks()) wasAt ??= from;
+  followBar();
 });
 
 function renderChips() {
