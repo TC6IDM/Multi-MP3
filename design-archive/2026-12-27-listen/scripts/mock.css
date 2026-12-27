@@ -1,0 +1,71 @@
+/* The drawn options of the round, on the app's own tokens. A passed-over option can be built from here. */
+.mk-listen { display: inline-flex; align-items: center; gap: 8px; }
+.mk-top { margin-left: auto; }
+.mk-now { color: var(--accent); }
+.mk-tools { display: flex; gap: 8px; align-items: center; margin: 14px 0 22px; flex-wrap: wrap; }
+.mk-tools input { flex: 1 1 220px; max-width: 420px; }
+.mk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 24px 20px; list-style: none; margin: 0; padding: 0; }
+.mk-grid .cover { width: 100%; height: auto; aspect-ratio: 1; border-radius: var(--r); }
+.mk-grid .cover .icon, .mk-grid .cover svg { width: 40px; height: 40px; }
+.mk-grid b { display: block; margin-top: 8px; font: 600 1rem var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-grid span.n { color: var(--text-3); font-size: 0.86rem; }
+.mk-songs { list-style: none; margin: 0; padding: 0; }
+.mk-songs li { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.mk-songs .cover, .mk-bar .cover { width: 44px; height: 44px; border-radius: var(--r-sm); }
+.mk-t { min-width: 0; }
+.mk-t b, .mk-t span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-t b { font: 600 0.95rem var(--font-ui); }
+.mk-t span { color: var(--text-3); font-size: 0.86rem; }
+.mk-h { font: 700 1.1rem var(--font-ui); margin: 22px 0 6px; }
+.mk-cover-play { position: relative; padding: 0; border: 0; background: none; width: 48px; height: 48px; }
+.mk-cover-play .cover { width: 48px; height: 48px; }
+.mk-cover-play > .icon { position: absolute; inset: 8px; width: 32px; height: 32px; padding: 7px; border-radius: 50%; background: var(--bg); color: var(--text); }
+.mk-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-player); background: var(--surface); border-top: 1px solid var(--line); }
+.mk-bar-in { max-width: var(--measure); margin: 0 auto; padding: 8px var(--gutter); display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.mk-line { height: 3px; background: var(--track); }
+.mk-line i { display: block; height: 100%; width: 38%; background: var(--accent); }
+.mk-btns { display: flex; align-items: center; gap: 4px; }
+.mk-btns .icon-btn { width: 44px; height: 44px; }
+.mk-btns .main { background: var(--accent); color: var(--accent-ink); border-radius: 50%; }
+.mk-btns .on { color: var(--accent); }
+.mk-seek { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; color: var(--text-3); font: 0.8rem var(--font-num); }
+.mk-seek .r { height: 4px; border-radius: 2px; background: var(--track); position: relative; }
+.mk-seek .r i { position: absolute; inset: 0 62% 0 0; border-radius: 2px; background: var(--accent); }
+.mk-seek .r::after { content: ""; position: absolute; left: 38%; top: 50%; width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: var(--accent); }
+body.mk-room main { padding-bottom: 96px; }
+/* Q2 A: the whole screen */
+.mk-full { position: fixed; inset: 0; z-index: 9; background: var(--bg); overflow: hidden; display: grid; grid-template-rows: auto auto minmax(0, 1fr); padding: 8px var(--gutter) 0; }
+.mk-full-head { display: flex; align-items: center; justify-content: space-between; color: var(--text-2); font: 600 0.92rem var(--font-ui); }
+.mk-full-head .icon-btn { width: 44px; height: 44px; }
+.mk-play > .cover { width: min(100%, 300px); height: auto; aspect-ratio: 1; border-radius: var(--r-lg); margin: 8px auto 18px; display: block; }
+.mk-play .mk-t b { font: 700 1.4rem var(--font-ui); }
+.mk-play .mk-t span { font-size: 1rem; color: var(--text-2); }
+.mk-play .mk-seek { margin: 16px 0 10px; }
+.mk-play .mk-btns { justify-content: space-between; }
+.mk-play .mk-btns .main { width: 60px; height: 60px; }
+.mk-next { border-top: 1px solid var(--line); margin-top: 16px; min-height: 0; overflow: hidden; }
+.mk-next .mk-h { margin: 12px 0 2px; }
+@media (min-width: 761px) {
+  .mk-full { grid-template: auto minmax(0, 1fr) / 380px minmax(0, 1fr); column-gap: 64px; padding: 16px max(var(--gutter), calc((100vw - var(--measure)) / 2 + 40px)) 0; }
+  .mk-full-head { grid-column: 1 / -1; }
+  .mk-play > .cover { width: 380px; }
+  .mk-play { align-self: center; }
+  .mk-next { border: 0; margin: 12px 0 0; }
+  .mk-bar-in.wide { grid-template-columns: 44px minmax(0, 220px) minmax(0, 1fr) auto; }
+}
+/* Q2 B: the bar grows, the page stays above it */
+.mk-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; background: var(--surface); border-top: 1px solid var(--line-strong); border-radius: var(--r-lg) var(--r-lg) 0 0; box-shadow: var(--shadow); }
+.mk-sheet-in { max-width: var(--measure); margin: 0 auto; padding: 10px var(--gutter) 0; }
+.mk-sheet .row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 12px; align-items: center; }
+.mk-sheet .row .cover { width: 44px; height: 44px; border-radius: var(--r-sm); }
+.mk-sheet .mk-seek { margin: 12px 0 6px; }
+.mk-sheet .mk-btns { justify-content: center; gap: 14px; }
+.mk-sheet .mk-next { height: 262px; margin-top: 8px; }
+@media (max-width: 760px) {
+  .mk-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 14px; }
+  .mk-cover-play, .mk-cover-play .cover { width: 40px; height: 40px; }
+  .mk-cover-play > .icon { inset: 5px; width: 30px; height: 30px; }
+  .mk-tools input { flex: 1 1 100%; max-width: none; }
+  .mk-tools .btn { flex: 1; }
+  .mk-bar .extra { display: none; }
+}
