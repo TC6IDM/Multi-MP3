@@ -136,7 +136,7 @@
     <button class="icon-btn" type="button" id="prev" aria-label="Previous track"><svg class="icon" aria-hidden="true"><use href="#i-prev"/></svg></button>
     <button class="icon-btn" type="button" id="next" aria-label="Next track"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
     <button class="icon-btn" type="button" id="shuffle" aria-label="Shuffle" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-shuffle"/></svg></button>
-    <span class="player-title" id="now-playing" aria-live="polite"></span>
+    <span class="player-title" aria-live="polite" aria-atomic="true"><span id="now-playing"></span><span class="muted" id="now-artist"></span></span>
     <audio id="audio" controls preload="none" aria-label="Player"></audio>
   </div>
 </div>

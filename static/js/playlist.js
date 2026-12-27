@@ -35,10 +35,12 @@ function playAt(p) {
   player.hidden = false;
   audio.src = song.dataset.file + '/download';
   nowPlaying.textContent = titleOf(song);
+  document.getElementById('now-artist').textContent = artistOf(song);
   if ('mediaSession' in navigator) {
     const cover = document.querySelector('.pl-page-head img.cover');
     navigator.mediaSession.metadata = new MediaMetadata({
       title: titleOf(song),
+      artist: artistOf(song),
       album: document.querySelector('h1').textContent,
       artwork: cover ? [{ src: cover.src }] : [],
     });
@@ -46,6 +48,7 @@ function playAt(p) {
   audio.play().catch(() => {});
 }
 function titleOf(song) { return song.querySelector('.song-title').textContent; }
+function artistOf(song) { return song.querySelector('[data-rename]')?.dataset.artist || ''; }     // none for a file no record knows
 function playSong(index) { playAt(order.indexOf(index)); }
 
 document.getElementById('songs')?.addEventListener('click', e => {
@@ -301,11 +304,17 @@ function toast(message, kind = 'bad') {
 // The lock screen's buttons, and a headset's.
 if ('mediaSession' in navigator) {
   const on = { play: () => audio.play(), pause: () => audio.pause(),
-    previoustrack: () => playAt(pos - 1), nexttrack: () => playAt(pos + 1) };
+    previoustrack: () => playAt(pos - 1), nexttrack: () => playAt(pos + 1), seekto: e => { audio.currentTime = e.seekTime; } };
   for (const [action, handler] of Object.entries(on)) {
     try { navigator.mediaSession.setActionHandler(action, handler); } catch (_) { /* this browser has no such button */ }
   }
 }
+// Without a length the lock screen has no line to jump along (#325). Not for a file whose length nobody knows.
+function tellPlace() {
+  if (!navigator.mediaSession?.setPositionState || !Number.isFinite(audio.duration)) return;
+  navigator.mediaSession.setPositionState({ duration: audio.duration, playbackRate: audio.playbackRate, position: Math.min(audio.currentTime, audio.duration) });
+}
+for (const when of ['loadedmetadata', 'seeked', 'play', 'pause']) audio.addEventListener(when, tellPlace);
 audio.addEventListener('play', () => syncIcons());
 audio.addEventListener('pause', () => syncIcons());
 function syncIcons() {

@@ -14,6 +14,7 @@ download is its pretend one, and the browser may only talk to this server.
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
@@ -23,6 +24,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import wave
 from collections.abc import Callable
 from pathlib import Path
 
@@ -363,6 +365,46 @@ def a_key_for_the_phone(page: Page, base: str, problems: Problems) -> None:
     page.get_by_role("button", name="Take it back").click()
     page.locator("#confirm-ok").click()
     page.locator("#key-text", has_text="There is no key now").wait_for()
+
+
+def the_player(page: Page, base: str, problems: Problems) -> None:
+    """The bar says what plays and has room to jump along, and so has the lock screen (#325)."""
+    page.add_init_script("""if (navigator.mediaSession) {
+        const lock = navigator.mediaSession, button = lock.setActionHandler, place = lock.setPositionState;
+        window.lockScreen = {};
+        lock.setActionHandler = (what, does) => { lockScreen[what] = does; button.call(lock, what, does); };
+        lock.setPositionState = s => { lockScreen.place = s; place.call(lock, s); }; }""")
+    sound = io.BytesIO()                        # the demo's songs are empty files, which nothing can play
+    with wave.open(sound, "wb") as w:
+        w.setparams((1, 2, 8000, 0, "NONE", ""))
+        w.writeframes(bytes(16000 * 30))
+
+    def song(route: Route) -> None:             # in parts, as the server does: without them nothing can be jumped in
+        whole = sound.getvalue()
+        start = int(re.sub(r"bytes=(\d+)-.*", r"\1", route.request.headers.get("range", "bytes=0-")))
+        route.fulfill(status=206, body=whole[start:], content_type="audio/wav", headers={
+            "accept-ranges": "bytes", "content-range": f"bytes {start}-{len(whole) - 1}/{len(whole)}"})
+
+    page.route("**/api/files/**/download", song)
+    page.goto(f"{base}/playlist/GYM%20ROTATION")
+    page.get_by_role("button", name="Play all").click()
+    page.wait_for_function("() => window.lockScreen.place?.duration > 29")
+    title, artist = page.locator("#now-playing"), page.locator("#now-artist")
+    told = page.evaluate("() => [navigator.mediaSession.metadata.title, navigator.mediaSession.metadata.artist]")
+    if not artist.inner_text() or told != [title.inner_text(), artist.inner_text()]:
+        problems.add(f"the lock screen says {told}, the bar {title.inner_text()!r} by {artist.inner_text()!r}")
+    for what, room in ((title, 80), (page.locator("#audio"), 300)):
+        if (box := what.bounding_box()) is None or box["width"] < room:
+            problems.add(f"no room in the player for {what}: {box}")
+    page.evaluate("() => lockScreen.seekto({ seekTime: 20 })")
+    page.wait_for_function("() => window.lockScreen.place.position >= 20")
+    big_enough(page, ".player button", 44, problems)
+    fits(page, problems)
+    bar = page.locator("#player").bounding_box()
+    room = page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('main')).paddingBottom)")
+    if bar is None or bar["height"] > room:
+        problems.add(f"the player is {bar}, and the page leaves {room}px for it")
+    page.unroute("**/api/files/**/download")
 
 
 def a_script_of_another_version(page: Page, base: str, problems: Problems) -> None:
@@ -1047,6 +1089,7 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     names = page.locator(".song-title").all_text_contents()
     if not names or any(re.match(r"\(\d+\)", name) for name in names):
         problems.add(f"the songs are listed by their files' names: {names[:3]}")
+    the_player(page, base, problems)
     page.goto(f"{base}/playlist/Sunday%20Morning%20Coffee")        # the one before was reset above
     page.get_by_role("link", name="2 failed").click()
     page.locator('#filters [data-show="missing"][aria-pressed="true"]').wait_for()       # it follows the address
