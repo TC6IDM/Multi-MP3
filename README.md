@@ -424,6 +424,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── state.py                  # per-playlist progress records
 │   ├── ratelimit.py              # shared adaptive rate limiter
 │   ├── shortcut_key.py           # the key an iPhone Shortcut starts a run with
+│   ├── page_files.py             # serves the page's scripts and stylesheet, one version at a time
 │   ├── reach.py                  # is the songs' folder there, and the internet
 │   ├── dedupe.py                 # download each track once, copy into other playlists
 │   ├── playlist_file.py          # the .m3u8 beside each playlist's folder
@@ -468,7 +469,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │       ├── spotdl_runner.py      # spotdl with the track-list handshake
 │       ├── spotdl_output.py      # what the lines spotdl prints mean
 │       └── base.py               # starts, watches and stops spotdl
-├── templates/ static/            # UI (fonts self-hosted in static/fonts)
+├── templates/ static/            # UI: pages, scripts (static/js, one per tab), stylesheet, fonts
 ├── tests/                        # pytest, offline
 └── docs/                         # getting started, troubleshooting, upgrading; the UI audit
 ```

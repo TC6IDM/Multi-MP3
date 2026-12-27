@@ -1,7 +1,7 @@
 """Every type of event a run sends to the page.
 
 The bus keeps the state types in full and sheds the log types under load; the
-page's handleLiveEvent (templates/index.html) has to know each state type.
+page's handleLiveEvent (static/js/live.js) has to know each state type.
 tests/test_event_bus.py holds both to this list. What each event carries is in
 CLAUDE.md, "Event protocol".
 """

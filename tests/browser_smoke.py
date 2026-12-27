@@ -23,6 +23,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 from playwright.sync_api import Page, Playwright, Route, sync_playwright
@@ -362,6 +363,31 @@ def a_key_for_the_phone(page: Page, base: str, problems: Problems) -> None:
     page.get_by_role("button", name="Take it back").click()
     page.locator("#confirm-ok").click()
     page.locator("#key-text", has_text="There is no key now").wait_for()
+
+
+def a_script_of_another_version(page: Page, base: str, problems: Problems) -> None:
+    """The app was updated between the page and its script: both are loaded again, and only once (#312)."""
+    def refuse(times: int, asked: list[str]) -> Callable[[Route], None]:
+        def answer(route: Route) -> None:
+            asked.append(route.request.url)
+            if len(asked) <= times:
+                route.fulfill(status=404, body="another version")
+            else:
+                route.continue_()
+        return answer
+
+    for refused, loads in ((1, 2), (99, 2)):
+        asked: list[str] = []
+        assert page.context.browser
+        other = page.context.browser.new_page()     # nobody listens to its errors: they are the point
+        other.route("**/static/js/links.js*", refuse(refused, asked))
+        other.goto(f"{base}/#links")
+        if refused == 1:
+            other.locator(TABS["links"]).wait_for()
+        other.wait_for_timeout(1500)
+        if len(asked) != loads:
+            problems.add(f"with a script refused {refused} time(s), the page was loaded {len(asked)} times")
+        other.close()
 
 
 def a_tab_nobody_sees(page: Page, base: str, problems: Problems) -> None:
@@ -818,6 +844,7 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
 
     another_order(page, base, problems)
     a_key_for_the_phone(page, base, problems)
+    a_script_of_another_version(page, base, problems)
     a_tab_nobody_sees(page, base, problems)
     visit(page, f"{base}/#links", TABS["links"], problems)
 

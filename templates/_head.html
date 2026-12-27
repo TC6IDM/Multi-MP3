@@ -25,5 +25,15 @@ function showTheme(choice) {
 showTheme(themeChoice());
 deviceIsLight.addEventListener('change', () => showTheme(themeChoice()));
 addEventListener('storage', e => { if (e.key === 'mm3-theme') showTheme(themeChoice()); });      // chosen in another tab
+// The app was updated between this page and its script (src/page_files.py): load both again, but
+// not over and over when something else is wrong
+addEventListener('error', e => {
+  if (!(e.target instanceof HTMLScriptElement)) return;
+  try {
+    if (Date.now() - Number(sessionStorage.getItem('mm3-again')) < 60000) return;
+    sessionStorage.setItem('mm3-again', Date.now());
+  } catch (_) { return; }
+  location.reload();
+}, true);
 </script>
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="{{ own('style.css') }}">

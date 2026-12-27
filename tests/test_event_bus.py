@@ -171,7 +171,7 @@ def test_a_type_nobody_listed_is_kept():
 
 
 def test_the_page_handles_every_state_event():
-    page = (Path(__file__).parent.parent / "templates" / "index.html").read_text(encoding="utf-8")
+    page = (Path(__file__).parent.parent / "static" / "js" / "live.js").read_text(encoding="utf-8")
     handler = re.search(r"^function handleLiveEvent\(d\) \{.*?^\}", page, re.M | re.S)
     assert handler
     ends = set(events.JOB_ENDED.values())

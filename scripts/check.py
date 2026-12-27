@@ -19,7 +19,8 @@ CHECKS = {
     "types": [sys.executable, "-m", "mypy", *APP],
     "tests": [sys.executable, "-m", "pytest", "-q"],
     "page": [*([str(ROOT / f"{DETECTOR}.cmd")] if os.name == "nt" else ["sh", DETECTOR]), "detect", "--json",
-             "templates/index.html", "templates/playlist.html", "static/style.css"],
+             "templates/index.html", "templates/playlist.html", "static/style.css",
+             *sorted(p.relative_to(ROOT).as_posix() for p in ROOT.glob("static/js/*.js"))],
 }
 
 

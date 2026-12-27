@@ -78,7 +78,10 @@ def test_only_the_pages_own_script_may_run():
         policy = r.headers["content-security-policy"]
         nonce = re.search(r"script-src 'nonce-([\w-]+)'", policy)
         assert nonce and "script-src 'nonce-" in policy and len(r.headers.get_list("content-security-policy")) == 1
-        assert set(re.findall(r"<script([^>]*)>", r.text)) <= {f' nonce="{nonce[1]}"'}
+        scripts = re.findall(r"<script([^>]*)>", r.text)
+        assert scripts and all(s.endswith(f' nonce="{nonce[1]}"') for s in scripts)
+        assert all(re.fullmatch(r' src="/static/js/\w+\.js\?v=\w{16}" nonce=.*', s) for s in scripts if "src" in s)
+        assert "require-trusted-types-for 'script'; trusted-types 'none'" in policy     # nor made up as it goes
         assert not re.search(r"<[^>]* on[a-z]+=", r.text)       # the policy blocks those, without a word
         used.add(nonce[1])
     assert len(used) == 3

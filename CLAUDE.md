@@ -169,7 +169,9 @@ main.py / web_app.py
 | `src/downloaders/spotdl_output.py` | What spotdl's lines mean (`SpotdlOutput.parse`), its errors file, the handshake's markers. |
 | `main.py` | The command line: a run, `--status` and `--reset`. |
 | `web_app.py` | REST + SSE + pages. User paths go through `_safe_path()`. Optional `BasicAuth` (pure ASGI). |
-| `templates/index.html` / `static/style.css` | The SPA (vanilla JS) and its single token-based stylesheet. |
+| `templates/index.html` / `static/style.css` | The SPA's page and its single token-based stylesheet. |
+| `static/js/` | The page's scripts (vanilla JS, no build step), one per tab (#312): `common.js` (helpers, the tabs, the status at the top), `links.js`, `live.js` (`handleLiveEvent`), `library.js`, `history.js`, `system.js`, and `start.js`, which opens the page. Plain scripts that share their names and load in that order: at the top level a script can only use what an earlier one has. `playlist.js` is the playlist page's. |
+| `src/page_files.py` | Serves those and the stylesheet from memory, as they were at the start, under an address with their fingerprint (`{{ own('js/links.js') }}`): a page never runs with a script of another version. So a change to them needs a restart, like one to a template. |
 | `templates/_*.html` | What the pages share: the start of the head, the icon sprite, the brand mark. |
 
 ### Event protocol (backend → UI)
@@ -201,12 +203,12 @@ A browser has six connections for all its tabs, and a stream keeps one: hidden t
 The types are listed once, in `src/events.py`: `EventBus` keeps every state event and
 caps the log lines. Add a new type there and to `handleLiveEvent`; the tests check both.
 
-### UI rules (`index.html`)
+### UI rules (`index.html`, `static/js/`)
 
 - **Performance:** nodes are built once (`mk()`, `icon()`) and patched with
   `setText` / `setAttr` / `setIcon` / `setWidth`. Per-event work is O(1) (title
   and id indexes, `_pendingCursor`, `_dirty` sets); track rows are only built
-  when a playlist is expanded. No `innerHTML` with data — ever. No `<form>` in every row
+  when a playlist is expanded. No `innerHTML`, `DOMParser` or the like — ever: the browser refuses them (trusted types, `render_template`). No `<form>` in every row
   of a list: 5,000 took Edge 87 s (#306).
 - **Accessibility:** expanders are `<button aria-expanded aria-controls>`, tabs
   are a real `tablist` with arrow keys, status changes go through

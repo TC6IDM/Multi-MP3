@@ -585,8 +585,8 @@ def test_both_pages_share_the_head_and_have_every_icon_they_use(client):
         assert used and used <= drawn
 
 
-def test_the_page_has_words_for_every_way_a_run_ends(client):
-    page = client.get("/").text
+def test_the_page_has_words_for_every_way_a_run_ends():
+    page = (web_app.static_dir / "js" / "common.js").read_text(encoding="utf-8")
     table = page[page.index("const STATES = {"):]
     table = table[:table.index("\n};")]
     for status in OVER:
@@ -892,7 +892,9 @@ def test_a_removed_link_is_put_back(client):
 
 def test_every_icon_on_the_pages_exists():
     # One that doesn't is an empty square, and nothing says so
-    pages = {p.name: p.read_text(encoding="utf-8") for p in web_app.templates_dir.glob("*.html")}
+    pages = {p.name: p.read_text(encoding="utf-8")
+             for p in [*web_app.templates_dir.glob("*.html"), *web_app.static_dir.glob("js/*.js")]}
     there = set(re.findall(r'<symbol id="i-([a-z]+)"', pages["_icons.html"]))
-    used = {name for text in pages.values() for name in re.findall(r"""#i-([a-z]+)["']|\bicon\('([a-z]+)'""", text)}
+    use = re.compile(r"""#i-([a-z]+)["']|\bicon(?:\(|: )'([a-z]+)'""")
+    used = {name for text in pages.values() for name in use.findall(text)}
     assert there and {a or b for a, b in used} <= there

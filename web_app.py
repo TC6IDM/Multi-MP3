@@ -32,7 +32,6 @@ from fastapi.responses import (
     Response,
     StreamingResponse,
 )
-from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from src import (
@@ -64,6 +63,7 @@ from src.layout import ICONS_DIR, REMOVED_DIR, WEB_DIR, web_file
 from src.match import Want
 from src.models import CODE_FAILED, PROVIDERS
 from src.notify import configured, notify, ping, run_end, run_summary
+from src.page_files import PageFiles
 from src.preview import Preview
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio, effective, problems
 from src.site_guard import SafeHeaders, SiteGuard
@@ -233,27 +233,31 @@ app.add_middleware(SafeHeaders)     # last: on every answer, the refusals too
 # ── Static files & templates ─────────────────────────────────────────
 static_dir = Path(__file__).parent / "static"
 templates_dir = Path(__file__).parent / "templates"
-if static_dir.exists():
-    app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+page_files = PageFiles(static_dir)
+app.mount("/static", page_files, name="static")
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
 
 # Made once: each request used to read and compile its whole template again. So a
-# change to a template needs a restart, like one to the code.
+# change to a template needs a restart, like one to the code. Its scripts do too (src/page_files.py).
 _templates = Environment(loader=FileSystemLoader(str(templates_dir)), autoescape=select_autoescape(["html"]),
                          auto_reload=False)
+_templates.globals["own"] = page_files.own
 
 
 def render_template(template: str, **kwargs: Any) -> HTMLResponse:
     # The parameter was called `name`, which collided with the playlist page's
     # own `name=` context variable — every playlist page was a TypeError.
     tmpl = _templates.get_template(template)
-    # Only the page's own script runs, so a song title that got into the HTML as
-    # markup would do nothing. The style="" attributes need 'unsafe-inline'.
+    # Only the page's own scripts run, so a song title that got into the HTML as
+    # markup would do nothing. And they can't make markup of a text themselves: a line
+    # with innerHTML in it fails (trusted types, which older browsers don't know).
+    # The style="" attributes need 'unsafe-inline'.
     nonce = secrets.token_urlsafe(16)
     return HTMLResponse(tmpl.render(**kwargs, nonce=nonce), headers={"Content-Security-Policy": (
         f"default-src 'self'; script-src 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; "
+        "require-trusted-types-for 'script'; trusted-types 'none'; "
         "img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")})
 
 
