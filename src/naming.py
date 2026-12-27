@@ -117,6 +117,24 @@ def _names_artist(left: str, right: str, uploader: str) -> bool:
     return not (words and words[-1] in _CREDIT_ENDINGS)
 
 
+def _less_chatter(title: str) -> str:
+    text = _CHANNEL_AFTER.sub(lambda m: m[0] if _is_version(m["tail"]) else "", _FILE_EXTENSION.sub("", title))
+    text = _JUNK_PREFIX.sub("", _JUNK_BRACKET.sub("", text))
+    rest = _JUNK_SUFFIX.sub(lambda m: "".join(f" {b}" for b in _BRACKETED.findall(m[0]) if _CREDIT.search(b)), text)
+    return _unquoted(_tidy_spaces(rest) or _tidy_spaces(text))
+
+
+def without_chatter(title: str) -> str:
+    """The title without what it says about the upload, an "Artist - " still in front.
+
+    Until there is nothing left to take away: one round made "Song.wav" of "Song.wav.wav",
+    and left a quotation mark on each side of ""Song"" (#311)."""
+    text = _tidy_spaces(title)
+    while (less := _less_chatter(text)) != text and less:
+        text = less
+    return text
+
+
 def clean_title(title: str, uploader: str = "") -> tuple[str, str | None]:
     """(song name, artist) from an upload's title.
 
@@ -124,18 +142,15 @@ def clean_title(title: str, uploader: str = "") -> tuple[str, str | None]:
     doesn't name one (the uploader is then the best guess, and is left alone).
     """
     raw = _tidy_spaces(_composed(title or ""))
-    text = _CHANNEL_AFTER.sub(lambda m: m[0] if _is_version(m["tail"]) else "", _FILE_EXTENSION.sub("", raw))
-    text = _JUNK_PREFIX.sub("", _JUNK_BRACKET.sub("", text))
-    rest = _JUNK_SUFFIX.sub(lambda m: "".join(f" {b}" for b in _BRACKETED.findall(m[0]) if _CREDIT.search(b)), text)
-    text = _unquoted(_tidy_spaces(rest) or _tidy_spaces(text))
+    text = without_chatter(raw)
     artist: str | None = None
     parts = SEPARATOR.split(text, maxsplit=1)
     if len(parts) == 2 and _same_name(parts[1], uploader) and not _same_name(parts[0], uploader):
         # "Song ft. B - Artist", on the artist's own page. Anywhere else it reads
         # like "A ft. B - Song", which is far more common.
-        artist, text = _tidy_spaces(parts[1]), _unquoted(_tidy_spaces(parts[0]))
+        artist, text = _tidy_spaces(parts[1]), without_chatter(parts[0])
     elif len(parts) == 2 and parts[0] and parts[1] and _names_artist(parts[0], parts[1], uploader):
-        artist, text = _tidy_spaces(parts[0]), _unquoted(_tidy_spaces(parts[1]))
+        artist, text = _tidy_spaces(parts[0]), without_chatter(parts[1])
     # A title that is only a dash is still a title: it was tidied away to nothing, so
     # that song had none in its tags and kept the name yt-dlp gave its file (#303).
     return (text or raw or _composed(title or "").strip()), artist

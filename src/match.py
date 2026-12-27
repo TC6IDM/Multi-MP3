@@ -36,7 +36,7 @@ from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from typing import Any
 
-from src.naming import NAMES_ITS_SONGS, clean_title, known, song_for, uploader_name
+from src.naming import NAMES_ITS_SONGS, clean_title, known, song_for, uploader_name, without_chatter
 
 # Good enough to download. Tuned on real searches: right songs land at 0.8+,
 # a same-titled song by someone else at 0.5–0.65 (its length gives it away).
@@ -70,6 +70,8 @@ _SAME_VERSION = [(re.compile(rf"\b(?:{words})\b"), word) for words, word in (
     ("sessions", "session"), ("hours", "hour"), ("rmx", "remix"))]
 # What a title says after its name: "(Live at Wembley)", " - Live at Wembley"
 _AFTER_NAME = re.compile(r"[(\[][^)\]]*[)\]]|\s[-–—|]\s.*$")
+_BRACKETS = re.compile(r"[(\[][^)\]]*[)\]]")
+_DASH = re.compile(r"\s[-–—|]\s")
 # "(feat. Someone)", "(prod. Someone)", "ft. Someone" — credits, not title words.
 _CREDIT = re.compile(r"[(\[]\s*(?:feat\.?|ft\.?|featuring|with|prod\.?|produced\s+by)\s+([^)\]]*)[)\]]"
                      r"|\s(?:feat\.?|ft\.?|featuring)\s+(.*)$", re.I)
@@ -129,13 +131,11 @@ def _versions(title: str) -> Counter[str]:
 
 
 def _name_of(want: Want) -> str:
-    """The song's own title, without an "Artist - " that an uploader put before it."""
-    song, before = clean_title(want.title)
-    # Spotify's titles never have the artist in them: "Song - Live at Wembley" is
-    # the song and then the version, and read the other way round it was no song at all.
-    if before and not want.by_uploader and (_one_way(song).split() or [""])[0] in _VERSIONS:
-        return want.title
-    return song
+    """The song's own title. An "Artist - " that an uploader put before it is gone already
+    (naming.song_for), and Spotify's titles never have one: what is before a dash here is
+    the song. It was taken for an artist once more, so "Song - Live at Wembley" was no song
+    at all (#98), and "Artist - Song - Theme" was looked for as "Theme" (#311)."""
+    return without_chatter(want.title)
 
 
 def _other_version(want: Want, song: str, cand: Candidate, artist_words: set[str]) -> str:
@@ -144,8 +144,14 @@ def _other_version(want: Want, song: str, cand: Candidate, artist_words: set[str
     # "Live Forever" has a "live" of its own, so a second one in the upload is
     # the version. Once the song itself is a live one, more of them say nothing new.
     named = _versions(_AFTER_NAME.sub(" ", song))
+    # The band Live has a "live" of its own too, but only where a title says whose song it
+    # is: "Lightning Crashes (Live)" is a concert, also by them (#311).
+    title, featured = _credits(cand.title)
+    first, *after = [tokens(part) for part in _DASH.split(_BRACKETS.sub(" ", title))]
+    credit = [part for part in after if artist_words.issuperset(part) and not _VERSIONS.issuperset(part)]
+    whose = artist_words & {w for part in [first, *credit, *map(tokens, featured)] for w in part}
     extra = sorted(w for w, n in has.items()
-                   if asked[w] <= named[w] and n > named[w] + (w in artist_words))
+                   if asked[w] <= named[w] and n > named[w] + (w in whose))
     if extra:
         return ", ".join(extra)
     wanted = _versions(song)
@@ -316,14 +322,15 @@ def score(want: Want, cand: Candidate) -> Scored:
 
     parts: list[tuple[float, float]] = [(title, 0.55)]
     why = [f"title {title:.2f}"]
+    too_far = ""
 
     if want.duration and cand.duration:
         diff = abs(want.duration - cand.duration)
         # Spotify and YouTube disagree by a second or two; a music video's
         # intro, a sped-up cut or an extended mix is off by far more.
         if diff > max(12.0, want.duration * 0.10):
-            return Scored(cand, 0.3, f"length off by {diff:.0f}s")
-        dur = 1.0 if diff <= 3 else 0.8 if diff <= 8 else 0.5 if diff <= 15 else 0.2
+            too_far = f"length off by {diff:.0f}s"
+        dur = 0.0 if too_far else 1.0 if diff <= 3 else 0.8 if diff <= 8 else 0.5 if diff <= 15 else 0.2
         parts.append((dur, 0.30))
         why.append(f"length ±{diff:.0f}s")
 
@@ -360,6 +367,11 @@ def score(want: Want, cand: Candidate) -> Scored:
         if censored and not set(tokens(censored.group())) <= song_words | artist_words:
             total -= 0.3
             why.append(f"censored: {censored.group()}")
+
+    if too_far:
+        # Its other faults count as well: this was 0.3 whatever else was wrong, so a slowed
+        # cut of another length came before one of the right length (#311).
+        return Scored(cand, max(0.0, min(0.3, total)), too_far)
 
     # Tie-breaks: official audio over a video with a skit, a popular upload over a reupload.
     low = fold(cand.title + " " + cand.channel)

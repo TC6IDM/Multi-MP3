@@ -44,6 +44,7 @@ dev = [
     "pytest-cov>=7",
     "pytest-timeout>=2.4",
     "httpx2>=2.13",  # starlette 1.x's TestClient (plain httpx is deprecated there)
+    "hypothesis>=6.179.0",
 ]
 
 # tests/browser_smoke.py, for CI. It drives a Chrome or Edge that is already there.
