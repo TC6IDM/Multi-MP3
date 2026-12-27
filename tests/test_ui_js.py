@@ -99,3 +99,11 @@ def test_the_percentage_in_the_tab():
               [[part(50, 20, over=True), part(50)]],            # over: nothing left to do in it
               [[part(0, over=True), part(10, 5)]],              # an empty or deleted playlist
               ) == [None, None, 42, 99, 50, 50, 50]
+
+
+def test_which_pasted_text_has_a_playlist_link():
+    ours = ["https://open.spotify.com/playlist/37i9", "My mix: http://soundcloud.com/a/sets/b?si=x",
+            "one\nhttps://music.youtube.com/playlist?list=PL", "https://youtu.be/x", "https://music.apple.com/ca/album/x/1"]
+    others = ["", "Glass Satellites", "youtube.com", "https://example.com/youtube.com/x", "https://notspotify.com/x",
+              "https://support.apple.com/x", "https://soundcloud.com", "C:/Music/soundcloud.com/x"]
+    assert js("holdsLink", *([t] for t in ours + others)) == [True] * len(ours) + [False] * len(others)

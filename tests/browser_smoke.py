@@ -399,6 +399,25 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
                 && b.top > 0 && b.bottom < document.querySelector('.run-bar').getBoundingClientRect().top; }"""):
         problems.add("the new playlist isn't in sight, ready to be named")
     page.locator("#announcer", has_text="Added “Set added-").wait_for(state="attached")
+    # A link pasted on another tab, outside a field (#300)
+    paste = """text => { const data = new DataTransfer(); data.setData('text/plain', text);
+        document.activeElement.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true})); }"""
+    for tab in list(TABS)[1:]:
+        page.goto(f"{base}/#{tab}")
+        page.locator(f"#tab-{tab}").click()
+        page.evaluate(paste, "Paper Boats")
+        if not page.locator(f"#panel-{tab}").is_visible():
+            problems.add(f"text without a link was taken for one on {tab}")
+        page.evaluate(paste, f"https://soundcloud.com/demo-user/sets/pasted-{tab}")
+        page.locator("#add-found h2", has_text=f"Set pasted-{tab}").wait_for()
+        if not page.locator("#panel-links").is_visible():
+            problems.add(f"the link pasted on {tab} doesn't open Links")
+        page.get_by_role("button", name="Cancel").click()
+        page.locator("#add-url").fill("")
+    page.locator("#add-url").focus()
+    page.evaluate(paste, "https://soundcloud.com/demo-user/sets/in-a-field")
+    if page.locator("#btn-check").is_disabled() or page.locator("#add-found").is_visible():
+        problems.add("a paste in the field itself is taken away from it")
     # Liked Songs, from a file (#314)
     rows = page.locator("#link-list > *").count()
     page.locator("#liked summary").click()

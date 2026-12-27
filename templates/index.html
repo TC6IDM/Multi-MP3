@@ -883,6 +883,21 @@ document.addEventListener('keydown', e => {
   if (undo) { e.preventDefault(); undo.click(); }
 });
 
+// A link pasted on any tab, outside a field, goes to Links and is looked at (#300). To add
+// it is still a press. What stands in the field already stays, above it.
+function holdsLink(text) {
+  return /https?:\/\/(?:[\w-]+\.)*(?:spotify\.com|music\.apple\.com|soundcloud\.com|youtube\.com|youtu\.be)\/\S/i.test(text);
+}
+document.addEventListener('paste', e => {
+  const text = ((e.clipboardData && e.clipboardData.getData('text/plain')) || '').trim();
+  if (e.target.closest?.('textarea, select, input:not([type=checkbox], [type=radio])') || $('confirm').open || !holdsLink(text)) return;
+  e.preventDefault();
+  selectTab('links');
+  const typed = $('add-url').value.trim();
+  setAddField(!typed || typed === text ? text : typed + '\n' + text, '');
+  $('add-link').requestSubmit();
+});
+
 // ── Light or dark (#302): _head.html shows it ──
 for (const r of document.getElementsByName('theme')) {
   r.checked = r.value === themeChoice();
