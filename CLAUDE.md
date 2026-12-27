@@ -134,6 +134,7 @@ main.py / web_app.py
 | `src/try_again.py` | "Try again" (#293): one missing song, looked for at once by `Coordinator.try_again`, no run: its own service, then YouTube. A service that refuses isn't asked again until its cooldown is over (`_until`, for the whole server: each press is a new Coordinator), and the record stays as it was. |
 | `src/to_check.py` | The Library's "Check matches" (#42): a search that isn't sure keeps its best three on the track (`close`, from a score of 0.5 up). "Use this" is `chosen`; "None of these" adds them to `not_these`, which `find` leaves out from then on. |
 | `src/playlist_page.py` | The rows of a playlist's page (#206): the files in its folder, with the names and places its record has for them. |
+| `src/spreadsheet.py` | The Library's "Save as spreadsheet" (#296): every song on record as a CSV that Excel reads as UTF-8 and never as formulas. |
 | `src/run_report.py` | What a run did in each playlist, names included (#36): kept with the job in `jobs.json` (`changes`), shown under its row in History. |
 | `src/preview.py` | What a run would do (#34): Preview and `--dry-run`. The lanes' own `plan()`, in a temporary copy of `downloads/` with empty files for songs, so the real folder is only read. |
 | `src/event_bus.py` | Replayable log: every event has a seq; readers keep cursors. |

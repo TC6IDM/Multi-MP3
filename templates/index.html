@@ -199,6 +199,7 @@
     </select>
     <label for="lib-show" class="sr-only">Show</label>
     <select id="lib-show"></select>
+    <a id="lib-csv" class="btn btn-ghost" href="/api/library.csv" download><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>Save as spreadsheet</a>
   </div>
   <div id="file-list"><p class="empty">Loading…</p></div>
 </section>
@@ -2463,7 +2464,8 @@ function drawViewChoices() {
   select.value = libView.show;
   $('lib-sort').value = libView.sort;
   if (!$('lib-sort').value) $('lib-sort').value = libView.sort = 'name';
-  $('lib-view').hidden = libItems.length < 2;
+  $('lib-view').hidden = !libItems.some(i => i.key);
+  for (const el of [$('lib-sort'), select]) el.hidden = el.labels[0].hidden = libItems.length < 2;
 }
 function drawLibrary(root) {
   root.textContent = '';

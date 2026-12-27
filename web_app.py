@@ -24,7 +24,14 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
@@ -40,6 +47,7 @@ from src import (
     new_version,
     playlist_page,
     removed,
+    spreadsheet,
     to_check,
 )
 from src import links as links_file
@@ -1063,6 +1071,14 @@ def api_library():
             "total_files": sum(i["files"] for i in items),
             # Songs that left their playlist (kept, not deleted).
             "removed_files": len(left), "removed_bytes": sum(left)}
+
+
+@app.get("/api/library.csv")
+def api_library_csv() -> Response:
+    """Every song on record, to open in Excel or Numbers."""
+    name = f"multi-mp3-library-{time.strftime('%Y-%m-%d')}.csv"
+    return Response(spreadsheet.as_csv(StateStore(DEFAULT_OUTPUT)), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.get("/api/covers/{name}")

@@ -92,7 +92,7 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 |-----|---------------|
 | **Links** | Your playlists. Add by pasting a link (it says first what is behind it, or why it isn't a playlist), rename with a label, switch one off without deleting it, take one off the list (**Undo**, or Ctrl+Z, puts the line back where it was), and see at a glance which are up to date (`Up to date · 182`, `14 of 182 to do`, `New`). Pick providers and a **Speed**, then **Download**. *Spotify Liked Songs* brings those in [from a file](#spotifys-liked-songs). *Edit links.txt as text* is there for bulk changes. |
 | **Live** | The run in progress: one section per provider with its download rate or rate-limit countdown, one row per playlist, and every track's state (downloaded, downloading, to do, failed with the reason, unavailable). **Refreshing the page mid-run rebuilds all of it**, and other tabs or devices can watch the same run. The browser's own tab shows how far it is (`42% · Multi-MP3`, with a ring for an icon), and how it ended until you look. |
-| **Library** | Every playlist with its cover, progress, size and failures. **Resume**, **Retry failed**, **Reset**, search, sort (name, size, last change, failures), show one service or only those with failures, and **Failed tracks**: everything that couldn't be downloaded, why, and YouTube/SoundCloud search links to find it by hand. Click a playlist to play it in the browser. |
+| **Library** | Every playlist with its cover, progress, size and failures. **Resume**, **Retry failed**, **Reset**, search, sort (name, size, last change, failures), show one service or only those with failures, **Save as spreadsheet** (every song with its artist, playlist, service, status and link, as a CSV for Excel or Numbers), and **Failed tracks**: everything that couldn't be downloaded, why, and YouTube/SoundCloud search links to find it by hand. Click a playlist to play it in the browser. |
 | **History** | Past runs: result, tracks done/failed/left, speed, and how long they took. Open one to see, for each playlist, which songs were new, came from YouTube, failed, or left the playlist, with a **Retry failed** of its own. |
 | **System** | Whether a newer Multi-MP3 is out and what is new in it, versions, a one-click **yt-dlp update**, light or dark (automatic follows the device), notifications, songs that left their playlists, and leftover cleanup. |
 
@@ -132,6 +132,7 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 | `POST` | `/api/state/song/again` | Look for one missing song now: `{folder, provider, key}`, and `format` and `quality` as for a run. Answers when it is there, or 502 with why not; 503 while its service is refusing downloads |
 | `POST` | `/api/state/song/link` | Download one song now from another YouTube or SoundCloud link: `{folder, provider, key, url}` |
 | `GET` | `/api/matches` | Missing songs YouTube has something close for, with up to three videos each. The answer goes to `/api/state/song/link`, or to `/api/state/song` (`do: none`) |
+| `GET` | `/api/library.csv` | Every song on record, as a spreadsheet |
 | `GET` | `/api/report/failed`, `/api/report/failed.txt` | Everything that couldn't be downloaded, with search links |
 | `GET` | `/api/system`, `/api/system/levelling` | Versions and tools / how far "Remove levelling" is |
 | `GET` | `/api/system/app` | Whether a newer Multi-MP3 is out, what is new in it, and how this copy is updated |
@@ -410,6 +411,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── link_check.py             # What a link leads to, before it is added
 │   ├── liked.py                  # Spotify's Liked Songs, from a file
 │   ├── link_kinds.py             # A channel, an artist, Liked Songs: links that aren't a playlist
+│   ├── spreadsheet.py            # The library as a CSV
 │   ├── playlist_page.py          # The songs a playlist's page lists
 │   ├── preview.py                # What a run would do, worked out in a copy (--dry-run)
 │   ├── settings.py               # speed presets + environment overrides

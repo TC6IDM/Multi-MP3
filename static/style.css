@@ -542,7 +542,8 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
 .lib-tools fieldset { display: flex; margin: 0; min-width: 0; }
 /* With the speed in it, one line of tools leaves no room for the totals beside it */
 @media (max-width: 1200px) { .lib-tools { justify-content: flex-end; max-width: 28rem; } }
-.lib-view { display: flex; gap: 8px; margin-bottom: 4px; }
+.lib-view { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+.lib-view .btn { margin-left: auto; }
 .lib-view select { flex: 0 1 auto; min-width: 0; width: auto; cursor: pointer; }
 .lib-row {
   /* Three buttons wide, whatever a row has: with `auto` every bar began somewhere else. */
@@ -795,6 +796,7 @@ main.has-player { padding-bottom: var(--player-room); --bar-room: var(--player-r
   .lib-tools { width: 100%; max-width: none; justify-content: flex-start; margin-left: 0; }
   .lib-tools input[type="search"] { flex: 1 1 100%; width: auto; }
   .lib-view select { flex: 1 1 0; }
+  .lib-view .btn { flex: 1 0 100%; }
   .table thead { display: none; }
   .table tr { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .table td { border: 0; padding: 2px 0; }

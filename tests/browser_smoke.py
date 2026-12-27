@@ -72,8 +72,11 @@ VIEWS = ((1280, 900, "dark"), (390, 844, "light"))
 
 class Problems(list[str]):
     where = ""
+    on_purpose = ""         # an answer the test itself asks for, like "422"
 
     def add(self, what: str) -> None:
+        if self.on_purpose and self.on_purpose in what:
+            return
         print(f"  ✗ {self.where}: {what}")
         self.append(f"{self.where}: {what}")
 
@@ -321,7 +324,11 @@ def sort_and_filter(page: Page, base: str, problems: Problems, view: str) -> Non
     visit(page, f"{base}/#library", TABS["library"], problems)
     if names.all_inner_texts() != failing or len(failing) == len(items):
         problems.add(f"after a reload it isn't what was chosen: {names.all_inner_texts()}")
-    big_enough(page, ".lib-view select", 44, problems)
+    big_enough(page, ".lib-view select, .lib-view .btn", 44, problems)
+    with page.expect_download() as saved:
+        page.get_by_role("link", name="Save as spreadsheet").click()
+    if "Late Night Drive" not in Path(saved.value.path()).read_text(encoding="utf-8-sig"):
+        problems.add("the spreadsheet doesn't have the playlists")
     page.locator("#lib-search").fill("no such playlist")
     page.get_by_text("No shown playlists match that search.").wait_for()
     fits(page, problems)
@@ -396,6 +403,7 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     rows = page.locator("#link-list > *").count()
     page.locator("#liked summary").click()
     big_enough(page, "#btn-liked", 44, problems)
+    problems.on_purpose = "422"
     page.locator("#liked-file").set_input_files({"name": "x.csv", "mimeType": "text/csv", "buffer": b"a,b\n1,2\n"})
     page.locator("#liked-error", has_text="There are no Spotify songs in this file").wait_for()
     fits(page, problems)
@@ -403,7 +411,7 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.locator("#liked-file").set_input_files({"name": "YourLibrary.json", "mimeType": "application/json",
                                                  "buffer": json.dumps({"tracks": tracks}).encode()})
     page.locator("#add-found p", has_text="Spotify · 3 songs").wait_for()
-    problems[:] = [p for p in problems if "422" not in p]       # that file was refused on purpose
+    problems.on_purpose = ""
     if page.locator("#liked-error").is_visible():
         problems.add("the file before this one was wrong, and it still says so")
     fits(page, problems)
