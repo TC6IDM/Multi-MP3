@@ -472,6 +472,13 @@ def listen(page: Page, base: str, problems: Problems, view: str) -> None:
     page.evaluate("scrollTo(0, document.body.scrollHeight)")
     page.locator("#tracks .track").nth(180).wait_for(state="attached")
     in_sight(page, problems, 25)
+    # To the end before the browser has drawn once: the list stopped at 100 songs, now and then, in CI
+    page.go_back()
+    page.locator(".tile").first.wait_for()
+    page.evaluate("""() => new Promise(done => {
+        addEventListener('hashchange', () => { scrollTo(0, document.body.scrollHeight); done(); }, { once: true });
+        location.hash = '#all'; })""")
+    page.locator("#tracks .track").nth(180).wait_for(state="attached")
     # What really comes from the demo can't be played: skipped, and after three it stops
     page.unroute("**/api/files/**/download")
     page.locator("#tracks .track").first.click()

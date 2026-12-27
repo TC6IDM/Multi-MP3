@@ -109,6 +109,10 @@ function drawMore() {
     $('tracks').append(part);
   } while (drawn < shown.length && $('more').getBoundingClientRect().top < innerHeight + 800);
   markPlaying();
+  // It only tells of a change, and somebody who is at the end before the next frame makes none:
+  // watched anew, it always says where the end is
+  nearEnd.unobserve($('more'));
+  nearEnd.observe($('more'));
 }
 function trackRow(song, i) {
   const li = mk('li'), button = mk('button', 'track'), text = mk('span', 'track-text');
@@ -164,7 +168,7 @@ $('find').addEventListener('input', () => {
 });
 document.querySelector('.skip').addEventListener('click', e => { e.preventDefault(); $('listen-heading').focus(); });      // #main is no view
 $('find').addEventListener('keydown', e => { if (e.key === 'Enter') $('find').blur(); });       // puts the phone's keyboard away
-new IntersectionObserver(seen => { if (seen[0].isIntersecting && drawn < shown.length) drawMore(); }, { rootMargin: '800px' }).observe($('more'));
+const nearEnd = new IntersectionObserver(seen => { if (seen.at(-1).isIntersecting && drawn < shown.length) drawMore(); }, { rootMargin: '800px' });
 
 // ── The player ──────────────────────────────────────────────────────────
 
