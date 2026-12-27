@@ -115,6 +115,42 @@ def _within(name: _Name, other: _Name) -> bool:
     return bool(name.norm) and (name.norm in other.parts or f" {name.words} " in f" {other.words} ")
 
 
+class _Files:
+    """Files by pieces of their names, so that a title is only compared with those it can fit.
+
+    Every title with every file was fine for 460 songs. With 5,000 whose numbers had all
+    moved by one it took 37 seconds, several times a run, while spotdl waited (#306).
+    """
+
+    def __init__(self, stems: dict[Path, _Name]) -> None:
+        self.stems = stems
+        self._with: dict[str, set[Path]] = {}           # five letters → the names they are in
+        self._from: dict[str, set[Path]] = {}           # … the names that start with them
+        self._short = {p for p, s in stems.items() if len(s.norm) < _SHORT}
+        for path, stem in stems.items():
+            for piece in _pieces(stem.norm):
+                self._with.setdefault(piece, set()).add(path)
+            if len(stem.norm) >= _SHORT:
+                self._from.setdefault(stem.norm[:_SHORT], set()).add(path)
+
+    def fitting(self, keys: tuple[_Name, _Name]) -> list[Path]:
+        """Every file whose name fits this title, as _fits says."""
+        want, clean = keys
+        if len(want.norm) < _SHORT or 0 < len(clean.norm) < _SHORT:
+            maybe = set(self.stems)                     # a word of its own, or no letters at all
+        else:
+            maybe = set(self._short)
+            for name in (want, clean):                  # a name that has it has all its pieces
+                maybe |= min((self._with.get(p, set()) for p in _pieces(name.norm)), key=len, default=set())
+            for piece in _pieces(want.norm):            # or it has the name
+                maybe |= self._from.get(piece, set())
+        return [p for p in maybe if _fits(self.stems[p], keys)]
+
+
+def _pieces(text: str) -> set[str]:
+    return {text[i:i + _SHORT] for i in range(len(text) - _SHORT + 1)}
+
+
 def _stem_key(path: Path) -> _Name:
     return _name(NUMBER_PREFIX.sub("", path.stem + " ", count=1))
 
@@ -190,6 +226,7 @@ def match_files(folder: Path, tracks: list[dict[str, Any]], number_key: str = "i
             by_number.setdefault(int(m.group(1)), []).append(p)
     claimed: set[Path] = set()
     found: dict[str, Path] = {}
+    left: _Files | None = None
     for t in tracks:
         n = t.get(number_key)
         if n is None:
@@ -204,10 +241,12 @@ def match_files(folder: Path, tracks: list[dict[str, Any]], number_key: str = "i
         key = str(t["key"])
         if key in found or t.get(number_key) is None or not plain_name(str(t.get("title") or "")):
             continue
-        fits = [p for p in files if p not in claimed and any(_fits(stems[p], k) for k in titles[key])]
-        if len(fits) == 1:
-            found[key] = fits[0]
-            claimed.add(fits[0])
+        if left is None:
+            left = _Files({p: stem for p, stem in stems.items() if p not in claimed})
+        only = {p for k in titles[key] for p in left.fitting(k)} - claimed
+        if len(only) == 1:
+            found[key] = only.pop()
+            claimed.add(found[key])
     return found
 
 
@@ -364,6 +403,10 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
     # Done tracks: the right name, in the right folder.
     moves: list[tuple[str, Path, Path]] = []
     titles = title_counts(st)
+    try:
+        spelled = set(os.listdir(folder))
+    except OSError:
+        spelled = set()
     for t in tracks:
         if t.get("status") != DONE:
             continue
@@ -371,6 +414,8 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
         if path is None or not path.is_file():
             continue
         plan = plan_for_file(st, t, titles)
+        if path.name == plan.name and path.name in spelled and str(path.parent) == str(folder):
+            continue            # nearly every song. Asking Windows for its real path took 13 s for 5,000 (#306)
         returning = _in_removed(path, root)
         if plan.name:
             target = folder / plan.name
@@ -394,7 +439,8 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
     # swapped places) parks first under a name nothing else uses, and lands
     # after the others have moved out of its way. So does a song that only gets
     # other capitals: its new name is taken, by itself (#124).
-    sources = {src.resolve() for _, src, _ in moves if src not in foreign}
+    sources = {src.resolve() for _, src, _ in moves if src not in foreign} if any(
+        dst.exists() for _, _, dst in moves) else set()
     direct: list[tuple[str, Path, Path]] = []
     parked: list[tuple[str, Path, Path]] = []
     homes: dict[str, Path] = {}         # what a parked file was called
@@ -464,12 +510,13 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
     # songs that left the playlist before _removed/ existed.
     if not shared_folder and not st.is_new:
         owned = {p for t in st.ordered() if (p := st.file_path(t)) is not None}
-        keys = [_title_keys(name) for t in tracks for name in _names(t) if plain_name(name)]
-        for path in numbered_files(folder):
-            if path in owned or path in foreign or _mtime(path) >= since or _mtime(path) == 0.0:
-                continue
-            stem = _stem_key(path)
-            if any(_fits(stem, k) for k in keys):
+        loose = [path for path in numbered_files(folder) if not (
+            path in owned or path in foreign or _mtime(path) >= since or _mtime(path) == 0.0)]
+        ours = _Files({path: _stem_key(path) for path in loose})
+        fits = {p for t in tracks if loose for name in _names(t) if plain_name(name)
+                for p in ours.fitting(_title_keys(name))}
+        for path in loose:
+            if path in fits:
                 continue
             try:
                 new = _move(path, removed_dir / path.name)

@@ -779,13 +779,16 @@ def _done_event(job_id: str, **extra: str) -> str:
 
 
 @app.get("/api/jobs/{job_id}/events")
-async def api_job_events(job_id: str, request: Request) -> StreamingResponse:
+async def api_job_events(job_id: str, request: Request, once: bool = False) -> StreamingResponse:
     """SSE stream of a job's events, replayable from any point.
 
     A fresh connection replays everything from the start, so a page that was
     refreshed mid-run rebuilds the Live tab exactly. Every event carries an
     `id:`, and EventSource's automatic reconnect sends the last one back as
     Last-Event-ID, so a dropped connection resumes without duplicates.
+
+    `once` ends it when there is nothing new, for a tab nobody sees: a browser has six
+    connections for all its tabs together, and the seventh tab never loaded (#306).
     """
     bus = _buses.get(job_id)
     if bus is None:
@@ -814,6 +817,8 @@ async def api_job_events(job_id: str, request: Request) -> StreamingResponse:
                 continue
             if bus.closed and cursor >= bus.last_seq:
                 yield _done_event(job_id)
+                break
+            if once:
                 break
             if await request.is_disconnected():
                 break

@@ -705,8 +705,10 @@ $('btn-offline').addEventListener('click', async () => {
 
 async function pollStatus() {
   let s;
+  if (following && !es) await askForNews();
   const asked = attachedJobId;
   try { s = await api('/api/status'); } catch (e) { lostServer(e); return; }
+  if (!s.running && following && !es) await askForNews();           // how it ended, before it is told that it has
   const before = attachedJobId !== asked;       // asked before this run began, so it knows nothing of it
   if (s.now) clockAhead = s.now * 1000 - Date.now();
   missed = 0;
@@ -1908,19 +1910,64 @@ function attachToJob(jobId, { switchTab = false, links = null, past = false } = 
   showAdvice([]);
   showRunEnd(null);
   liveState = { providers: {}, currentJobId: jobId, past };
+  es = null;
+  following = true;
+  lastSeq = 0;
   if (links) prepopulate(links);
   globalLog = [];
   setText($('log-output'), '');
   if (!past) setRunStatus('running');
   syncAccordion();
   if (switchTab) selectTab('live');
-  es = new EventSource('/api/jobs/' + jobId + '/events');
-  es.addEventListener('message', e => {
-    let d;
-    try { d = JSON.parse(e.data); } catch (_) { return; }
-    handleLiveEvent(d);
-  });
+  followRun();
 }
+
+// A browser opens at most six connections to one address, all its tabs together, and a stream
+// keeps one: the seventh tab never loaded (#306). So a tab nobody sees has a stream only while
+// one of two places for that is free, and else asks for what is new with every poll. The places
+// are locks, which http has on this computer only: from a phone, hidden tabs always ask.
+let following = false;      // until the run's last event is in
+let lastSeq = 0;
+let leavePlace = null;
+let placing = null;
+function takePlace() {
+  const ask = name => new Promise(got => navigator.locks.request(name, { ifAvailable: true }, lock => {
+    got(!!lock);
+    return lock && new Promise(leave => { leavePlace = leave; });
+  }).catch(() => got(false)));
+  if (leavePlace || !navigator.locks) return Promise.resolve(!!leavePlace);
+  // One answer for whoever asks meanwhile, or this tab takes both
+  placing ||= ask('mm3-live-1').then(ok => ok || ask('mm3-live-2')).finally(() => { placing = null; });
+  return placing;
+}
+async function followRun() {
+  const seen = () => document.visibilityState === 'visible';
+  const place = seen() || !following ? false : await takePlace();
+  if (leavePlace && (seen() || !following)) { leavePlace(); leavePlace = null; }
+  if (!following) return;
+  if (!seen() && !place) { if (es) { es.close(); es = null; } return; }
+  if (es) return;
+  es = new EventSource(eventsUrl());
+  es.addEventListener('message', e => heard(e.lastEventId, e.data));
+}
+function eventsUrl() { return '/api/jobs/' + attachedJobId + '/events?after=' + lastSeq; }
+function heard(seq, data) {
+  lastSeq = Number(seq) || lastSeq;
+  let d;
+  try { d = JSON.parse(data); } catch (_) { return; }
+  handleLiveEvent(d);
+}
+async function askForNews() {
+  const url = eventsUrl();
+  let text;
+  try { text = await (await fetch(url + '&once=true')).text(); } catch (_) { return; }      // the poll says so
+  if (es || url !== eventsUrl()) return;        // looked at again meanwhile: the stream has it too
+  for (const message of text.split('\n\n')) {
+    const m = /^(?:id: (\d+)\n)?data: (.*)$/.exec(message);
+    if (m) heard(m[1], m[2]);
+  }
+}
+document.addEventListener('visibilitychange', followRun);
 
 // Bounded log buffers: textContent += was O(n²) and froze the tab.
 const GLOBAL_LOG_MAX = 400;
@@ -2241,6 +2288,8 @@ function applyTrackEvent(info, d) {
 
 function finishLive(d) {
   if (es) { es.close(); es = null; }
+  following = false;
+  followRun();            // leaves its place to another tab
   const status = d.status || (d.type === 'job.completed' ? 'completed' : 'failed');
   const cut = status === 'interrupted' ? 'cancelled' : status;     // a playlist has no word of its own for it
   for (const [prov, pdata] of Object.entries(liveState.providers)) {

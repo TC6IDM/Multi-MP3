@@ -177,7 +177,7 @@ def big_enough(page: Page, which: str, least: int, problems: Problems) -> None:
 def pretend_run(page: Page, base: str, problems: Problems) -> None:
     """The Live tab in the middle of a run: see demo/live.js."""
     script = (DEMO / "live.js").read_text(encoding="utf-8")
-    page.route("**/api/jobs/demo-live/events", lambda r: r.fulfill(status=204, body=""))
+    page.route("**/api/jobs/demo-live/events*", lambda r: r.fulfill(status=204, body=""))
     page.goto("about:blank")
     page.goto(f"{base}/#live")
     page.wait_for_load_state("networkidle")     # or the first status comes in after the demo began, and ends it
@@ -249,7 +249,7 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
         problems.add("the keyboard can't get to an opened playlist's songs")
     big_enough(page, "#panel-live button, #panel-live summary", 44, problems)
     page.unroute("**/api/status")
-    page.unroute("**/api/jobs/demo-live/events")
+    page.unroute("**/api/jobs/demo-live/events*")
 
     problems.where = problems.where.replace("a run", "the end of a run")
     page.evaluate("document.hasFocus = () => false")       # somebody is in another window
@@ -285,7 +285,7 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
            "counts": {"done": 95, "total": 95, "new": 3}}
     replay = [{"type": "job.started", "links": {"soundcloud": [link]}},
               {"type": "link.complete", "provider": "soundcloud", "link": link, "name": "GYM ROTATION", "code": 0}, end]
-    page.route("**/api/jobs/demo-over/events", lambda r: r.fulfill(
+    page.route("**/api/jobs/demo-over/events*", lambda r: r.fulfill(
         content_type="text/event-stream", body="".join(f"data: {json.dumps(e)}\n\n" for e in replay)))
     page.route("**/api/status", lambda r: r.fulfill(json={**status, "running": False, "current_job_id": None,
                                                          "last_job_id": "demo-over"}))
@@ -299,7 +299,7 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
     if page.title() != "Multi-MP3":
         problems.add(f"a run that was over already is in the tab: {page.title()!r}")
     page.unroute("**/api/status")
-    page.unroute("**/api/jobs/demo-over/events")
+    page.unroute("**/api/jobs/demo-over/events*")
 
     page.goto("about:blank")                             # and once the server has let go of it
     page.goto(f"{base}/#live")
@@ -338,6 +338,41 @@ def first_run(page: Page, base: str, problems: Problems) -> None:
     visit(page, f"{base}/#library", TABS["library"], problems)
     if page.locator("#first-steps").is_visible():
         problems.add("the steps are back after they were closed")
+
+
+def a_tab_nobody_sees(page: Page, base: str, problems: Problems) -> None:
+    """Hidden, a tab gives its stream back when two others have theirs, and goes on by asking (#306)."""
+    asked = []
+
+    def events(route: Route) -> None:
+        asked.append(route.request.url.partition("?")[2])
+        n = len(asked)
+        route.fulfill(content_type="text/event-stream",
+                      body=f'id: {n}\ndata: {{"type": "log", "message": "line {n}"}}\n\n')
+
+    page.route("**/api/jobs/tabs/events*", events)
+    status = {**page.request.get(f"{base}/api/status").json(), "running": True, "current_job_id": "tabs",
+              "current_status": "running"}
+    page.route("**/api/status", lambda r: r.fulfill(json=status))
+    page.goto("about:blank")
+    page.goto(f"{base}/#live")
+    page.wait_for_function("() => lastSeq > 0")
+    page.evaluate("""() => {
+        for (const n of [1, 2]) navigator.locks.request('mm3-live-' + n, () => new Promise(() => {}));
+        Object.defineProperty(document, 'visibilityState', { get: () => window.hiddenNow ? 'hidden' : 'visible' });
+        window.hiddenNow = true;
+        document.dispatchEvent(new Event('visibilitychange')); }""")
+    page.wait_for_function("() => !es")
+    before = page.evaluate("lastSeq")
+    page.wait_for_function("n => lastSeq > n + 1", arg=before)          # with two polls
+    if es := page.evaluate("!!es") or not all(q.endswith("once=true") for q in asked[-2:]):
+        problems.add(f"a hidden tab still has a stream ({es}), or asked {asked[-2:]}")
+    if f"after={before}&once=true" not in asked:
+        problems.add(f"a hidden tab didn't go on from {before}: {asked}")
+    page.evaluate("() => { window.hiddenNow = false; document.dispatchEvent(new Event('visibilitychange')); }")
+    page.wait_for_function("() => es && !leavePlace")
+    for route in ("**/api/jobs/tabs/events*", "**/api/status"):
+        page.unroute(route)
 
 
 def another_order(page: Page, base: str, problems: Problems) -> None:
@@ -758,6 +793,8 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
             problems.add(f"after Undo with {undo} the keyboard isn't at the row")
 
     another_order(page, base, problems)
+    a_tab_nobody_sees(page, base, problems)
+    visit(page, f"{base}/#links", TABS["links"], problems)
 
     problems.where = f"{view}, the run's settings"
     page.locator("#run-settings").click()

@@ -529,6 +529,7 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
   padding: 6px 0; font: 600 0.82rem var(--font-ui); color: var(--text-2);
 }
 .trk {
+  content-visibility: auto; contain-intrinsic-size: auto 29px;      /* 5,000 of them took a phone 4 s to lay out (#306) */
   display: grid; grid-template-columns: 18px 40px minmax(0, 26rem) minmax(0, 1fr);
   align-items: center; column-gap: 10px; padding: 5px 4px; border-radius: 4px; font-size: 0.9rem;
 }
@@ -721,6 +722,7 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
 .pl-page-head .meta { color: var(--text-3); margin-top: 6px; }
 .pl-page-head .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .song {
+  content-visibility: auto; contain-intrinsic-size: auto 45px;
   display: grid; grid-template-columns: 40px 36px minmax(0, 1fr) auto auto 36px; align-items: center; gap: 0 10px;
   padding: 6px 4px; border-bottom: 1px solid var(--line); border-radius: 4px;
 }
@@ -749,8 +751,8 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
 .another .bad, .song-more > .bad { margin: 6px 0 0; color: var(--bad); font-size: 0.88rem; }
 .song-more .facts + .actions { margin-top: 10px; }
 .song-more .actions > :is(div, form) { flex: 1 1 100%; }
-.actions > .rename { max-width: none; margin-top: 0; }           /* a line of its own, not beside a button */
-.rename label { max-width: 620px; }
+.actions > .another { max-width: none; margin-top: 0; }           /* a line of its own, not beside a button */
+.another > :is(label, div) { max-width: 620px; }
 .rename input { width: 100%; margin-top: 4px; font: 400 1rem var(--font-ui); }
 .rename .btn { margin-top: 10px; }
 .song-more .actions { display: flex; flex-wrap: wrap; gap: 8px; }

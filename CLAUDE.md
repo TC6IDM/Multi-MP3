@@ -175,6 +175,8 @@ main.py / web_app.py
 SSE at `/api/jobs/{id}/events`. Every message has `id: <seq>`; a fresh
 connection replays from 0 (that's how a refreshed page rebuilds the Live tab),
 `Last-Event-ID` resumes. The bus stays readable 15 min after the job ends.
+A browser has six connections for all its tabs, and a stream keeps one: hidden tabs share two
+(`followRun`), and the others ask with `?after=<seq>&once=true` at each poll (#306).
 
 - `job.started {links: {provider: [urls]}, speed}` — lays out every playlist.
 - `link.started {provider, link, name, total_tracks, queued}` — `queued: true`
@@ -202,7 +204,8 @@ caps the log lines. Add a new type there and to `handleLiveEvent`; the tests che
 - **Performance:** nodes are built once (`mk()`, `icon()`) and patched with
   `setText` / `setAttr` / `setIcon` / `setWidth`. Per-event work is O(1) (title
   and id indexes, `_pendingCursor`, `_dirty` sets); track rows are only built
-  when a playlist is expanded. No `innerHTML` with data — ever.
+  when a playlist is expanded. No `innerHTML` with data — ever. No `<form>` in every row
+  of a list: 5,000 took Edge 87 s (#306).
 - **Accessibility:** expanders are `<button aria-expanded aria-controls>`, tabs
   are a real `tablist` with arrow keys, status changes go through
   `#run-status` / `announce()`, failure reasons are visible text (not

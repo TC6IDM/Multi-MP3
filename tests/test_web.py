@@ -363,6 +363,17 @@ def test_events_resume_after_last_event_id(client):
     assert "id: 4" in r.text
 
 
+def test_a_hidden_tab_asks_once_and_goes(client):
+    """Its stream took one of the browser's six connections, and the seventh tab never loaded (#306)."""
+    bus = _bus_with("oncejob", 3)
+    bus._closed = False             # the run goes on: without `once` this answer never ends
+    events = _sse_data(client.get("/api/jobs/oncejob/events?after=1&once=true").text)
+    assert [e["i"] for e in events] == [1, 2]
+    assert client.get("/api/jobs/oncejob/events?after=3&once=true").text == ""
+    bus.close()
+    assert [e["type"] for e in _sse_data(client.get("/api/jobs/oncejob/events?after=3&once=true").text)] == ["done"]
+
+
 # ── Link manager ──────────────────────────────────────────────────────
 
 def test_links_entries_and_structured_save(client):

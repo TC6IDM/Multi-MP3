@@ -2,6 +2,7 @@
 
 import logging
 import os
+import random
 import threading
 import time
 import unicodedata
@@ -660,6 +661,44 @@ RTL, ZERO_WIDTH = chr(0x202E), chr(0x200B)
 ])
 def test_file_names_have_nothing_invisible_in_them(title, name):
     assert safe_filename(title) == name and file_name(1, title) == f"(0001) {name}.mp3"
+
+
+def test_only_names_that_can_fit_are_compared(monkeypatch):
+    """37 s for 5,000 songs in a new order (#306). The short cut finds what every pair would."""
+    lots = random.Random(306)
+    words = "Go Up Gold Nine Echo Glass Hour Glasshouse Motel Été 夜に Б Neon Neonlights".split()
+    names = [" ".join(lots.choices(words, k=lots.randint(1, 4))) for _ in range(400)]
+    titles = [lots.choice(["", "A - ", "Artist - "]) + n + lots.choice(["", " (Official Video)", " [FREE DL]"])
+              for n in names[:200]] + ["", "?!", "Go", "Été"]
+    stems = {Path(f"{i} {n}"): tidy._name(n) for i, n in enumerate([*names, "", "x", "夜"])}
+    files, real, asked = tidy._Files(stems), tidy._fits, []
+    monkeypatch.setattr(tidy, "_fits", lambda stem, keys: asked.append(1) or real(stem, keys))
+    for title in titles:
+        keys = tidy._title_keys(title)
+        assert set(files.fitting(keys)) == {p for p, stem in stems.items() if real(stem, keys)}, title
+    # Names that all differ, as they do in a real playlist: a few pairs each, not 1,000
+    stems = {Path(str(i)): tidy._name(f"{lots.choice(words)} Song {i:04d}") for i in range(1000)}
+    files = tidy._Files(stems)
+    asked.clear()
+    for i in range(1000):
+        assert len(files.fitting(tidy._title_keys(f"Song {i:04d}"))) == 1
+    assert len(asked) < 20_000
+
+
+def test_a_tidy_folder_costs_nothing(tmp_path, monkeypatch):
+    """Windows takes a millisecond to say where a file really is, and each song was asked five times (#306)."""
+    st = StateStore(tmp_path).open("soundcloud", LINK)
+    st.update_meta(name="Mix", folder="Mix", url=LINK)
+    st.sync_tracks([{"key": str(i), "id": str(i), "index": i, "title": f"Song {i}"} for i in range(1, 51)])
+    (tmp_path / "Mix").mkdir()
+    for i in range(1, 51):
+        path = tmp_path / "Mix" / f"(00{i:02d}) Song {i}.mp3"
+        path.write_bytes(b"x")
+        st.mark(str(i), DONE, file=path, save=False)
+    real, asked = Path.resolve, []
+    monkeypatch.setattr(Path, "resolve", lambda self, *a, **k: asked.append(self) or real(self, *a, **k))
+    tidy_playlist(st, since=time.time() + 60)
+    assert len(asked) < 10
 
 
 @pytest.mark.parametrize("title", ["夜" * 300, "é" * 300, "🎉" * 300, "a" * 300])

@@ -200,6 +200,15 @@ def test_only_a_missing_song_can_be_ignored(client):  # noqa: F811
     assert _say(client, "ignore", "2").status_code == 200
 
 
+def test_no_form_in_every_row(client):  # noqa: F811
+    """Edge took 87 seconds for a page with 5,000 of them, hidden or not (#306)."""
+    from web_app import DEFAULT_OUTPUT
+    library(DEFAULT_OUTPUT, *[(f"Song {i}", "", "failed") for i in range(30)],
+            *[(f"Tune {i}", f"({i:04d}) Tune {i}.mp3", DONE) for i in range(31, 61)])
+    page = client.get("/playlist/Mix").text
+    assert page.count('data-key="') == 60 and page.count("<form") == page.count("<template id") == 2
+
+
 def test_ignoring_counts_in_both_records_of_a_playlist(client):  # noqa: F811
     for link in (SET, SET + "-2"):
         library(web_app.DEFAULT_OUTPUT, ("One", "(0001) One.m4a", DONE), ("Two", "", "failed"), link=link)

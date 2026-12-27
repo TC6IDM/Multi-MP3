@@ -58,15 +58,6 @@
     {% if missing_n %}<button type="button" data-show="missing" aria-pressed="false">Missing <span class="num">{{ missing_n }}</span></button>{% endif %}
     {% if counts.found %}<button type="button" data-show="youtube" aria-pressed="false">From YouTube <span class="num">{{ counts.found }}</span></button>{% endif %}
   </div>
-  {% macro another(n) %}
-        <form class="another">
-          <label for="url-{{ n }}">Use another source</label>
-          <div>
-            <input id="url-{{ n }}" type="url" required autocomplete="off" placeholder="YouTube or SoundCloud link">
-            <button class="btn btn-sm" type="submit">Download</button>
-          </div>
-        </form>
-  {%- endmacro %}
   {# The role is for VoiceOver, which takes a list without its numbers for no list at all #}
   <ol id="songs" role="list" data-folder="{{ folder }}" style="list-style:none;margin:0;padding:0">
     {% for song in songs %}
@@ -78,7 +69,6 @@
       <span class="song-main"><span class="song-title" title="{{ song.title }}">{{ song.title }}</span><span class="why">{{ song.artist ~ " · " if song.artist }}{{ song.why }}</span></span>
       <button class="icon-btn song-open" type="button" aria-label="What to do about {{ song.title }}" aria-expanded="false" aria-controls="more-{{ loop.index }}"><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
       <div class="song-more" id="more-{{ loop.index }}" hidden>
-        {% if not ignored %}{{ another(loop.index) }}{% endif %}
         <div class="actions">
           {% if ignored %}
           <button class="btn btn-sm" type="button" data-do="again">Stop ignoring</button>
@@ -107,7 +97,6 @@
         {% if song.key %}
         <div class="actions">
           <button class="btn btn-sm" type="button" data-another>Use another source</button>
-          <div hidden>{{ another(loop.index) }}</div>
           <button class="btn btn-sm" type="button" data-rename data-title="{{ song.title }}" data-artist="{{ song.artist }}" data-source-title="{{ song.source[0] }}" data-source-artist="{{ song.source[1] }}">Change title or artist</button>
         </div>
         {% endif %}
@@ -121,6 +110,16 @@
   {% endif %}
 </main>
 
+{# One of each for the whole page. A form in every row took Edge 87 seconds with 5,000 songs, hidden or not (#306) #}
+<template id="another">
+  <form class="another">
+    <label>Use another source</label>
+    <div>
+      <input type="url" required autocomplete="off" placeholder="YouTube or SoundCloud link">
+      <button class="btn btn-sm" type="submit">Download</button>
+    </div>
+  </form>
+</template>
 <template id="rename">
   <form class="another rename">
     <label>Title<input name="title" type="text" maxlength="200" autocomplete="off"></label>
@@ -219,6 +218,7 @@ document.getElementById('songs')?.addEventListener('click', async e => {
   more.hidden = !more.hidden;
   open.setAttribute('aria-expanded', String(!more.hidden));
   const song = open.closest('.song'), facts = more.querySelector('dl');
+  if (song.matches('.missing:not(.ignored)') && !more.querySelector('.another')) more.prepend(anotherForm());
   if (more.hidden || !facts) return;            // a missing song has no file to read
   const said = document.createDocumentFragment();
   const say = (tag, text) => { const el = document.createElement(tag); el.className = 'read'; el.textContent = text; said.append(el); };
@@ -292,13 +292,19 @@ async function redraw(row) {
   stay?.querySelector('.song-open')?.focus();
 }
 
+let forms = 0;
+function anotherForm() {
+  const form = document.getElementById('another').content.firstElementChild.cloneNode(true);
+  form.querySelector('label').htmlFor = form.querySelector('input').id = 'url-' + ++forms;
+  return form;
+}
 // Another place to get a song from: downloaded at once, over the file there is if there is one.
 document.getElementById('songs')?.addEventListener('click', e => {
   const button = e.target.closest('[data-another]');
   if (!button) return;
-  button.hidden = true;
-  button.nextElementSibling.hidden = false;
-  button.nextElementSibling.querySelector('input').focus();
+  const form = anotherForm();
+  button.replaceWith(form);
+  form.querySelector('input').focus();
 });
 document.getElementById('songs')?.addEventListener('submit', async e => {
   e.preventDefault();
@@ -320,8 +326,7 @@ document.getElementById('songs')?.addEventListener('submit', async e => {
   }
 });
 
-// Another title or artist for one song (#295). One form for the whole page: with one in
-// every row a long playlist's page was mostly forms.
+// Another title or artist for one song (#295).
 document.getElementById('songs')?.addEventListener('click', e => {
   const button = e.target.closest('[data-rename]');
   if (!button) return;
