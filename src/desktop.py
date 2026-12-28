@@ -1,4 +1,4 @@
-"""The web server without a window of its own, for tray.ps1: python -m src.desktop
+"""The web server without a window of its own, for tray.ps1 and mac/main.swift: python -m src.desktop
 
 It runs until its standard input closes. That is how the tray icon asks it to quit
 (Windows has no way to send Ctrl-C to a program without a window), and it also
@@ -12,6 +12,7 @@ import argparse
 import logging
 import logging.handlers
 import os
+import subprocess
 import sys
 import threading
 from contextlib import suppress
@@ -65,6 +66,8 @@ def main() -> None:
         web_app.DEFAULT_OUTPUT.mkdir(parents=True, exist_ok=True)
         if sys.platform == "win32":
             os.startfile(web_app.DEFAULT_OUTPUT.resolve())
+        elif sys.platform == "darwin":
+            subprocess.run(["open", str(web_app.DEFAULT_OUTPUT.resolve())], check=False)
         return
 
     config = uvicorn.Config(web_app.app, host=args.host, port=args.port, timeout_graceful_shutdown=5,

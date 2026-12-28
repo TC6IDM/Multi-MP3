@@ -34,6 +34,6 @@ def test_only_the_release_job_can_write_and_it_runs_nothing_of_the_repo():
     text = next(p for p in WORKFLOWS if p.name == "installer.yml").read_text(encoding="utf-8")
     build, release = text.split("\n  release:\n")
     assert not re.search(r": write\b", build) and re.findall(r"([\w-]+): write\b", release) == ["contents"]
-    assert "\n    if: github.event_name == 'push'\n    needs: build\n" in "\n" + release
+    assert "\n    if: github.event_name == 'push'\n    needs: [build, mac, mac-intel]\n" in "\n" + release
     assert "checkout" not in release and release.count("run:") == 1
     assert re.search(r"^  push:\n    branches: \[main\]$", text, re.M)

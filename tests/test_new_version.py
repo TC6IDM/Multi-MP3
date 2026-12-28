@@ -156,7 +156,8 @@ def test_a_real_checkout(tmp_path, monkeypatch):
     assert [has({"commit": c}) for c in (old, new, "0" * 40, "")] == [True, False, False, False]
 
 
-@pytest.mark.parametrize("there, how", [(".git", "git"), ("unins000.exe", "installer"), ("main.py", "copy")])
+@pytest.mark.parametrize("there, how", [(".git", "git"), ("unins000.exe", "installer"),
+                                        (".mac-app", "mac"), ("main.py", "copy")])
 def test_how_this_copy_got_here(tmp_path, monkeypatch, there, how):
     monkeypatch.setattr(new_version, "ROOT", tmp_path)
     monkeypatch.setattr(new_version, "in_docker", lambda: False)

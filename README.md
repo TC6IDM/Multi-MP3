@@ -59,6 +59,8 @@ uv pip install --python .venv-spotdl -r requirements-spotdl.txt
 
 **As an app** (Windows): get the installer from the [Releases page](https://github.com/TC6IDM/Multi-MP3/releases), or double-click `Multi-MP3.cmd` in this folder. The page opens in a window of its own and there is no terminal to keep open, only an icon by the clock. Right-click it to open the songs' folder, to have it start when you log in, to put it in the Start menu, and to quit. What went wrong is in `downloads/.web/server.log`.
 
+**On a Mac** (macOS 13 or later): get `Multi-MP3-mac.dmg` from the [Releases page](https://github.com/TC6IDM/Multi-MP3/releases) and drag the app into Applications. Its icon is in the menu bar. macOS refuses the first start: [how to open it anyway](docs/getting-started.md#the-easy-way-on-a-mac).
+
 Edge and Chrome can also install the page itself, from Docker too: the install icon in the address bar. On an iPhone it is *Share → Add to Home Screen*. That gives it an icon and its own window; the app still has to be running on your computer.
 
 (No uv? Plain pip works too: `pip install -e ".[web]"` into one venv, and `pip install -r requirements-spotdl.txt` into `.venv-spotdl`.)
@@ -70,6 +72,7 @@ The app finds `.venv-spotdl` by itself; set `SPOTDL_BIN` if spotdl lives elsewhe
 *System → This app* says when a newer version is out and what is new in it. It asks GitHub for the list of releases, at most once a day and only when you open System, and sends nothing about you or your music. `UPDATE_CHECK=0` turns it off. Updating is up to you, and keeps your playlists, settings and music:
 
 - **Windows installer:** download the new one from the [Releases page](https://github.com/TC6IDM/Multi-MP3/releases) and open it.
+- **Mac app:** quit it, download the new one from the same page and drag it into Applications.
 - **A git checkout:** close the app, `git pull`, then `uv sync --extra web`.
 - **Docker:** `git pull`, then `docker compose up -d --build web`.
 
@@ -350,7 +353,7 @@ Every song's lyrics are looked up on [LRCLIB](https://lrclib.net), a free and op
 A song that SoundCloud or spotdl can't deliver, and every Apple Music song, is searched on YouTube by title, length and artist. That can still be a wrong version. [AcoustID](https://acoustid.org), a free and open collection, recognises recordings by their sound and can check those songs. It is off until you set it up:
 
 1. Sign in on acoustid.org. Register an application there (any name) and put its key in `.env` as `ACOUSTID_KEY`. Your own key is on the *API key* page: that is `ACOUSTID_USER_KEY`. AcoustID wants both.
-2. Get `fpcalc`: `./setup.ps1 -ToolsOnly` on Windows, `brew install chromaprint` on a Mac, `apt install libchromaprint-tools` on Linux. Docker's image has it.
+2. Get `fpcalc`: `./setup.ps1 -ToolsOnly` on Windows, `./setup.sh --tools-only` on a Mac (the Mac app has it), `apt install libchromaprint-tools` on Linux. Docker's image has it.
 3. Restart the app.
 
 A song that sounds like another one is named in the log and on *Live*, and `main.py --status` counts them. Nothing is deleted: listen to it and decide. AcoustID gets a fingerprint and the length, never the music. Many remixes and small uploads aren't in its collection, and nothing is said about those.
@@ -421,8 +424,9 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 ├── docker-compose.yml            # the web UI in Docker; run.ps1 and run.sh are the command line in it
 ├── web.ps1 / web.sh              # the web UI without Docker
 ├── Multi-MP3.cmd / tray.ps1      # the same with an icon by the clock (Windows)
-├── setup.ps1                     # fetches Python, spotdl and ffmpeg into this folder (Windows)
+├── setup.ps1 / setup.sh          # fetches Python, spotdl and ffmpeg into this folder (Windows / Mac)
 ├── installer/                    # the Windows installer, and its try-out in CI
+├── mac/                          # the Mac app: its icon in the menu bar, how it is built, and its try-out in CI
 ├── schedule.ps1                  # a daily run, by Windows' Task Scheduler
 ├── Dockerfile                    # Python 3.13 + uv images: web and cli
 ├── pyproject.toml / uv.lock      # app dependencies, pinned
@@ -503,7 +507,7 @@ uv run python scripts/check.py lint types             # only these; also: tests,
 uv run python scripts/check.py tests -- -m "not slow" # what comes after -- goes to pytest
 ```
 
-CI runs lint, type checks and tests on Python 3.12 and 3.13, the tests on Windows as well, and builds and starts both Docker images. `CLAUDE.md` has the architecture notes and the problems each provider has caused so far.
+CI runs lint, type checks and tests on Python 3.12 and 3.13, the tests on Windows and a Mac as well, and builds and starts both Docker images. `CLAUDE.md` has the architecture notes and the problems each provider has caused so far.
 
 ---
 

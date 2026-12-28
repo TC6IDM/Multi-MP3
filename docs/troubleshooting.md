@@ -7,12 +7,19 @@ The **System** tab shows which tools the app found and their versions. **Failed 
 **The installer says "Multi-MP3 isn't complete yet"**
 Something couldn't be downloaded. Open Multi-MP3 from the Start menu: it offers to try again, and says in its window what went wrong.
 
+**Mac: "Apple could not verify Multi-MP3", or "Multi-MP3 Not Opened"**
+Press **Done**. Then **System Settings → Privacy & Security**, scroll down, **Open Anyway**. The app isn't registered with Apple, which costs a yearly fee.
+
+**Mac: "Multi-MP3 isn't complete yet"**
+Something couldn't be downloaded. **Try Again** carries on where it stopped. The whole story is in `setup.log`, in `~/Library/Application Support/Multi-MP3`.
+
 **"spotdl not found", or "spotdl isn't working"**
 Until spotdl works again, the app reads a Spotify playlist from Spotify's own page and searches YouTube for each song. That page shows the first 100 songs of a playlist (ten of an artist), so songs further down wait. Nothing leaves your playlists meanwhile.
 
 To set spotdl up again:
 
 - With the installer: close the app, delete the folder `.venv-spotdl` inside its folder and open it again. It offers to complete itself.
+- With the Mac app: quit it, delete `.venv-spotdl` in `~/Library/Application Support/Multi-MP3` and open it again. (Shift+Cmd+. shows hidden folders.)
 - Without Docker: delete `.venv-spotdl`, then run its two lines from [Getting started](getting-started.md#2-start-it).
 - With Docker: get the newest version, then `docker compose up -d --build web`.
 

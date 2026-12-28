@@ -13,6 +13,18 @@ The app is the small icon by the clock: click it to open the page, right-click i
 
 A newer version is installed over the old one the same way; your playlists and settings stay. Uninstalling it (Windows Settings → Apps) never touches the music.
 
+## The easy way, on a Mac
+
+For macOS 13 or later, on Apple's own chips and on Intel. No terminal, no Homebrew.
+
+1. Download **Multi-MP3-mac.dmg** from the [Releases page](https://github.com/TC6IDM/Multi-MP3/releases), open it and drag **Multi-MP3** onto **Applications**.
+2. Open it from Applications. macOS refuses the first time, because the app isn't registered with Apple: press **Done**, then go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway**. That is needed again after an update.
+3. It asks where the music should go (it proposes `Music/Multi-MP3` in your home folder) and fetches what it needs, which takes a few minutes and about half a gigabyte. Then it opens the page in your browser.
+
+The app is the small icon in the menu bar at the top: open the page or the songs' folder from it, have it start when you log in, or quit. Go on with [step 3](#3-download-a-playlist).
+
+For a newer version, quit the app and drag the new one over the old one; your playlists and settings stay. To uninstall it, drag it to the Trash, and delete the folder `Multi-MP3` in `~/Library/Application Support` (in the Finder: **Go → Go to Folder**). `links.txt`, your list of playlists, is in there too. The music stays where it is.
+
 ## 1. Get the app
 
 ```powershell
@@ -42,7 +54,7 @@ uv pip install --python .venv-spotdl -r requirements-spotdl.txt
 ./web.ps1
 ```
 
-(`./setup.ps1` does all of it at once on Windows, uv and ffmpeg included, without installing anything outside this folder.)
+(`./setup.ps1` does all of it at once on Windows, and `./setup.sh` on a Mac, uv and ffmpeg included, without installing anything outside this folder.)
 
 The last line is the one to use every time (on Mac and Linux: `./web.sh`). On Windows you can double-click `Multi-MP3.cmd` instead: it opens the page in a window of its own and puts an icon by the clock, which also closes the app and can start it when you log in.
 

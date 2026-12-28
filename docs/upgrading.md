@@ -6,6 +6,8 @@ Wait for a running download to finish, or press **Stop run**. Nothing you have i
 
 **With the Windows installer:** quit the app (right-click its icon by the clock) and run the new installer.
 
+**With the Mac app:** quit it (from its icon in the menu bar), open the new `Multi-MP3-mac.dmg` and drag Multi-MP3 onto Applications. macOS asks for **Open Anyway** once more.
+
 **With Docker:**
 
 ```powershell
