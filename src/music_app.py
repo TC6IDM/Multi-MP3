@@ -7,6 +7,9 @@ a copy of its own of every song, and macOS asks whether we may control it.
 
 What was given once is never given again, so a song that somebody deletes in Music stays away,
 and so does a playlist. Nothing is ever deleted there by us.
+
+Music sometimes takes a song without an error and without the song (#353): in 9 of 25 tries with three
+songs one never showed up. Only its answer tells, because there is no track in it.
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ from src.utils import write_safely
 _FILE = "music-app.json"
 _AT_ONCE = 20           # songs in one go: what is in is noted after each
 _GONE = "gone"
+_SURE = "sure"          # "given" has only songs that really went in
 _logger = logging.getLogger("multi-mp3")
 
 # Names come in as arguments, never as part of the script. The lists come back as blocks
@@ -88,10 +92,22 @@ end run
 on addSong(thePath, theList)
     try
         set theFile to (POSIX file thePath) as alias
-        with timeout of 900 seconds
-            tell application "Music" to add theFile to (first user playlist whose persistent ID is theList)
-        end timeout
-        return "1"
+        repeat 5 times
+            with timeout of 900 seconds
+                tell application "Music"
+                    set t to add theFile to (first user playlist whose persistent ID is theList)
+                    try
+                        get persistent ID of t
+                        return "1"
+                    on error number why
+                        -- -2753: there is no t, so nothing went in. Anything else: it did, and mustn't go in twice
+                        if why is not -2753 then return "1"
+                    end try
+                end tell
+            end timeout
+            delay 1
+        end repeat
+        return "0 Music left it out"
     on error number why
         return "0 " & why
     end try
@@ -212,7 +228,8 @@ class MusicApp:
                 ours[t["key"]] = (path, plan_for(st, t, titles=titles).tags)
         known = kept["playlists"].setdefault(f"{st.provider}:{st.key}", {"id": "", "given": []})
         given = set(known["given"])
-        if known.get(_GONE) or not ours or (known["id"] and set(ours) <= given and known.get("sorted") == _order(ours)):
+        as_it_was = known.get(_SURE) and set(ours) <= given and known.get("sorted") == _order(ours)
+        if known.get(_GONE) or not ours or (known["id"] and as_it_was):
             return 0
         name = " ".join(str(st.data.get("name") or Path(st.folder).name).split())
         playlist = _tell("open", known["id"], name)
@@ -228,7 +245,15 @@ class MusicApp:
                 if there[song]:
                     there[song] -= 1
                     given.add(key)
-            known.update(id=playlist, given=sorted(given))
+            known.update({"id": playlist, "given": sorted(given), _SURE: True})
+            self._write(output_dir, kept)
+        elif not known.get(_SURE):
+            # Up to 2.1.3 a song that Music left out was noted as given. Looked at once, and only when Music
+            # lists something: no answer isn't an empty playlist
+            if has := {_song(n, a) for _, n, a, _ in _listed(playlist)}:
+                given -= {key for key, (_, tags) in ours.items()
+                          if _song(tags.get("TIT2", ""), tags.get("TPE1", "")) not in has}
+            known.update({"given": sorted(given), _SURE: True})
             self._write(output_dir, kept)
         new = [key for key in ours if key not in given]
         added = 0

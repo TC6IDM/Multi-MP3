@@ -119,6 +119,37 @@ def test_a_song_music_refuses_is_offered_again(tmp_path, music):
     assert music.names() == ["One", "Two"]
 
 
+def test_a_song_an_older_version_took_for_given_goes_in_after_all(tmp_path, music):
+    # Music had left it out without a word (#353), and "given" had it
+    record(tmp_path, YT + "A", ["One", "Two", "Three"])
+    app = app_on(tmp_path)
+    app.sync(tmp_path)
+    kept = app._read(tmp_path)
+    [known] = kept["playlists"].values()
+    assert known.pop("sure")
+    app._write(tmp_path, kept)
+    del music.playlists["P0"][1][1]
+    app.sync(tmp_path)
+    assert music.names() == ["One", "Three", "Two"]
+    # Once: from then on it is somebody's own choice again
+    del music.playlists["P0"][1][0]
+    app.sync(tmp_path)
+    assert music.names() == ["Three", "Two"]
+
+
+def test_no_answer_isnt_taken_for_an_empty_playlist(tmp_path, music, monkeypatch):
+    record(tmp_path, YT + "A", ["One", "Two"])
+    app = app_on(tmp_path)
+    app.sync(tmp_path)
+    kept = app._read(tmp_path)
+    [known] = kept["playlists"].values()
+    del known["sure"]
+    app._write(tmp_path, kept)
+    monkeypatch.setattr(music_app, "_listed", lambda playlist: [])
+    app.sync(tmp_path)
+    assert music.names() == ["One", "Two"]
+
+
 def test_a_new_song_at_the_top_moves_the_others_down(tmp_path, music):
     st = record(tmp_path, YT + "A", ["One", "Two"])
     app = app_on(tmp_path)
