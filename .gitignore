@@ -8,7 +8,7 @@ downloads/
 examplecmd.py
 .venv
 .venv-spotdl
-# What setup.ps1 fetches, and the installer made from installer/
+# What setup.ps1 and setup.sh fetch, and what is made from installer/ and mac/
 .tools/
 /dist/
 .vscode

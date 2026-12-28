@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import shutil
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -61,10 +62,17 @@ def _beside(path: Path, wanted: Path) -> bool:
             and re.fullmatch(re.escape(wanted.stem) + r" \(\d+\)", path.stem) is not None)
 
 
+def _spelling(name: str) -> str:
+    """What two names have in common that some disks take for one: capitals, and on a Mac
+    also "é" as one letter or as an "e" and an accent."""
+    return unicodedata.normalize("NFD", name).casefold()
+
+
 def _respelled(path: Path, target: Path) -> bool:
-    """Is `target` this same file, only with other capitals? Windows says it exists then,
-    and so does a Windows folder in Docker, where resolve() can't tell."""
-    if path.parent != target.parent or path.name.casefold() != target.name.casefold():
+    """Is `target` this same file, only with other capitals or accents? Windows says it exists
+    then, and so do a Mac and a Windows folder in Docker, where resolve() can't tell. A song
+    with accents was its own stray copy on a Mac, and went to _removed/."""
+    if path.parent != target.parent or _spelling(path.name) != _spelling(target.name):
         return False
     try:
         return target.exists() and target.name not in os.listdir(target.parent)
@@ -539,7 +547,9 @@ def replace_superseded(st: PlaylistState, key: str, new: Path) -> None:
     if old is None or not old.is_file():
         return
     try:
-        if old.resolve() == new.resolve():
+        # A Mac has two paths for one file that only differ in capitals or accents:
+        # by those, the song that was just downloaded is its own old copy
+        if old.resolve() == new.resolve() or old.samefile(new):
             return
     except OSError:
         return
