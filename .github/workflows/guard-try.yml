@@ -1,0 +1,61 @@
+# Throwaway (#344): the installer as somebody who isn't an administrator
+name: Guard try
+on:
+  push:
+    branches: [wip/issue-344]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        guard: ["yes", "no"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build
+        shell: powershell
+        run: |
+          (Get-Content installer/multi-mp3.iss -Raw) -replace 'RedirectionGuard=no', 'RedirectionGuard=${{ matrix.guard }}' | Set-Content installer/multi-mp3.iss
+          Select-String -Path installer/multi-mp3.iss -Pattern '^RedirectionGuard'
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DVersion=9.9.9 installer/multi-mp3.iss | Select-Object -First 3
+          (Get-Item "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe").VersionInfo.FileVersion
+      - name: Install without administrator rights
+        shell: powershell
+        run: |
+          # An ordinary account of its own, and a task to start it: "Start-Process -Credential" can't from a service
+          $pass = "Aa1!" + [guid]::NewGuid().ToString("N").Substring(0, 16)
+          net user plain $pass /add | Out-Null
+          $here = "C:\try"; New-Item -ItemType Directory $here | Out-Null
+          Copy-Item dist\Multi-MP3-setup.exe $here
+          icacls $here /grant "plain:(OI)(CI)F" | Out-Null
+          @'
+          $who = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+          "administrator: $($who.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) $env:LOCALAPPDATA" | Out-File C:\try\out.txt
+          $setup = Start-Process C:\try\Multi-MP3-setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /LOG=C:\try\install.log /MUSIC="C:\try\music"' -Wait -PassThru
+          $app = "$env:LOCALAPPDATA\Programs\Multi-MP3"
+          "installer ended with $($setup.ExitCode); spotdl there: $(Test-Path "$app\.venv-spotdl\Scripts\spotdl.exe")" | Out-File C:\try\out.txt -Append
+          "links:" | Out-File C:\try\out.txt -Append
+          Get-ChildItem "$app\.tools\python" -Force | ForEach-Object { "$($_.Name) $($_.LinkType) $($_.Target)" } | Out-File C:\try\out.txt -Append
+          & "$app\.venv\Scripts\python.exe" -c "import sys; print('the app has Python', sys.version)" 2>&1 | Out-File C:\try\out.txt -Append
+          "and setup.ps1 by itself, as from the Start menu:" | Out-File C:\try\out.txt -Append
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$app\setup.ps1" -Music C:\try\music 2>&1 | Select-Object -Last 6 | Out-File C:\try\out.txt -Append
+          "spotdl there now: $(Test-Path "$app\.venv-spotdl\Scripts\spotdl.exe")" | Out-File C:\try\out.txt -Append
+          "done" | Out-File C:\try\done.txt
+          '@ | Set-Content $here\go.ps1
+          secedit /export /cfg C:\try\pol.inf | Out-Null
+          $sid = (New-Object Security.Principal.NTAccount "plain").Translate([Security.Principal.SecurityIdentifier]).Value
+          $pol = Get-Content C:\try\pol.inf
+          if ($pol -match '^SeBatchLogonRight') { $pol = $pol -replace '^(SeBatchLogonRight.*)$', "`$1,*$sid" } else { $pol = $pol -replace '^\[Privilege Rights\]$', "[Privilege Rights]`r`nSeBatchLogonRight = *$sid" }
+          $pol | Set-Content C:\try\pol.inf -Encoding Unicode
+          secedit /configure /db C:\try\pol.sdb /cfg C:\try\pol.inf /areas USER_RIGHTS | Out-Null
+          Remove-Item C:\try\pol.*
+          $do = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File C:\try\go.ps1"
+          Register-ScheduledTask -TaskName try -Action $do -User plain -Password $pass | Out-Null
+          Start-ScheduledTask try
+          foreach ($i in 1..200) { if (Test-Path C:\try\done.txt) { break }; Start-Sleep 5 }
+          Get-ScheduledTaskInfo try | Select-Object LastTaskResult | Out-String
+          Get-Content C:\try\out.txt
+          Get-Content C:\try\install.log -ErrorAction SilentlyContinue | Select-String "guard|setup.ps1|exit code|MsgBox|isn't complete" | Select-Object -First 15

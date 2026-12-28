@@ -16,6 +16,10 @@ AppPublisherURL=https://github.com/TC6IDM/Multi-MP3
 DefaultDirName={localappdata}\Programs\Multi-MP3
 ; For this user only, so no administrator is asked
 PrivilegesRequired=lowest
+; Inno Setup 6.7 made this "yes" by itself, and setup.ps1 inherits it: Windows then refuses the folder link that uv
+; makes to its Python ("untrusted mount point", error 448). Every install without administrator rights stopped there
+; in 2.1.2 (#344). It guards installers that run as an administrator, and this one never does
+RedirectionGuard=no
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
