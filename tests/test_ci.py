@@ -16,11 +16,20 @@ def test_the_lock_file_is_checked_wherever_it_is_used():
         assert "--frozen" not in text and text.count("uv sync") == text.count("uv sync --locked"), path.name
 
 
+def _workflow(name: str) -> str:
+    return next(p for p in WORKFLOWS if p.name == name).read_text(encoding="utf-8")
+
+
+def _releases() -> dict[str, str]:
+    jobs = re.split(r"\n  (?=[\w-]+:\n)", _workflow("installer.yml"))
+    return {j.split(":")[0]: j for j in jobs if j.startswith("release")}
+
+
 @pytest.mark.parametrize("path", WORKFLOWS, ids=lambda p: p.name)
 def test_a_workflow_can_only_read_and_never_runs_for_hours(path):
     text = path.read_text(encoding="utf-8")
     assert re.search(r"^permissions:\n  contents: read$", text, re.M)
-    if path.name != "installer.yml":        # its release job, below
+    if path.name not in ("installer.yml", "publish.yml"):       # below
         assert not re.search(r": write\b", text)
     assert text.count("runs-on:") == text.count("timeout-minutes:") and "\nconcurrency:\n" in text
     used = re.findall(r"uses: (?!\./)(\S+)(.*)", text)         # one of our own has no version
@@ -31,25 +40,41 @@ def test_a_workflow_can_only_read_and_never_runs_for_hours(path):
 
 def test_a_release_works_on_windows_on_a_mac_and_on_the_web():
     # The owner's rule (2026-12-28): all of them, or nothing is published, and a pull request already tells
-    text = next(p for p in WORKFLOWS if p.name == "installer.yml").read_text(encoding="utf-8")
+    text = _workflow("installer.yml")
     pull, push = (set(found.split(", ")) for found in re.findall(r"^    paths: \[(.+?)\]$", text, re.M))
-    assert pull == push | {".github/workflows/installer.yml"}
+    assert pull == push | {".github/workflows/installer.yml", ".github/workflows/publish.yml"}
     for system, script in (("windows-latest", "installer/try.ps1"), ("macos-15", "mac/try.sh"),
                            ("macos-15-intel", "mac/try.sh")):
-        job = next(j for j in re.split(r"\n  (?=[\w-]+:\n)", text) if f"runs-on: {system}\n" in j)
-        assert f"./{script}" in job and "continue-on-error" not in text
-    assert "Multi-MP3-setup.exe Multi-MP3-mac.dmg --repo" in text
+        jobs = [j for j in re.split(r"\n  (?=[\w-]+:\n)", text) if f"runs-on: {system}\n" in j]
+        assert any(f"./{script}" in j for j in jobs) and "continue-on-error" not in text
+    assert "Multi-MP3-setup.exe Multi-MP3-mac.dmg --repo" in _workflow("publish.yml")
     # And the page and Docker
     assert "uses: ./.github/workflows/ci.yml" in text
-    ci = next(p for p in WORKFLOWS if p.name == "ci.yml").read_text(encoding="utf-8")
+    ci = _workflow("ci.yml")
     assert "\n  workflow_call:" in ci and "tests/browser_smoke.py" in ci and "docker compose up" in ci
 
 
-def test_only_the_release_job_can_write_and_it_runs_nothing_of_the_repo():
+def test_only_a_release_can_write_and_it_runs_nothing_of_the_repo():
     # The owner asked for a release at every merge (#281). A pull request never gets there
-    text = next(p for p in WORKFLOWS if p.name == "installer.yml").read_text(encoding="utf-8")
-    build, release = text.split("\n  release:\n")
-    assert not re.search(r": write\b", build) and re.findall(r"([\w-]+): write\b", release) == ["contents"]
-    assert "\n    if: github.event_name == 'push'\n    needs: [build, mac, mac-intel, checks]\n" in "\n" + release
-    assert "checkout" not in release and release.count("run:") == 1
+    text, publish = _workflow("installer.yml"), _workflow("publish.yml")
     assert re.search(r"^  push:\n    branches: \[main\]$", text, re.M)
+    assert re.findall(r"([\w-]+): write\b", text) == ["contents"] * 2 and text.count("publish.yml\n    with:") == 2
+    for job in _releases().values():
+        assert "contents: write" in job and "    if: github.ref == 'refs/heads/main' && " in job and "run:" not in job
+    assert re.findall(r"([\w-]+): write\b", publish) == ["contents"]
+    assert "checkout" not in publish and publish.count("run:") == 1
+    assert re.findall(r"^on:\n  (\w+):\n(?=    )", publish, re.M) == ["workflow_call"]
+
+
+def test_it_goes_out_before_the_macs_tried_it_only_when_somebody_chose_that():
+    # GitHub had no Mac for hours, and a release was put up by hand (#337)
+    text, jobs = _workflow("installer.yml"), _releases()
+    assert "needs: [build, mac, mac-intel, checks]\n" in jobs["release"]
+    assert "github.event_name == 'push'" in jobs["release"]
+    now = "Publish it now, and try it on the Macs afterwards"
+    assert "needs: [build, mac-build]\n" in jobs["release-now"] and "'push'" not in jobs["release-now"]
+    assert f"inputs.publish == '{now}'" in jobs["release-now"] and "      also: " in jobs["release-now"]
+    assert f"          - {now}\n" in text and "        default: Only try it\n" in text
+    # It has to get past the run that waits, which then finds its version out already
+    assert "group: installer-${{ github.ref }}-${{ inputs.publish || 'merge' }}" in text
+    assert "exit 0" in _workflow("publish.yml")
