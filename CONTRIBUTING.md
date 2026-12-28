@@ -31,7 +31,9 @@ That is the linter, the types, the tests and a look for design slips in the page
 
 Every merge into `main` that changes the app is published by itself: GitHub builds the Windows installer and the Mac app, tries both, and puts them on the [Releases page](https://github.com/TC6IDM/Multi-MP3/releases) about 10 minutes later. If one of them doesn't work, nothing is published.
 
-**Not waiting for the Macs.** GitHub sometimes has no Mac free for a long time, and then a release waits with it. To let it go: **Actions → Installer → Run workflow**, on `main`, and choose **Publish it now, and try it on the Macs afterwards** (or `gh workflow run installer.yml --ref main -f "publish=Publish it now, and try it on the Macs afterwards"`). It builds both files, tries the Windows one, and publishes them; the release says that the Mac app hadn't been tried yet. The Macs still try it, and that run turns red when something is wrong. Doing nothing means waiting, as always. Only the owner of the repository can choose this.
+It waits for an Intel Mac, not for one with Apple's chip: GitHub has too few of those. One of them tries the release right after it is out (**Actions → After a release**). If that run turns red, people already have a version that may not work on those Macs, so it comes before anything else.
+
+**Not waiting for a Mac at all.** GitHub sometimes has no Mac free for a long time, and then a release waits with it. To let it go: **Actions → Installer → Run workflow**, on `main`, and choose **Publish it now, and try it on the Macs afterwards** (or `gh workflow run installer.yml --ref main -f "publish=Publish it now, and try it on the Macs afterwards"`). It builds both files, tries the Windows one, and publishes them; the release says that the Mac app hadn't been tried yet. The Macs still try it, and that run turns red when something is wrong. Doing nothing means waiting, as always. Only the owner of the repository can choose this.
 
 The number goes up by itself: 2.1.0, 2.1.1, 2.1.2. For a bigger step, change `version` in `pyproject.toml` and `__version__` in `src/__init__.py` to, say, 2.2.0 in what you merge.
 

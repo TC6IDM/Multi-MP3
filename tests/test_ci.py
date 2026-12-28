@@ -39,7 +39,8 @@ def test_a_workflow_can_only_read_and_never_runs_for_hours(path):
 
 
 def test_a_release_works_on_windows_on_a_mac_and_on_the_web():
-    # The owner's rule (2026-12-28): all of them, or nothing is published, and a pull request already tells
+    # The owner's rule (2026-12-28): all of them, or nothing is published, and a pull request already tells.
+    # Only a Mac with Apple's chip comes after it: the next test
     text = _workflow("installer.yml")
     pull, push = (set(found.split(", ")) for found in re.findall(r"^    paths: \[(.+?)\]$", text, re.M))
     assert pull == push | {".github/workflows/installer.yml", ".github/workflows/publish.yml"}
@@ -53,6 +54,19 @@ def test_a_release_works_on_windows_on_a_mac_and_on_the_web():
     assert "uses: ./.github/workflows/ci.yml" in text
     ci = _workflow("ci.yml")
     assert "\n  workflow_call:" in ci and "tests/browser_smoke.py" in ci and "docker compose up" in ci
+
+
+def test_apples_chip_tries_every_release_after_it_is_out():
+    # GitHub is short of those Macs, and releases sat waiting for one for hours (#350)
+    text, after = _workflow("installer.yml"), _workflow("after-release.yml")
+    mac = next(j for j in re.split(r"\n  (?=[\w-]+:\n)", text) if j.startswith("mac:"))
+    assert "    if: github.event_name != 'push'\n" in mac and "runs-on: macos-15\n" in mac       # a pull request has it
+    assert "    workflows: [Installer]\n" in after and "    branches: [main]\n" in after
+    assert "workflow_run.event == 'push'" in after and "workflow_run.conclusion == 'success'" in after
+    assert "runs-on: macos-15\n" in after and "./mac/try.sh" in after and "continue-on-error" not in after
+    # The tests before a release are on an Intel one, those of a pull request on both
+    both, intel = '["macos-15-intel", "macos-15"]', '["macos-15-intel"]'
+    assert f"github.workflow == 'CI' && '{both}' || '{intel}'" in _workflow("ci.yml")
 
 
 def test_only_a_release_can_write_and_it_runs_nothing_of_the_repo():
@@ -70,7 +84,7 @@ def test_only_a_release_can_write_and_it_runs_nothing_of_the_repo():
 def test_it_goes_out_before_the_macs_tried_it_only_when_somebody_chose_that():
     # GitHub had no Mac for hours, and a release was put up by hand (#337)
     text, jobs = _workflow("installer.yml"), _releases()
-    assert "needs: [build, plain, mac, mac-intel, checks]\n" in jobs["release"]
+    assert "needs: [build, plain, mac-intel, checks]\n" in jobs["release"]
     assert "github.event_name == 'push'" in jobs["release"]
     now = "Publish it now, and try it on the Macs afterwards"
     assert "needs: [build, plain, mac-build]\n" in jobs["release-now"] and "'push'" not in jobs["release-now"]

@@ -1,0 +1,38 @@
+# The newest release on a Mac with Apple's chip. GitHub is short of those and releases sat waiting for hours,
+# so it goes out when Windows and an Intel Mac have passed, and this comes after it (the owner, 2026-12-28, #350).
+# Red here: people already have it. A run of its own, because installer.yml does one release at a time.
+name: After a release
+
+on:
+  workflow_run:
+    workflows: [Installer]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: after-release      # a newer release makes the try of the one before it pointless
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    # "push": a pull request from a fork can have a branch called main too
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Fetch what people get
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(gh release view --json tagName --jq .tagName)"
+          echo "$tag"
+          gh release download "$tag" --pattern Multi-MP3-mac.dmg --dir dist
+          git fetch -q --depth 1 origin tag "$tag"
+          git checkout -q "$tag"        # tried as it was then
+      - name: Install it, open it, update it
+        run: ./mac/try.sh

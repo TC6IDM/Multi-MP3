@@ -73,8 +73,13 @@ jobs:
 
   # A Mac's disk takes "Song" and "song" for one name, as Windows does, but renames over
   # an existing file without a word, as Linux does.
+  # A release waits for the Intel one only: GitHub is short of those with Apple's chip (#350).
   tests-mac:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: ${{ fromJSON(github.workflow == 'CI' && '["macos-15-intel", "macos-15"]' || '["macos-15-intel"]') }}
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
