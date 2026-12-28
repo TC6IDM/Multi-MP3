@@ -95,4 +95,49 @@ EOF
 [ "$(cat .mac-app)" = "$VERSION" ] || fail "it knows which version it has now"
 [ "$(pgrep -x Multi-MP3)" = "$APP_PID" ] || fail "the icon stays"
 fine "it updates itself"
+
+# New songs go into the Music app (#338). Asked from here and not by the app: nobody is there to
+# answer macOS's question whether the app may. A Mac that won't let us at all proves nothing either way.
+cat > "$RUNNER_TEMP/music.py" <<'EOF'
+import os, pathlib, shutil, subprocess, sys
+sys.path.insert(0, os.getcwd())
+from src import music_app
+from src.state import DONE, StateStore
+root, song = pathlib.Path(sys.argv[1], "for Music"), sys.argv[2]
+st = StateStore(root).open("youtube", "https://www.youtube.com/playlist?list=TRY")
+(root / "Zoë’s try").mkdir(parents=True)
+def songs(*names):
+    st.update_meta(name="Zoë’s try", folder="Zoë’s try")
+    st.sync_tracks([{"key": n, "id": n, "index": i, "title": n} for i, n in enumerate(names, 1)])
+    for i, n in enumerate(names, 1):
+        path = root / "Zoë’s try" / f"({i:04d}) {n}.m4a"
+        subprocess.run([".tools/ffmpeg", "-v", "error", "-y", "-i", song, "-c", "copy", "-metadata", f"title={n}",
+                        "-metadata", f"sort_name=({i:04d}) {n}", str(path)], check=True)
+        st.mark(n, DONE, file=path)
+app = music_app.MusicApp()
+def sync():
+    app.sync(root)
+    told = app.about(root)
+    print(told, flush=True)
+    if told["error"]:
+        sys.exit(3 if "Automation" in told["error"] or "didn't answer" in told["error"] else 1)
+    kept = app._read(root)["playlists"]["youtube:TRY"]
+    return sorted((s[3], s[1]) for s in music_app._listed(kept["id"]))
+app.switch(root, True)
+songs("Zebra", "Apple")
+there = sync()
+assert [n for _, n in there] == ["Zebra", "Apple"], there
+songs("New", "Zebra", "Apple")
+there = sync()
+assert there == [("(0001) New", "New"), ("(0002) Zebra", "Zebra"), ("(0003) Apple", "Apple")], there
+EOF
+.venv/bin/python -X utf8 "$RUNNER_TEMP/music.py" "$RUNNER_TEMP" "$SONG.m4a" &
+MUSIC_TRY=$!
+( sleep 240; kill "$MUSIC_TRY" 2>/dev/null ) &
+went=0; wait "$MUSIC_TRY" || went=$?
+case $went in
+  0) fine "new songs go into the Music app, once and in order" ;;
+  3|143) echo "NOT TRIED: this Mac doesn't let us control Music ($went)" ;;
+  *) fail "new songs go into the Music app" ;;
+esac
 stop_it

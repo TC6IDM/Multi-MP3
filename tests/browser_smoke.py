@@ -841,6 +841,22 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.get_by_role("link", name="Get 2.1.4").wait_for()
     page.unroute("**/api/system/update-app")
     page.unroute("**/api/system/app")
+    # Only a Mac has the Music app's block (#338)
+    assert page.locator("#music-app").is_hidden() or sys.platform == "darwin"
+    told = {"can": True, "on": False, "running": False, "said": "", "error": ""}
+
+    def music_app(route):
+        if route.request.method == "POST":
+            told.update(on=route.request.post_data_json["on"], said="3 new songs went into 1 playlist.")
+        route.fulfill(json=told)
+
+    page.route("**/api/system/music-app", music_app)
+    page.evaluate("loadMusicApp()")
+    page.get_by_role("button", name="Do this from now on").click()
+    page.get_by_text("3 new songs went into 1 playlist.").wait_for()
+    page.get_by_role("button", name="Stop doing this").click()
+    page.get_by_role("button", name="Do this from now on").wait_for()
+    page.unroute("**/api/system/music-app")
 
     problems.where = f"{view}, removed songs"
     visit(page, f"{base}/#system", TABS["system"], problems)

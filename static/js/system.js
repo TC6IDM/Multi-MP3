@@ -29,6 +29,7 @@ async function loadSystem(check) {
   loadLevelling();
   loadRemoved();
   loadSpace();
+  loadMusicApp();
   loadKey();
 }
 // The key for a Shortcut on the iPhone (#309). The server keeps only its fingerprint
@@ -152,6 +153,29 @@ async function loadApp() {
   $('app-get').href = a.url;
   setText($('app-get').lastElementChild, numbered ? `Get ${a.newest}` : `See ${a.newest} on GitHub`);
 }
+// New songs go into the Music app by themselves (#338). Only a Mac has the block
+let _musicTimer = 0;
+async function loadMusicApp() {
+  clearTimeout(_musicTimer);
+  let m;
+  try { m = await api('/api/system/music-app'); } catch (_) { return; }
+  renderMusicApp(m);
+}
+function renderMusicApp(m) {
+  $('music-app').hidden = !m.can;
+  setText($('btn-music-app'), m.on ? 'Stop doing this' : 'Do this from now on');
+  $('btn-music-app').dataset.on = m.on ? '1' : '';
+  $('music-app-result').className = 'result' + (m.running ? '' : m.error ? ' bad' : m.said && m.on ? ' ok' : '');
+  setText($('music-app-result'), m.running ? 'Putting the songs into Music… If macOS asks whether Multi-MP3 may control Music, allow it.' : m.error || (m.on ? m.said || 'On.' : ''));
+  if (m.running && !$('panel-system').hidden) _musicTimer = setTimeout(loadMusicApp, 2000);
+}
+$('btn-music-app').addEventListener('click', async () => {
+  const on = !$('btn-music-app').dataset.on;
+  try {
+    renderMusicApp(await api('/api/system/music-app', { method: 'POST', body: { on } }));
+    if (on) _musicTimer = setTimeout(loadMusicApp, 500);
+  } catch (e) { toast(e.message, 'bad'); }
+});
 // How much space everything uses (#310). A big library on a slow disk takes a while to count
 let _spaceTimer = 0;
 async function loadSpace(again) {

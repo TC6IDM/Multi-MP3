@@ -79,7 +79,15 @@ Start with a small playlist. A few hundred songs take a while, because every ser
 
 The songs go into Apple's **Music** app on the Mac, and from there to the phone.
 
-**Into Music**
+**Into Music, by itself**
+
+On Multi-MP3's **System** tab, under **Music app**, press **Do this from now on**. When macOS asks whether Multi-MP3 may control Music, choose **Allow**. All your playlists show up in the Music app, and after every run the new songs follow. Go on with [the cable](#onto-the-phone-with-the-cable), or read *Do you pay for Apple Music?* first.
+
+- It only adds. A song or a playlist that you delete in Music stays away, and one that leaves the playlist on Spotify or YouTube stays in Music until you delete it there.
+- Music keeps its own copy of every song, so they take up their space twice. Leave **Copy files to Music Media folder when adding to library** on (Music → Settings → Files): Multi-MP3 renames its files when a playlist changes, and Music would lose them.
+- You pressed **Don't Allow**? Turn Multi-MP3 on in **System Settings → Privacy & Security → Automation**.
+
+**Into Music, by hand**
 
 1. Click Multi-MP3's icon in the menu bar and choose **Open the Songs' Folder**. That is the folder to look for in the next step.
 2. Open the **Music** app. Choose **File → Import…** (some Macs say **Add to Library…**), and pick the playlist's file, `<playlist>.m3u8`. Its songs come with it.
@@ -89,7 +97,7 @@ If only the songs arrive and no playlist: choose **File → New → Playlist** a
 
 **Do you pay for Apple Music?** Then you may not need the cable. With **Sync Library** on, your Mac uploads the songs and the playlist shows up on the phone by itself. Turn it on in both places, with the same Apple Account: on the Mac in **Music → Settings → General**, on the iPhone in **Settings → Apps → Music**. A long playlist takes a while. Apple may play its own copy of a song it knows. If this is you, you are done.
 
-**Onto the phone, with the cable**
+### Onto the phone, with the cable
 
 4. Connect the iPhone and unlock it. If it asks, tap **Trust** and enter its code.
 5. Open a **Finder** window and choose your iPhone on the left.
@@ -106,7 +114,7 @@ If the Finder won't sync music because **Sync Library** is on, use that instead 
 8. In the same window choose **General**, tick **Automatically sync when this iPhone is connected**, and press **Apply**. From now on, plugging the phone in is enough to bring it up to date with the Music app.
 9. No cable at all: tick **Show this iPhone when on Wi-Fi** there too. It then syncs whenever the phone is charging on the same Wi-Fi as the Mac.
 
-One step is still by hand: songs that Multi-MP3 downloads later aren't in the Music app yet. After a run, drag the new ones from the playlist's folder into the playlist in Music, and the next time you plug the phone in they go along. ([We want the app to do that for you](https://github.com/TC6IDM/Multi-MP3/issues/338).)
+With **Music app** switched on in Multi-MP3 (above), that is everything: a run brings the new songs, Music gets them, and the phone takes them along when you plug it in. Without it, drag the new songs from the playlist's folder into the playlist in Music after a run.
 
 ## Onto your iPhone, from Windows
 

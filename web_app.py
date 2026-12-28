@@ -45,6 +45,7 @@ from src import (
     listening,
     loudness,
     maintenance,
+    music_app,
     new_version,
     pins,
     playlist_page,
@@ -63,6 +64,7 @@ from src.job_manager import QUEUE_LIMIT, Job, JobManager, job_status
 from src.layout import ICONS_DIR, REMOVED_DIR, WEB_DIR, web_file
 from src.match import Want
 from src.models import CODE_FAILED, PROVIDERS
+from src.music_app import MusicApp
 from src.notify import configured, notify, ping, run_end, run_summary
 from src.page_files import PageFiles
 from src.preview import Preview
@@ -89,6 +91,7 @@ from src.web_input import (
     SongChoice,
     SongLink,
     SongName,
+    Switch,
     Targets,
     say_what_is_wrong,
 )
@@ -107,6 +110,7 @@ SHUTDOWN_SECONDS = 45
 # The running job's thread, for a server that is closing to wait for.
 _job_thread: threading.Thread | None = None
 _unleveller = Unleveller()
+music = MusicApp()
 updater = Updater()                 # the Windows and the Mac app only: src/desktop.py says so
 _fetching = threading.Event()       # one song by itself, from its row (#41, #293)
 _closing = threading.Event()
@@ -430,6 +434,8 @@ def _end_job(job: Job, exit_code: int, totals: dict[str, int], advice: list[str]
     # Last: it used to come first, and a slow ntfy server kept the page and the
     # next run waiting for it (#136).
     ping(end, logger)
+    if nxt is None:
+        music.start(DEFAULT_OUTPUT)
     # Python keeps every logger it ever made, and through its handler each one
     # kept its run's whole event log, tens of MB, until the server restarted (#149).
     for handler in list(logger.handlers):
@@ -1295,6 +1301,24 @@ def api_system(check: bool = False):
 def api_app():
     """Is a newer Multi-MP3 out? Apart from the rest of System, which doesn't wait for GitHub."""
     return {**new_version.look(DEFAULT_OUTPUT), "update": updater.about()}
+
+
+@app.get("/api/system/music-app")
+def api_music_app():
+    """Does Apple's Music app on this Mac get the new songs (src/music_app.py)?"""
+    return music.about(DEFAULT_OUTPUT)
+
+
+@app.post("/api/system/music-app")
+def api_switch_music_app(body: Switch):
+    if not music_app.can():
+        raise HTTPException(status_code=409, detail="Only on a Mac: Multi-MP3 can't reach the Music app from here.")
+    try:
+        music.switch(DEFAULT_OUTPUT, body.on)
+    except OSError as e:
+        raise HTTPException(status_code=503, detail=f"That couldn't be saved: {e.strerror or e}") from e
+    music.start(DEFAULT_OUTPUT)
+    return music.about(DEFAULT_OUTPUT)
 
 
 def hold_for_update() -> None:

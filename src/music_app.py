@@ -1,0 +1,270 @@
+"""Apple's Music app on a Mac gets the new songs by itself (#338).
+
+Each playlist has one of the same name in Music. After a run the songs that are new here are
+added to it, in order. With the Finder's "Automatically sync when this iPhone is connected",
+plugging in the phone is then all that is left. Off until somebody switches it on: Music keeps
+a copy of its own of every song, and macOS asks whether we may control it.
+
+What was given once is never given again, so a song that somebody deletes in Music stays away,
+and so does a playlist. Nothing is ever deleted there by us.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import subprocess
+import sys
+import threading
+from collections import Counter
+from contextlib import suppress
+from pathlib import Path
+from typing import Any
+
+from src.layout import web_file
+from src.maintenance import in_docker
+from src.naming import plan_for, title_counts
+from src.state import DONE, PlaylistState, StateStore
+from src.tools import subprocess_env
+from src.utils import write_safely
+
+_FILE = "music-app.json"
+_AT_ONCE = 20           # songs in one go: what is in is noted after each
+_GONE = "gone"
+_logger = logging.getLogger("multi-mp3")
+
+# Names come in as arguments, never as part of the script. The lists come back as blocks
+# with a form feed between them, one line for each song.
+SCRIPT = """
+on run argv
+    set what to item 1 of argv
+    set AppleScript's text item delimiters to linefeed
+    set songs to {}
+    if what is "add" then
+        repeat with i from 3 to count of argv
+            try
+                set end of songs to ((POSIX file (item i of argv)) as alias)
+            on error
+                set end of songs to missing value
+            end try
+        end repeat
+    end if
+    with timeout of 900 seconds
+        tell application "Music"
+            if what is "open" then
+                set known to item 2 of argv
+                set called to item 3 of argv
+                if known is not "" then
+                    set found to (every user playlist whose persistent ID is known)
+                    if (count of found) is 0 then return "gone"
+                    return persistent ID of item 1 of found
+                end if
+                set found to (every user playlist whose name is called and smart is false)
+                if (count of found) > 0 then return persistent ID of item 1 of found
+                return persistent ID of (make new user playlist with properties {name:called})
+            end if
+            set p to first user playlist whose persistent ID is (item 2 of argv)
+            if what is "list" then
+                if (count of tracks of p) is 0 then return ""
+                set a to (persistent ID of every track of p) as text
+                set b to (name of every track of p) as text
+                set c to (artist of every track of p) as text
+                set d to (sort name of every track of p) as text
+                set f to character id 12
+                return a & f & b & f & c & f & d
+            end if
+            if what is "add" then
+                set done to {}
+                repeat with s in songs
+                    set s to contents of s
+                    try
+                        if s is missing value then error "not there"
+                        add s to p
+                        set end of done to "1"
+                    on error
+                        set end of done to "0"
+                    end try
+                end repeat
+                return done as text
+            end if
+            if what is "sort" then
+                repeat with i from 3 to count of argv by 2
+                    try
+                        set t to first track of p whose persistent ID is (item i of argv)
+                        set sort name of t to (item (i + 1) of argv)
+                    end try
+                end repeat
+                return ""
+            end if
+        end tell
+    end timeout
+end run
+"""
+
+
+class MusicError(Exception):
+    """Says in a sentence why Music couldn't be told."""
+
+
+def can() -> bool:
+    return sys.platform == "darwin" and not in_docker()
+
+
+def _tell(*args: str) -> str:
+    try:
+        done = subprocess.run(["osascript", "-", *args], input=SCRIPT, capture_output=True, text=True,
+                              encoding="utf-8", timeout=960, env=subprocess_env())
+    except subprocess.TimeoutExpired as e:
+        raise MusicError("The Music app didn't answer.") from e
+    except OSError as e:
+        raise MusicError(f"The Music app couldn't be asked: {e.strerror or e}") from e
+    if done.returncode:
+        if "-1743" in done.stderr:
+            raise MusicError("macOS doesn't let Multi-MP3 control Music. Allow it in System Settings, under "
+                             "Privacy & Security, Automation, and switch this on again.")
+        raise MusicError(f"The Music app said: {done.stderr.strip()[-200:] or done.returncode}")
+    return done.stdout.removesuffix("\n")
+
+
+def _listed(playlist: str) -> list[tuple[str, str, str, str]]:
+    """(id, name, artist, sort name) of each song in it."""
+    said = _tell("list", playlist)
+    blocks = [b.split("\n") for b in said.split("\f")] if said else []
+    # A name with a line break in it would shift all after it: then nothing is known about any
+    if len(blocks) != 4 or len({len(b) for b in blocks}) != 1:
+        return []
+    return list(zip(*blocks, strict=True))
+
+
+def _song(title: str, artist: str) -> tuple[str, str]:
+    return title.casefold().strip(), artist.casefold().strip()
+
+
+class MusicApp:
+    def __init__(self) -> None:
+        self.running = False
+        self.said = ""
+        self.error = ""
+        self._one = threading.Lock()        # for as long as Music takes, which can be waiting for somebody's yes
+        self._file = threading.Lock()
+        self._stop = threading.Event()
+
+    # ── What we know ────────────────────────────────────────────────────
+
+    @staticmethod
+    def _read(output_dir: Path) -> dict[str, Any]:
+        with suppress(OSError, ValueError):
+            kept = json.loads(web_file(output_dir, _FILE).read_text(encoding="utf-8"))
+            if isinstance(kept, dict) and isinstance(kept.get("playlists"), dict):
+                return kept
+        return {"on": False, "playlists": {}}
+
+    def _write(self, output_dir: Path, kept: dict[str, Any], on: bool | None = None) -> None:
+        with self._file:                    # the switch may have been turned meanwhile
+            kept["on"] = bool(self._read(output_dir).get("on")) if on is None else on
+            write_safely(web_file(output_dir, _FILE), json.dumps(kept, ensure_ascii=False).encode("utf-8"))
+
+    def about(self, output_dir: Path) -> dict[str, Any]:
+        return {"can": can(), "on": bool(self._read(output_dir).get("on")), "running": self.running,
+                "said": self.said, "error": self.error}
+
+    def switch(self, output_dir: Path, on: bool) -> None:
+        kept = self._read(output_dir)
+        if on:                          # a playlist deleted in Music may come back now
+            kept["playlists"] = {k: p for k, p in kept["playlists"].items() if not p.get(_GONE)}
+            self._stop.clear()
+        else:
+            self._stop.set()            # one that is going on ends after the songs in hand
+        self._write(output_dir, kept, on)
+        self.said = self.error = ""
+
+    # ── Giving Music the songs ──────────────────────────────────────────
+
+    def start(self, output_dir: Path) -> None:
+        """After a run, and when it is switched on. Never holds anything up."""
+        if can() and self._read(output_dir).get("on"):
+            threading.Thread(target=self.sync, args=(output_dir,), name="music-app", daemon=True).start()
+
+    def sync(self, output_dir: Path) -> None:
+        with self._one:
+            self.running, self.said, self.error = True, "", ""
+            songs = lists = 0
+            try:
+                kept = self._read(output_dir)
+                for st in StateStore(output_dir).all():
+                    if self._stop.is_set():
+                        return
+                    added = self._playlist(output_dir, kept, st)
+                    songs, lists = songs + added, lists + bool(added)
+                self.said = f"{songs} new song{'s' * (songs != 1)} went into {lists} playlist{'s' * (lists != 1)}." \
+                    if songs else "Music has every song."
+                if songs:
+                    _logger.info(f"✅ Music app: {self.said}")
+            except (MusicError, OSError) as e:
+                self.error = str(e)
+                _logger.warning(f"⚠️ Music app: {e}")
+            finally:
+                self.running = False
+
+    def _playlist(self, output_dir: Path, kept: dict[str, Any], st: PlaylistState) -> int:
+        titles = title_counts(st)
+        ours: dict[str, tuple[Path, dict[str, str]]] = {}
+        for t in st.ordered():
+            path = st.file_path(t) if t.get("status") == DONE else None
+            if path is not None and path.is_file():
+                ours[t["key"]] = (path, plan_for(st, t, titles=titles).tags)
+        known = kept["playlists"].setdefault(f"{st.provider}:{st.key}", {"id": "", "given": []})
+        given = set(known["given"])
+        if known.get(_GONE) or not ours or (known["id"] and set(ours) <= given and known.get("sorted") == _order(ours)):
+            return 0
+        name = " ".join(str(st.data.get("name") or Path(st.folder).name).split())
+        playlist = _tell("open", known["id"], name)
+        if playlist == _GONE:
+            known[_GONE] = True
+            self._write(output_dir, kept)
+            return 0
+        if not known["id"]:
+            # One that somebody made or imported before: what is in it isn't given again
+            there = Counter(_song(n, a) for _, n, a, _ in _listed(playlist))
+            for key, (_, tags) in ours.items():
+                song = _song(tags.get("TIT2", ""), tags.get("TPE1", ""))
+                if there[song]:
+                    there[song] -= 1
+                    given.add(key)
+            known.update(id=playlist, given=sorted(given))
+            self._write(output_dir, kept)
+        new = [key for key in ours if key not in given]
+        added = 0
+        for i in range(0, len(new), _AT_ONCE):
+            if self._stop.is_set():
+                return added
+            some = new[i:i + _AT_ONCE]
+            went = _tell("add", playlist, *(str(ours[key][0].resolve()) for key in some)).split("\n")
+            given.update(key for key, ok in zip(some, went, strict=False) if ok == "1")
+            added += went.count("1")
+            known["given"] = sorted(given)
+            self._write(output_dir, kept)
+        self._sort(playlist, ours)
+        known["sorted"] = _order(ours)
+        self._write(output_dir, kept)
+        return added
+
+    @staticmethod
+    def _sort(playlist: str, ours: dict[str, tuple[Path, dict[str, str]]]) -> None:
+        """A new song at the top moves all the others down, and Music has the numbers they came with."""
+        want: dict[tuple[str, str], str] = {}
+        twice = Counter(_song(tags.get("TIT2", ""), tags.get("TPE1", "")) for _, tags in ours.values())
+        for _, tags in ours.values():
+            song = _song(tags.get("TIT2", ""), tags.get("TPE1", ""))
+            if tags.get("TSOT") and twice[song] == 1:
+                want[song] = tags["TSOT"]
+        wrong = [x for id_, name, artist, sort in _listed(playlist)
+                 if (new := want.get(_song(name, artist))) and new != sort for x in (id_, new)]
+        for i in range(0, len(wrong), 200):
+            _tell("sort", playlist, *wrong[i:i + 200])
+
+
+def _order(ours: dict[str, tuple[Path, dict[str, str]]]) -> str:
+    """Changes when a song gets another number or name."""
+    return hashlib.sha1("\n".join(tags.get("TSOT", "") for _, tags in ours.values()).encode()).hexdigest()[:12]

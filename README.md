@@ -173,6 +173,7 @@ The key can only do these two things. The page keeps a fingerprint of it, never 
 | `GET` | `/api/system`, `/api/system/levelling` | Versions and tools / how far "Remove levelling" is |
 | `GET` | `/api/system/app` | Whether a newer Multi-MP3 is out, what is new in it, and how this copy is updated |
 | `POST` | `/api/system/update-app` | Get it now: the Windows and the Mac app only. The app closes and opens again |
+| `GET` / `POST` | `/api/system/music-app` | Do new songs go into Apple's Music app on this Mac / switch it: `{on: true}` |
 | `GET` | `/api/system/space` | How much space the songs, removed songs, unfinished downloads and the rest use, and what is free. `?again=true` counts anew |
 | `GET` | `/api/system/removed` | What is in `_removed/`, and how much of it left over 30, 90 or 365 days ago |
 | `POST` | `/api/system/empty-removed` | Delete those: `{days: 30, 90 or 365}` |
@@ -475,6 +476,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── maintenance.py            # versions, yt-dlp update, cleanup
 │   ├── new_version.py            # is a newer Multi-MP3 out, and what is new in it
 │   ├── space.py                  # how much space everything uses
+│   ├── music_app.py              # new songs go into Apple's Music app on a Mac
 │   ├── updater.py                # the Windows and the Mac app get a newer version themselves
 │   ├── removed.py                # what is in _removed/, and emptying it
 │   ├── match.py                  # is this YouTube upload the song? (scoring)
