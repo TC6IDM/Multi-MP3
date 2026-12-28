@@ -1298,9 +1298,10 @@ def api_system(check: bool = False):
 
 
 @app.get("/api/system/app")
-def api_app():
-    """Is a newer Multi-MP3 out? Apart from the rest of System, which doesn't wait for GitHub."""
-    return {**new_version.look(DEFAULT_OUTPUT), "update": updater.about()}
+def api_app(check: bool = False):
+    """Is a newer Multi-MP3 out? Apart from the rest of System, which doesn't wait for GitHub.
+    With `check` GitHub is asked now, and not what it said earlier today."""
+    return {**new_version.look(DEFAULT_OUTPUT, now=check), "update": updater.about()}
 
 
 @app.get("/api/system/music-app")

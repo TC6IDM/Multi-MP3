@@ -50,18 +50,18 @@ function Show-Message([string]$text, [string]$buttons = "OK", [string]$kind = "I
     [Windows.Forms.MessageBox]::Show($text, $name, $buttons, $kind)
 }
 
-function Open-Page {
+function Open-Page($at = "") {
     # A window without tabs and address bar, from Edge or Chrome. Otherwise the usual browser
     foreach ($exe in "msedge.exe", "chrome.exe") {
         foreach ($hive in "HKCU:", "HKLM:") {
             $known = Get-ItemProperty "$hive\Software\Microsoft\Windows\CurrentVersion\App Paths\$exe" -ErrorAction SilentlyContinue
             if ($known -and $known.'(default)' -and (Test-Path $known.'(default)')) {
-                Start-Process $known.'(default)' "--app=$page"
+                Start-Process $known.'(default)' "--app=$page$at"
                 return
             }
         }
     }
-    Start-Process $page
+    Start-Process "$page$at"
 }
 
 function Test-Port {
@@ -114,6 +114,7 @@ $open.add_Click({ Open-Page })
 $menu.Items.Add("Open the songs' folder").add_Click({
     Start-Process $python "-m src.desktop --open-songs" -WorkingDirectory $root -WindowStyle Hidden
 })
+$menu.Items.Add("Check for updates").add_Click({ Open-Page "/?updates" })
 $menu.Items.Add("-") | Out-Null
 $login = $menu.Items.Add("Start when I log in")
 $login.add_Click({ Switch-Shortcut "Startup" "-Hidden -Port $Port" })

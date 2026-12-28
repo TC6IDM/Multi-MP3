@@ -14,6 +14,15 @@ barsMoved.observe(document.querySelector('.topbar'));
 barsMoved.observe($('run-bar'));
 
 loadLinks();
-selectTab(START_TAB || 'links');
+// "Check for Updates" in the menu of the app's icon
+if (new URLSearchParams(location.search).has('updates')) {
+  history.replaceState(null, '', '/#system');
+  selectTab('system');
+  checkForUpdates();
+} else {
+  selectTab(START_TAB || 'links');
+  if (START_TAB !== 'system') lookForNewer();
+}
+setInterval(lookForNewer, 6 * 3600 * 1000);      // a page that stays open for days
 loadReportCount();
 keepPolling();

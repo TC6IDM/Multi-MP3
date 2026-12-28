@@ -71,7 +71,7 @@ The app finds `.venv-spotdl` by itself; set `SPOTDL_BIN` if spotdl lives elsewhe
 
 *System → This app* says when a newer version is out and what is new in it. It asks GitHub for the list of releases, at most once a day, and sends nothing about you or your music.
 
-**The Windows and the Mac app update themselves**, from version 2.1.2 on: when nothing is running and nobody has used the page for half an hour, or at once with **Update to …** on System. The app closes and opens again, which takes a minute or two. It only takes the file from this repository's releases, and only when it is exactly the one GitHub lists (its SHA-256). `AUTO_UPDATE=0` in `.env` leaves only the button, and `UPDATE_CHECK=0` turns all of it off.
+**The Windows and the Mac app update themselves**, from version 2.1.2 on: when nothing is running and nobody has used the page for half an hour, or at once with **Download and install**, which every tab shows when a newer version is out. **Check for updates**, on System and in the menu of the app's icon, asks GitHub right away. The app closes and opens again, which takes a minute or two. It only takes the file from this repository's releases, and only when it is exactly the one GitHub lists (its SHA-256). `AUTO_UPDATE=0` in `.env` leaves only the button, and `UPDATE_CHECK=0` turns all of it off.
 
 Playlists, settings and music always stay. By hand, for an older version or when that didn't work:
 
@@ -171,7 +171,7 @@ The key can only do these two things. The page keeps a fingerprint of it, never 
 | `GET` | `/api/listen` | Every playlist with the songs that are there, to play |
 | `GET` | `/api/report/failed`, `/api/report/failed.txt` | Everything that couldn't be downloaded, with search links |
 | `GET` | `/api/system`, `/api/system/levelling` | Versions and tools / how far "Remove levelling" is |
-| `GET` | `/api/system/app` | Whether a newer Multi-MP3 is out, what is new in it, and how this copy is updated |
+| `GET` | `/api/system/app` | Whether a newer Multi-MP3 is out, what is new in it, and how this copy is updated. `?check=true` asks GitHub now |
 | `POST` | `/api/system/update-app` | Get it now: the Windows and the Mac app only. The app closes and opens again |
 | `GET` / `POST` | `/api/system/music-app` | Do new songs go into Apple's Music app on this Mac / switch it: `{on: true}` |
 | `GET` | `/api/system/space` | How much space the songs, removed songs, unfinished downloads and the rest use, and what is free. `?again=true` counts anew |

@@ -238,6 +238,9 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 .offline .icon { color: var(--warn); }
 .offline .muted { color: var(--text-2); }
 .offline .btn { margin-left: auto; }
+.newer .icon { color: var(--accent); }
+body:has(#panel-system:not([hidden])) .newer { display: none; }     /* it says so itself, at the top */
+.newer .btn + .btn { margin-left: 0; }
 
 /* ── Links ── */
 
@@ -909,6 +912,8 @@ html:has(.full[open]) { overflow: hidden; }
   main { padding-top: 24px; }
   .offline > div { flex-wrap: wrap; }
   .offline .muted { flex: 1 1 100%; order: 3; }
+  .newer strong { flex: 1 1 calc(100% - 40px); }
+  .newer .btn { margin-left: 0; }
   .steps { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .add-found.one { grid-template-columns: 56px minmax(0, 1fr); }
   .add-found .actions { grid-column: 1 / -1; }

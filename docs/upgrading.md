@@ -4,7 +4,7 @@
 
 Wait for a running download to finish, or press **Stop run**. Nothing you have is downloaded again: the progress records and files stay as they are.
 
-**With the Windows installer or the Mac app,** from version 2.1.2 on, there is nothing to do: the app gets a newer version by itself when nobody is using it. *System → This app* has a button to do it now.
+**With the Windows installer or the Mac app,** from version 2.1.2 on, there is nothing to do: the app gets a newer version by itself when nobody is using it. The page says so when one is out, with a button to do it now. **Check for updates** is on the System tab and in the menu of the app's icon.
 
 By hand, for an older version:
 

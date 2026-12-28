@@ -31,6 +31,15 @@
       <button id="btn-offline" class="btn btn-sm" type="button">Try now</button>
     </div>
   </div>
+  <div id="newer" class="offline newer" role="status" hidden>
+    <div>
+      <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+      <strong id="newer-what"></strong>
+      <button id="btn-newer" class="btn btn-sm btn-primary" type="button"></button>
+      <button id="btn-newer-more" class="btn btn-sm btn-ghost" type="button">What’s new</button>
+      <button id="btn-newer-later" class="btn btn-sm btn-ghost" type="button">Not now</button>
+    </div>
+  </div>
 </header>
 
 <div id="announcer" class="sr-only" role="status" aria-live="polite"></div>
@@ -234,13 +243,14 @@
 
   <div class="sys-block">
     <h2>This app</h2>
-    <p id="app-text">Loading…</p>
+    <p id="app-text" role="status">Loading…</p>
     <div id="app-newer" hidden>
       <details id="app-new"><summary>What’s new</summary><ul></ul></details>
       <p>Your playlists, settings and music stay as they are when you update. <span id="app-how"></span></p>
       <p id="app-update-text" hidden></p>
       <div class="sys-actions"><button type="button" id="btn-app-update" class="btn btn-primary" hidden></button><a id="app-get" class="btn" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><span></span></a></div>
     </div>
+    <div class="sys-actions" style="margin-top:12px"><button id="btn-app-check" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>Check for updates</span></button></div>
   </div>
 
   <div class="sys-block">
@@ -249,7 +259,7 @@
     <div id="sys-health"></div>
     <dl id="sys-facts" class="facts"><dt>Loading…</dt><dd></dd></dl>
     <div class="sys-actions" style="margin-top:16px">
-      <button id="btn-check-update" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>Check for updates</button>
+      <button id="btn-check-update" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>Check for a newer yt-dlp</button>
       <button id="btn-update-ytdlp" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Update yt-dlp</button>
       <span id="update-result" class="result" role="status"></span>
     </div>

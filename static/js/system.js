@@ -102,13 +102,13 @@ function showUpdate(a) {
   const busy = _updatingFrom !== null;
   $('btn-app-update').hidden = !can;
   $('btn-app-update').disabled = busy;
-  setText($('btn-app-update'), `Update to ${a.newest}`);
+  setText($('btn-app-update'), `Download and install ${a.newest}`);
   $('app-get').hidden = can && !error;
   $('app-update-text').hidden = !can;
   $('app-update-text').className = 'result' + (error && !busy ? ' bad' : '');
   if (can && !busy) setText($('app-update-text'), error ? `The update didn’t work. ${error}` : auto ? 'It updates by itself when nothing is running and nobody is using it. Or do it now.' : '');
 }
-$('btn-app-update').addEventListener('click', async () => {
+async function startUpdate() {
   $('btn-app-update').disabled = true;
   try {
     _updatingFrom = (await api('/api/system/app')).version;
@@ -121,11 +121,50 @@ $('btn-app-update').addEventListener('click', async () => {
     $('btn-app-update').disabled = false;
     toast(e.message, 'bad');
   }
+}
+$('btn-app-update').addEventListener('click', startUpdate);
+// The same on every tab, until somebody puts it away: that version's stays away (#342)
+function showNewer(a) {
+  let away = '';
+  try { away = localStorage.getItem('mm3-not-now'); } catch (_) { /* private mode */ }
+  $('newer').hidden = a.state !== 'newer' || a.newest === away || _updatingFrom !== null;
+  if ($('newer').hidden) return;
+  const can = a.update.can && !a.update.error;
+  setText($('newer-what'), `Multi-MP3 ${a.newest} is out.`);
+  setText($('btn-newer'), can ? 'Download and install' : 'How to get it');
+  $('btn-newer').dataset.can = can ? '1' : '';
+  $('btn-newer-more').hidden = !can;
+  $('btn-newer-later').dataset.version = a.newest;
+}
+async function lookForNewer() {
+  try { showNewer(await api('/api/system/app')); } catch (_) { /* System says why */ }
+}
+$('btn-newer').addEventListener('click', () => {
+  const can = $('btn-newer').dataset.can;
+  $('newer').hidden = !!can;
+  selectTab('system', true);
+  if (can) startUpdate();
 });
+$('btn-newer-more').addEventListener('click', () => { selectTab('system', true); $('app-new').open = true; });
+$('btn-newer-later').addEventListener('click', () => {
+  try { localStorage.setItem('mm3-not-now', $('btn-newer-later').dataset.version); } catch (_) { /* private mode: until the page is closed */ }
+  $('newer').hidden = true;
+  document.querySelector('[role=tabpanel]:not([hidden])').focus();      // the button that was pressed is gone
+});
+async function checkForUpdates() {
+  const button = $('btn-app-check');
+  button.disabled = true;
+  setText($('app-text'), 'Asking GitHub…');
+  await loadApp(true);
+  button.disabled = false;
+}
+$('btn-app-check').addEventListener('click', checkForUpdates);
 // Is a newer Multi-MP3 out (#308)?
-async function loadApp() {
+async function loadApp(check) {
   let a;
-  try { a = await api('/api/system/app'); } catch (e) { setText($('app-text'), e.message); return; }
+  try { a = await api('/api/system/app' + (check ? '?check=true' : '')); } catch (e) { setText($('app-text'), e.message); return; }
+  $('btn-app-check').hidden = a.state === 'off';
+  showNewer(a);
   const looked = a.asked ? ` Last looked ${fmtWhen(a.asked)}.` : '';
   // Only the installer and the Mac app have their own number; another copy has the number of the code it is from
   const numbered = a.kind === 'installer' || a.kind === 'mac';
@@ -136,7 +175,7 @@ async function loadApp() {
     none: `${mine}. No version has been released on GitHub yet.${looked}`,
     unknown: `${mine}. GitHub couldn’t be asked if there is a newer one. Is the internet working?`,
     off: `${mine}. It doesn’t look for a newer one, because UPDATE_CHECK=0 is in .env.`,
-  }[a.state]);
+  }[a.state] + (check && a.answered === false && a.state !== 'unknown' ? ' GitHub couldn’t be asked just now. Is the internet working?' : ''));
   $('app-newer').hidden = a.state !== 'newer';
   if (a.state !== 'newer') return;
   $('app-new').hidden = !a.new.length;

@@ -179,6 +179,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.autoenablesItems = true
         add("Open \(name)", #selector(openPage), to: menu)
         add("Open the Songs’ Folder", #selector(openSongs), to: menu)
+        add("Check for Updates…", #selector(checkForUpdates), to: menu)
         menu.addItem(.separator())
         login = add("Start When I Log In", #selector(switchLogin), to: menu)
         menu.addItem(.separator())
@@ -199,6 +200,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openPage() { NSWorkspace.shared.open(page) }
+
+    // The page asks GitHub, shows what is new and has the button that installs it
+    @objc private func checkForUpdates() {
+        if let updates = URL(string: "/?updates", relativeTo: page) { NSWorkspace.shared.open(updates.absoluteURL) }
+    }
 
     @objc private func openSongs() {
         guard server != nil else { return }
