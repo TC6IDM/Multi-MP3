@@ -1,0 +1,20 @@
+# Throwaway (#353)
+name: Music watch
+on:
+  push:
+    branches: [wip/issue-353]
+permissions:
+  contents: read
+jobs:
+  watch:
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: ./setup.sh --tools-only && uv sync --locked --extra web --python 3.13
+      - run: ./mac/allow-music.sh > /dev/null; uv run --no-sync python -X utf8 mac/watch_music.py "$RUNNER_TEMP" 25
