@@ -117,6 +117,8 @@ jobs:
             **Multi-MP3-mac.dmg**, open it and drag Multi-MP3 into Applications. macOS refuses the first start:
             System Settings → Privacy & Security → Open Anyway. Over an older version, both keep your playlists,
             settings and music.
+            [Step by step, with pictures](https://github.com/TC6IDM/Multi-MP3/blob/main/docs/getting-started.md), up to
+            the songs on your iPhone.
         run: >-
           gh release create "v$VERSION" Multi-MP3-setup.exe Multi-MP3-mac.dmg --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
           --title "Multi-MP3 $VERSION" --notes "$NOTES" --generate-notes

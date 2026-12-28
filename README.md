@@ -14,7 +14,7 @@ Two ways to run it:
 | 🌐 **Web UI** | Managing links, watching progress, browsing your library | `docker compose up -d --build web` → <http://localhost:8080> |
 | ⌨️ **CLI** | Scripting, scheduled runs, headless servers | `./run.sh links.txt` |
 
-**New here?** [Getting started](docs/getting-started.md) goes from nothing to songs on your iPhone. Also: [Troubleshooting](docs/troubleshooting.md) · [Upgrading, backups and moving to a new computer](docs/upgrading.md)
+**New here?** [Getting started](docs/getting-started.md) goes step by step from nothing to songs on your iPhone, on a Mac and on Windows. Also: [Troubleshooting](docs/troubleshooting.md) · [Upgrading, backups and moving to a new computer](docs/upgrading.md)
 
 ---
 
@@ -239,7 +239,7 @@ Every file is named `(position) Song.m4a`: the playlist position (an album's tra
 
 ## Apple Music (CopyTrans)
 
-The files are made to be copied onto an iPhone and played in Apple Music:
+How to get them there: [from a Mac](docs/getting-started.md#onto-your-iphone-from-a-mac), [from Windows](docs/getting-started.md#onto-your-iphone-from-windows). The files are made to be copied onto an iPhone and played in Apple Music:
 
 - **Title:** just the song's name. No uploader in front, and no `(Official Video)`, `[FREE DL]` or `.wav` left over from the upload. An `Artist - Song` upload title is split, and the artist goes in the artist tag.
 - **Sort title:** `(0001) Song`. Apple Music sorts by this, so a playlist sorted by title plays in playlist order, while the title you see stays clean.

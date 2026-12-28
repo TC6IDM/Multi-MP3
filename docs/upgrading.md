@@ -56,7 +56,7 @@ A backup folder *inside* `downloads/` shows up in the Library as a playlist. Put
 
 ## A new computer
 
-1. Set the app up there ([Getting started](getting-started.md), steps 1 and 2), and close it again.
+1. Set the app up there ([Getting started](getting-started.md)), and close it again.
 2. Copy `downloads/`, `links.txt` and `.env` into its folder.
 3. Start it. The Library shows everything as it was, and a run only downloads what is new.
 

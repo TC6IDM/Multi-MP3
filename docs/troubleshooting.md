@@ -8,7 +8,7 @@ The **System** tab shows which tools the app found and their versions. **Failed 
 Something couldn't be downloaded. Open Multi-MP3 from the Start menu: it offers to try again, and says in its window what went wrong.
 
 **Mac: "Apple could not verify Multi-MP3", or "Multi-MP3 Not Opened"**
-Press **Done**. Then **System Settings → Privacy & Security**, scroll down, **Open Anyway**. The app isn't registered with Apple, which costs a yearly fee.
+Press **Done**. Then **System Settings → Privacy & Security**, scroll down, **Open Anyway**. The app isn't registered with Apple, which costs a yearly fee. [With pictures, and what to do when the button isn't there](getting-started.md#the-easy-way-on-a-mac).
 
 **Mac: "Multi-MP3 isn't complete yet"**
 Something couldn't be downloaded. **Try Again** carries on where it stopped. The whole story is in `setup.log`, in `~/Library/Application Support/Multi-MP3`.

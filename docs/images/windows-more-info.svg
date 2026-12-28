@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="270" viewBox="0 0 620 270" role="img" aria-label="Windows protected your PC. First press More info, then Run anyway, which appears at the bottom." font-family="-apple-system, 'Segoe UI', system-ui, sans-serif">
+<rect x="1" y="1" width="618" height="268" rx="12" fill="#f4f5f6" stroke="#c9ced3"/>
+<rect x="20" y="20" width="280" height="230" rx="10" fill="#ffffff" stroke="#c9ced3"/>
+<rect x="320" y="20" width="280" height="230" rx="10" fill="#ffffff" stroke="#c9ced3"/>
+<text x="40" y="58" font-size="15" font-weight="700" fill="#1f2328" text-anchor="start">Windows protected your PC</text>
+<text x="40" y="88" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">Microsoft Defender SmartScreen</text>
+<text x="40" y="106" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">prevented an unrecognized app …</text>
+<text x="40" y="138" font-size="14" fill="#0b6e8a" text-decoration="underline">More info</text>
+<rect x="32" y="118" width="78" height="30" rx="11" fill="none" stroke="#c2410c" stroke-width="3"/>
+<rect x="180" y="202" width="100" height="32" rx="7" fill="#e4e7ea"/><text x="230" y="223" font-size="14" font-weight="400" fill="#1f2328" text-anchor="middle">Don’t run</text>
+<text x="340" y="58" font-size="15" font-weight="700" fill="#1f2328" text-anchor="start">Windows protected your PC</text>
+<text x="340" y="88" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">App: Multi-MP3-setup.exe</text>
+<text x="340" y="106" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">Publisher: Unknown publisher</text>
+<rect x="340" y="202" width="112" height="32" rx="7" fill="#0b6e8a"/><text x="396" y="223" font-size="14" font-weight="600" fill="#ffffff" text-anchor="middle">Run anyway</text>
+<rect x="334" y="196" width="124" height="44" rx="11" fill="none" stroke="#c2410c" stroke-width="3"/>
+<rect x="480" y="202" width="100" height="32" rx="7" fill="#e4e7ea"/><text x="530" y="223" font-size="14" font-weight="400" fill="#1f2328" text-anchor="middle">Don’t run</text>
+</svg>
