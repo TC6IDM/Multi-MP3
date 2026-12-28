@@ -90,7 +90,7 @@ It is on a network or USB drive that isn't connected, or that dropped out during
 Its name ends in a space or a dot, because the playlist's name does. Windows Explorer opens it.
 
 **"This playlist's name is so long that Windows may refuse its songs' files"**
-Put the downloads closer to the start of the drive: `OUTPUT_DIR=C:\Music` in `.env`, and move what is in `downloads` there.
+Put the songs closer to the start of the drive, `C:\Music` for example: quit the app, move what is in the songs' folder there, start the app and choose it under **System → Songs and links file**.
 
 **A progress record is damaged**
 The app uses the copy from before the last save and keeps the damaged file next to it (`.corrupt-…`). Songs whose file is there count as done.

@@ -71,7 +71,7 @@ The app finds `.venv-spotdl` by itself; set `SPOTDL_BIN` if spotdl lives elsewhe
 
 *System → This app* says when a newer version is out and what is new in it. It asks GitHub for the list of releases, at most once a day, and sends nothing about you or your music.
 
-**The Windows and the Mac app update themselves**, from version 2.1.2 on: when nothing is running and nobody has used the page for half an hour, or at once with **Download and install**, which every tab shows when a newer version is out. **Check for updates**, on System and in the menu of the app's icon, asks GitHub right away. The app closes and opens again, which takes a minute or two. It only takes the file from this repository's releases, and only when it is exactly the one GitHub lists (its SHA-256). `AUTO_UPDATE=0` in `.env` leaves only the button, and `UPDATE_CHECK=0` turns all of it off.
+**The Windows and the Mac app update themselves**, from version 2.1.2 on: when nothing is running and nobody has used the page for half an hour, or at once with **Update available**, a button at the top right of the page when a newer version is out. **Check for updates**, on System and in the menu of the app's icon, asks GitHub right away. The app closes and opens again, which takes a minute or two. It only takes the file from this repository's releases, and only when it is exactly the one GitHub lists (its SHA-256). `AUTO_UPDATE=0` in `.env` leaves only the button, and `UPDATE_CHECK=0` turns all of it off.
 
 Playlists, settings and music always stay. By hand, for an older version or when that didn't work:
 
@@ -101,7 +101,7 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 | **Live** | The run in progress: one section per provider with its download rate or rate-limit countdown and, once five songs are through, about how long is left (from how fast this run really goes), one row per playlist, and every track's state (downloaded, downloading, to do, failed with the reason, unavailable). **Refreshing the page mid-run rebuilds all of it**, and other tabs or devices can watch the same run. The browser's own tab shows how far it is (`42% · Multi-MP3`, with a ring for an icon), and how it ended until you look. |
 | **Library** | Every playlist with its cover, progress, size and failures. **Resume**, **Retry failed**, **Reset**, search, sort (name, size, last change, failures), show one service, one group or only those with failures, **pin** the ones that matter most (they stay at the top, and go first among their service's playlists in every run), **Save as spreadsheet** (every song with its artist, playlist, service, status and link, as a CSV for Excel or Numbers), and **Failed tracks**: everything that couldn't be downloaded, why, and YouTube/SoundCloud search links to find it by hand. Click a playlist to play it in the browser. |
 | **History** | Past runs: result, tracks done/failed/left, speed, and how long they took. Open one to see, for each playlist, which songs were new, came from YouTube, failed, or left the playlist, with a **Retry failed** of its own. |
-| **System** | Whether a newer Multi-MP3 is out and what is new in it, versions, a one-click **yt-dlp update**, light or dark (automatic follows the device), notifications, a key to [start a run from your iPhone](#start-a-run-from-your-iphone), how much space everything uses, songs that left their playlists, and leftover cleanup. |
+| **System** | Whether a newer Multi-MP3 is out and what is new in it, where the songs and the links file are kept, versions, a one-click **yt-dlp update**, light or dark (automatic follows the device), notifications, a key to [start a run from your iPhone](#start-a-run-from-your-iphone), how much space everything uses, songs that left their playlists, and leftover cleanup. |
 
 **Starting a run while one is going queues it.** It starts automatically when the current one finishes, and you can drop it from *Up next* on the Live tab. Starting the same run twice gives you the one that is already there. Only one run downloads at a time on purpose: two at once would double the request rate the limiters manage.
 
@@ -171,6 +171,8 @@ The key can only do these two things. The page keeps a fingerprint of it, never 
 | `GET` | `/api/listen` | Every playlist with the songs that are there, to play |
 | `GET` | `/api/report/failed`, `/api/report/failed.txt` | Everything that couldn't be downloaded, with search links |
 | `GET` | `/api/system`, `/api/system/levelling` | Versions and tools / how far "Remove levelling" is |
+| `GET` / `POST` | `/api/system/places` | Where the songs and the links file are kept, and other places for them. Changing them only works from the same computer |
+| `POST` | `/api/system/places/pick` | Opens the computer's own dialog to choose one in |
 | `GET` | `/api/system/app` | Whether a newer Multi-MP3 is out, what is new in it, and how this copy is updated. `?check=true` asks GitHub now |
 | `POST` | `/api/system/update-app` | Get it now: the Windows and the Mac app only. The app closes and opens again |
 | `GET` / `POST` | `/api/system/music-app` | Do new songs go into Apple's Music app on this Mac / switch it: `{on: true}` |
@@ -474,6 +476,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── job_manager.py            # job lifecycle, queue, history
 │   ├── notify.py                 # ntfy / Discord notifications
 │   ├── maintenance.py            # versions, yt-dlp update, cleanup
+│   ├── places.py                 # where the songs and the links file are, chosen on System
 │   ├── new_version.py            # is a newer Multi-MP3 out, and what is new in it
 │   ├── space.py                  # how much space everything uses
 │   ├── music_app.py              # new songs go into Apple's Music app on a Mac

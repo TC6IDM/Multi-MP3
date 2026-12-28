@@ -104,6 +104,14 @@ class JobManager:
         self._history_path: Path | None = None
         self._history_write_lock = threading.Lock()
 
+    @classmethod
+    def start_over(cls, path: Path) -> None:
+        """Another library, with a history of its own (#348). Only while nothing runs or waits: a job
+        of the old one would be written into the new one's history."""
+        with cls._lock:
+            cls._instance = None
+        cls().set_history_path(path)
+
     def set_history_path(self, path: Path) -> None:
         """Point at the history file and load it.
 

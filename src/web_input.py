@@ -151,6 +151,17 @@ async def say_what_is_wrong(_request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(status_code=422, content={"detail": detail})
 
 
+class Places(BaseModel):
+    """Where the songs and the links file are to be from now on (#348)."""
+    library: str = Field(max_length=1_000)
+    links: str = Field(max_length=1_000)
+    sure: bool = False              # "yes, an empty folder"
+
+
+class PickPlace(BaseModel):
+    what: Literal["library", "links"]
+
+
 class Switch(BaseModel):
     """Something on System that is on or off."""
     on: bool

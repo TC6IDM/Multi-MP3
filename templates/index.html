@@ -23,21 +23,13 @@
       <button class="tab" role="tab" id="tab-history" aria-controls="panel-history" aria-selected="false" tabindex="-1">History</button>
       <button class="tab" role="tab" id="tab-system" aria-controls="panel-system" aria-selected="false" tabindex="-1">System</button>
     </nav>
+    <button id="btn-newer" class="btn btn-sm btn-primary" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><span><span id="newer-text">Update</span><span class="newer-rest"> available</span></span></button>
   </div>
   <div id="offline" class="offline" role="status" hidden>
     <div>
       <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
       <strong id="offline-what"></strong> <span id="offline-more" class="muted"></span>
       <button id="btn-offline" class="btn btn-sm" type="button">Try now</button>
-    </div>
-  </div>
-  <div id="newer" class="offline newer" role="status" hidden>
-    <div>
-      <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
-      <strong id="newer-what"></strong>
-      <button id="btn-newer" class="btn btn-sm btn-primary" type="button"></button>
-      <button id="btn-newer-more" class="btn btn-sm btn-ghost" type="button">What’s new</button>
-      <button id="btn-newer-later" class="btn btn-sm btn-ghost" type="button">Not now</button>
     </div>
   </div>
 </header>
@@ -253,6 +245,19 @@
       <div class="sys-actions"><button type="button" id="btn-app-update" class="btn btn-primary" hidden></button><a id="app-get" class="btn" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><span></span></a></div>
     </div>
     <div class="sys-actions" style="margin-top:12px"><button id="btn-app-check" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>Check for updates</span></button></div>
+  </div>
+
+  <div class="sys-block">
+    <h2>Songs and links file</h2>
+    <p>Where your songs are saved, and the list of playlists that Links shows. Nothing is moved or deleted when you change them. Pins, groups, history and the iPhone key stay with the folder.</p>
+    <form id="places" class="places" autocomplete="off">
+      <label for="place-library">Songs folder</label>
+      <div class="sys-actions"><input id="place-library" type="text" spellcheck="false" autocapitalize="off"><button id="btn-pick-library" class="btn" type="button" aria-label="Browse for the songs folder" hidden>Browse…</button></div>
+      <label for="place-links">Links file</label>
+      <div class="sys-actions"><input id="place-links" type="text" spellcheck="false" autocapitalize="off"><button id="btn-pick-links" class="btn" type="button" aria-label="Browse for the links file" hidden>Browse…</button></div>
+      <p id="places-why" hidden></p>
+      <div class="sys-actions"><button id="btn-places" class="btn" type="submit" hidden>Use these</button><span id="places-result" class="result" role="status"></span></div>
+    </form>
   </div>
 
   <div class="sys-block">

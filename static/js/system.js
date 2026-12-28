@@ -5,12 +5,12 @@
 
 async function loadSystem(check) {
   loadApp();
+  loadPlaces();
   let v;
   try { v = await api('/api/system' + (check ? '?check=1' : '')); } catch (e) { toast(e.message, 'bad'); return; }
   const dl = $('sys-facts');
   dl.textContent = '';
   const fact = (k, val) => { dl.appendChild(mk('dt', '', k)); dl.appendChild(mk('dd', 'num', val)); };
-  fact('Songs are saved in', v.songs_folder);
   let yt = v.yt_dlp || '—';
   if (v.restart_required) yt += ` (running ${v.yt_dlp_loaded} until the app restarts)`;
   if (v.ytdlp_days) yt += `, ${v.ytdlp_days} days old`;
@@ -32,6 +32,68 @@ async function loadSystem(check) {
   loadMusicApp();
   loadKey();
 }
+// Where the songs and the links file are (#348). What was typed and not used yet stays when the tab is opened again
+let _places = null;
+const PLACES = ['library', 'links'];
+async function loadPlaces() {
+  let p;
+  try { p = await api('/api/system/places'); } catch (e) { setText($('places-why'), e.message); $('places-why').hidden = false; return; }
+  for (const name of PLACES) {
+    const field = $('place-' + name);
+    if (!_places || field.value === _places[name]) field.value = p[name];
+    field.readOnly = !!p.why;
+    $('btn-pick-' + name).hidden = !p.can_pick;
+  }
+  _places = p;
+  $('btn-places').hidden = !!p.why;
+  $('places-why').hidden = !p.why;
+  setText($('places-why'), p.why);
+  let said = '';
+  try { said = sessionStorage.getItem('mm3-places') || ''; sessionStorage.removeItem('mm3-places'); } catch (_) { /* private mode */ }
+  if (said) sayPlaces(said, 'ok');
+}
+function sayPlaces(text, how) {
+  $('places-result').className = 'result' + (how ? ' ' + how : '');
+  setText($('places-result'), text);
+}
+for (const name of PLACES) {
+  $('btn-pick-' + name).addEventListener('click', async () => {
+    const button = $('btn-pick-' + name);
+    button.disabled = true;
+    sayPlaces('Choose it in the window that opens.');
+    try {
+      const { path } = await api('/api/system/places/pick', { method: 'POST', body: { what: name } });
+      if (path) $('place-' + name).value = path;
+      sayPlaces(path && path !== _places[name] ? 'Press “Use these” to change it.' : '');
+    } catch (e) { sayPlaces(e.message, 'bad'); }
+    button.disabled = false;
+    button.focus();
+  });
+}
+$('places').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const body = { library: $('place-library').value, links: $('place-links').value, sure: false };
+  $('btn-places').disabled = true;
+  sayPlaces('');
+  try {
+    let done = await api('/api/system/places', { method: 'POST', body });
+    if (done.ask) {
+      const sure = await confirmDialog({
+        title: 'Start with an empty folder?',
+        body: `Multi-MP3 has no songs in that folder. Your ${plural(done.ask, 'playlist')} would stay in ${done.library}, and the next run would download everything again into the new folder. To take the songs along, choose Cancel, quit Multi-MP3, move everything in the old folder to the new one, the hidden folders too, and then change it here.`,
+        ok: 'Use the empty folder',
+      });
+      if (!sure) return;
+      done = await api('/api/system/places', { method: 'POST', body: { ...body, sure: true } });
+    }
+    if (!done.changed) { sayPlaces('Those are the ones in use.'); return; }
+    // Every tab shows something from there, so the page starts over
+    const said = `In use now. ${plural(done.playlists, 'playlist')} on record in that folder.${done.copied ? ' The links file is new, so your list was copied into it.' : ''}`;
+    try { sessionStorage.setItem('mm3-places', said); } catch (_) { /* private mode: it just doesn't say so */ }
+    location.reload();
+  } catch (e) { sayPlaces(e.message, 'bad'); }
+  finally { $('btn-places').disabled = false; }
+});
 // The key for a Shortcut on the iPhone (#309). The server keeps only its fingerprint
 let hasKey = false;
 function renderKey(k) {
@@ -93,7 +155,7 @@ async function followUpdate() {
   let a = null;
   try { a = await api('/api/system/app'); } catch (e) { if (e.status) { _updatingFrom = null; loadApp(); return; } }   // no answer: it is closed just now
   if (a && a.version !== _updatingFrom) { location.reload(); return; }
-  if (a && a.update.state === 'idle') { _updatingFrom = null; showUpdate(a); return; }
+  if (a && a.update.state === 'idle') { _updatingFrom = null; showUpdate(a); showNewer(a); return; }
   setText($('app-update-text'), a && a.update.state === 'fetching' ? 'Getting the new version…' : 'Putting it in place. This page comes back by itself, in a minute or two…');
   _updateTimer = setTimeout(followUpdate, 2000);
 }
@@ -109,47 +171,41 @@ function showUpdate(a) {
   if (can && !busy) setText($('app-update-text'), error ? `The update didn’t work. ${error}` : auto ? 'It updates by itself when nothing is running and nobody is using it. Or do it now.' : '');
 }
 async function startUpdate() {
-  $('btn-app-update').disabled = true;
+  $('btn-app-update').disabled = $('btn-newer').disabled = true;
   try {
-    _updatingFrom = (await api('/api/system/app')).version;
+    const a = await api('/api/system/app');
     await api('/api/system/update-app', { method: 'POST' });
+    _updatingFrom = a.version;
+    showNewer(a);
     $('app-update-text').className = 'result';
     announce('Updating');
     followUpdate();
   } catch (e) {
     _updatingFrom = null;
-    $('btn-app-update').disabled = false;
+    $('btn-app-update').disabled = $('btn-newer').disabled = false;
     toast(e.message, 'bad');
   }
 }
 $('btn-app-update').addEventListener('click', startUpdate);
-// The same on every tab, until somebody puts it away: that version's stays away (#342)
+// At the top right of every tab, for as long as a newer one is out (#347). It was a line that "Not now" put away for good
+let _toldOf = '';
 function showNewer(a) {
-  let away = '';
-  try { away = localStorage.getItem('mm3-not-now'); } catch (_) { /* private mode */ }
-  $('newer').hidden = a.state !== 'newer' || a.newest === away || _updatingFrom !== null;
-  if ($('newer').hidden) return;
-  const can = a.update.can && !a.update.error;
-  setText($('newer-what'), `Multi-MP3 ${a.newest} is out.`);
-  setText($('btn-newer'), can ? 'Download and install' : 'How to get it');
-  $('btn-newer').dataset.can = can ? '1' : '';
-  $('btn-newer-more').hidden = !can;
-  $('btn-newer-later').dataset.version = a.newest;
+  const busy = _updatingFrom !== null;
+  $('btn-newer').hidden = a.state !== 'newer' && !busy;
+  if ($('btn-newer').hidden) return;
+  $('btn-newer').disabled = busy;
+  $('btn-newer').dataset.can = a.update.can && !a.update.error ? '1' : '';
+  setText($('newer-text'), busy ? 'Updating…' : 'Update');
+  $('newer-text').nextElementSibling.hidden = busy;
+  if (!busy && _toldOf !== a.newest) { _toldOf = a.newest; announce(`Multi-MP3 ${a.newest} is out. There is a button for it at the top of the page.`); }
 }
 async function lookForNewer() {
   try { showNewer(await api('/api/system/app')); } catch (_) { /* System says why */ }
 }
 $('btn-newer').addEventListener('click', () => {
-  const can = $('btn-newer').dataset.can;
-  $('newer').hidden = !!can;
   selectTab('system', true);
-  if (can) startUpdate();
-});
-$('btn-newer-more').addEventListener('click', () => { selectTab('system', true); $('app-new').open = true; });
-$('btn-newer-later').addEventListener('click', () => {
-  try { localStorage.setItem('mm3-not-now', $('btn-newer-later').dataset.version); } catch (_) { /* private mode: until the page is closed */ }
-  $('newer').hidden = true;
-  document.querySelector('[role=tabpanel]:not([hidden])').focus();      // the button that was pressed is gone
+  // What can't update itself, or just failed to, has its way to get it there
+  if ($('btn-newer').dataset.can) startUpdate();
 });
 async function checkForUpdates() {
   const button = $('btn-app-check');

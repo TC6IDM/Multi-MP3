@@ -17,6 +17,7 @@ import time
 from collections import Counter
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, suppress
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, quote_plus
@@ -49,6 +50,7 @@ from src import (
     music_app,
     new_version,
     pins,
+    places,
     playlist_page,
     removed,
     shortcut_key,
@@ -87,7 +89,9 @@ from src.web_input import (
     LinksSave,
     LinksText,
     OneSong,
+    PickPlace,
     Pin,
+    Places,
     RemovedLink,
     SongChoice,
     SongLink,
@@ -98,6 +102,7 @@ from src.web_input import (
 )
 from src.web_progress import WebProgress
 
+_told = {name for name in (places.LIBRARY, places.LINKS) if os.getenv(name)}     # outside .env, which comes after it
 load_dotenv()
 use_own_tools()
 
@@ -113,6 +118,7 @@ _job_thread: threading.Thread | None = None
 _unleveller = Unleveller()
 music = MusicApp()
 updater = Updater()                 # the Windows and the Mac app only: src/desktop.py says so
+on_move: Callable[[], None] | None = None   # the songs are in another folder now: src/desktop.py's log goes along
 _fetching = threading.Event()       # one song by itself, from its row (#41, #293)
 _closing = threading.Event()
 _totals_now: Callable[[], dict[str, int]] | None = None        # the running job's songs, counted
@@ -1330,6 +1336,82 @@ def api_switch_music_app(body: Switch):
         raise HTTPException(status_code=503, detail=f"That couldn't be saved: {e.strerror or e}") from e
     music.start(DEFAULT_OUTPUT)
     return music.about(DEFAULT_OUTPUT)
+
+
+def _from_here(request: Request) -> bool:
+    """Is the browser on this same computer?"""
+    try:
+        return request.client is not None and ip_address(request.client.host).is_loopback
+    except ValueError:
+        return False
+
+
+def _places(request: Request) -> dict[str, Any]:
+    why = places.why_not(_told, _from_here(request))
+    return {"library": _songs_folder(), "why": why, "can_pick": not why and places.can_pick(),
+            "links": "links.txt, in the app's folder" if maintenance.in_docker() else str(DEFAULT_LINKS.resolve())}
+
+
+def _may_move(request: Request) -> None:
+    # Whoever may change these has the app write into any folder and shows any .txt on the Links tab.
+    # So nobody on the network, with or without the login
+    if why := places.why_not(_told, _from_here(request)):
+        raise HTTPException(status_code=403, detail=why)
+
+
+@app.get("/api/system/places")
+def api_places(request: Request):
+    """Where the songs and the links file are, and whether this browser may change that (src/places.py)."""
+    return _places(request)
+
+
+@app.post("/api/system/places")
+def api_move(body: Places, request: Request):
+    """Use another folder or links file from now on. Moves and deletes nothing. `ask` in the answer: nothing
+    has changed yet, because that folder is no library and so many playlists would be downloaded again."""
+    global DEFAULT_OUTPUT, DEFAULT_LINKS
+    _may_move(request)
+    try:
+        library, links = places.library(body.library), places.links(body.links)
+        other, others = library.resolve() != DEFAULT_OUTPUT, links.resolve() != DEFAULT_LINKS.resolve()
+        if other and not body.sure and not places.playlists_in(library) and (
+                here := places.playlists_in(DEFAULT_OUTPUT)):
+            return {**_places(request), "ask": here}
+        with _starting:             # so that no run starts meanwhile
+            _refuse_while_running()
+            if JobManager().queued():
+                raise HTTPException(status_code=409, detail="A run is waiting on Live. Resume it or take it off first.")
+            if other:
+                places.make(library)
+                if is_in_use(library):
+                    raise HTTPException(status_code=409, detail="Another run is downloading into that folder. "
+                                                                "Wait for it to finish first.")
+            copied = others and places.bring_links(links, DEFAULT_LINKS)
+            if others:
+                places.remember(places.LINKS, links)
+                DEFAULT_LINKS = links
+            if other:
+                places.remember(places.LIBRARY, library)
+                _stop_preview()
+                DEFAULT_OUTPUT = library.resolve()
+                JobManager.start_over(web_file(DEFAULT_OUTPUT, "jobs.json"))
+                maintenance.cleanup(DEFAULT_OUTPUT)
+                if on_move is not None:
+                    on_move()
+    except places.PlaceError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {**_places(request), "changed": other or others, "copied": copied,
+            "playlists": places.playlists_in(DEFAULT_OUTPUT)}
+
+
+@app.post("/api/system/places/pick")
+def api_pick_place(body: PickPlace, request: Request):
+    """Open this computer's own dialog to choose one in, and wait for it. Changes nothing."""
+    _may_move(request)
+    try:
+        return {"path": places.pick(body.what, DEFAULT_OUTPUT if body.what == "library" else DEFAULT_LINKS.resolve())}
+    except places.PlaceError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
 
 
 def hold_for_update() -> None:
