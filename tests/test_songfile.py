@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import time
+import unicodedata
 
 import pytest
 from mutagen.mp4 import MP4, MP4Cover
@@ -156,6 +157,22 @@ def test_an_mp3_is_replaced_by_its_m4a_only_once_that_is_there(tmp_path):
     new.write_bytes(b"new")
     replace_superseded(st, "1", new)
     assert not old.exists() and new.is_file()
+
+
+@pytest.mark.parametrize("before, after", [
+    ("(0001) song 1.m4a", "(0001) Song 1.m4a"),
+    (unicodedata.normalize("NFD", "(0001) Été.m4a"), unicodedata.normalize("NFC", "(0001) Été.m4a"))])
+def test_a_new_copy_is_never_taken_for_the_old_one(tmp_path, before, after):
+    # On a Mac's disk (and with capitals, Windows') these are one file. By their paths they were two,
+    # and on a Mac the song that had just been downloaded was deleted as its own old copy
+    st, folder = _record(tmp_path, 1), tmp_path / "Set"
+    folder.mkdir()
+    old, new = folder / before, folder / after
+    old.write_bytes(b"old")
+    st.mark("1", DONE, file=old)
+    new.write_bytes(b"new")
+    replace_superseded(st, "1", new)
+    assert [p.read_bytes() for p in folder.iterdir()] == [b"new"]
 
 
 @needs_ffmpeg

@@ -1,7 +1,7 @@
 """setup.ps1 and the Windows installer (#269), read as text: installer.yml really runs them."""
 
+import os
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -40,7 +40,7 @@ def test_uninstalling_leaves_what_is_the_persons_own():
     assert "Type: dirifempty; Name: \"{app}\"" in ISS and 'filesandordirs; Name: "{app}"' not in ISS
 
 
-@pytest.mark.skipif(shutil.which("powershell") is None, reason="needs Windows PowerShell")
+@pytest.mark.skipif(os.name != "nt", reason="needs Windows PowerShell")       # GitHub's Macs have one too
 @pytest.mark.parametrize("documents, music", [
     ("C:\\Users\\Zoe\\Documents", "C:\\Users\\Zoe\\Documents\\Multi-MP3"),
     ("C:\\Users\\Zoe\\OneDrive\\Documents", "C:\\Users\\Zoe\\Music\\Multi-MP3")])
