@@ -50,8 +50,7 @@ jobs:
           rcodesign sign "$APP" 2>&1 | tail -4
           ln -s /Applications dist/dmg/Applications
           genisoimage -quiet -V Multi-MP3 -D -R -apple -no-pad -o raw.dmg dist/dmg
-          "$(find /tmp/libdmg/build -type f -perm -u+x -name dmg | head -1)" dmg raw.dmg dist/Multi-MP3-mac.dmg | tail -2 \
-            || "$(find /tmp/libdmg/build -type f -perm -u+x -name dmg | head -1)" raw.dmg dist/Multi-MP3-mac.dmg | tail -2
+          "$(find /tmp/libdmg/build -type f -perm -u+x -name dmg | head -1)" raw.dmg dist/Multi-MP3-mac.dmg > dmg.log; tail -2 dmg.log
           ls -l dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -63,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-26, macos-26-intel]
+        mac: [macos-26]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 30
     steps:
