@@ -839,22 +839,28 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     newer["update"] = {**newer["update"], "state": "idle", "error": "The installer of the new version ended with 5."}
     page.get_by_text("The update didn’t work. The installer").wait_for()
     page.get_by_role("link", name="Get 2.1.4").wait_for()
-    # On the other tabs it is a line at the top (#342), which goes away for this version
+    # And on every tab a button at the top right (#347)
     newer["update"] = {"can": True, "auto": True, "state": "idle", "error": ""}
     page.goto(f"{base}/?updates")           # the menu of the icon
     page.get_by_text("Version 2.1.4 is out.").wait_for()
     page.get_by_role("button", name="Check for updates").click()
     page.get_by_role("tab", name="Library").click()
-    page.get_by_text("Multi-MP3 2.1.4 is out.").wait_for()
-    page.get_by_role("button", name="Download and install", exact=True).wait_for()
     fits(page, problems)
-    page.get_by_role("button", name="Not now").click()
+    newer["update"] = {**newer["update"], "state": "installing"}
+    page.get_by_role("button", name="Update available").click()
+    page.get_by_text("This page comes back by itself").wait_for()
+    if not page.get_by_role("button", name="Updating…").is_disabled():
+        problems.add("it can be pressed again while it updates")
+    newer["update"] = {"can": False, "auto": False, "state": "idle", "error": ""}
+    page.get_by_role("link", name="Get 2.1.4").wait_for()
+    page.get_by_role("tab", name="Library").click()
+    page.get_by_role("button", name="Update available").click()          # Docker, git: only the way to get it
+    page.get_by_role("link", name="Get 2.1.4").wait_for()
+    newer["state"] = "latest"
     page.reload()
     page.wait_for_load_state("networkidle")
-    if page.locator("#newer").is_visible():
-        problems.add("the newer version comes back after Not now")
-    page.evaluate("localStorage.removeItem('mm3-not-now')")
-    page.get_by_role("tab", name="System").click()
+    if page.locator("#btn-newer").is_visible():
+        problems.add("there is an update for the newest version")
     page.unroute("**/api/system/update-app")
     page.unroute("**/api/system/app*")
     # Only a Mac has the Music app's block (#338)

@@ -186,7 +186,7 @@ The last line is the one to use every time (on Mac and Linux: `./web.sh`). On Wi
 
 ## Next
 
-- **A newer version:** the app gets it by itself when nobody is using it, or at once with the button under **System → This app**. Your playlists, settings and music stay. (Version 2.1.1 and older can't do that yet: install the new one over it once, on a Mac after quitting the app.)
+- **A newer version:** the app gets it by itself when nobody is using it, or at once with **Update available** at the top right of the page. Your playlists, settings and music stay. (Version 2.1.1 and older can't do that yet: install the new one over it once, on a Mac after quitting the app.)
 - **The songs somewhere else:** close the app, move everything in that folder to the new one (the hidden folders too, they remember what is done), put `OUTPUT_DIR=D:/Music/Multi-MP3` in the file `.env` in the app's folder, and start the app again.
 - Settings are in a file called `.env`: copy `.env-example` to `.env` and change what you need. The [README](../README.md#configuration) lists them all. Restart the app afterwards (with Docker: `docker compose up -d web`).
 - **Open the page on your phone:** set `WEB_USERNAME` and `WEB_PASSWORD` first, or anyone on your network can use it. Then set `WEB_BIND=0.0.0.0` (Docker) or start it with `./web.ps1 -Lan`, and open `http://<your computer's name or IP address>:8080`.

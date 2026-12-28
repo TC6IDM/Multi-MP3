@@ -93,7 +93,7 @@ async function followUpdate() {
   let a = null;
   try { a = await api('/api/system/app'); } catch (e) { if (e.status) { _updatingFrom = null; loadApp(); return; } }   // no answer: it is closed just now
   if (a && a.version !== _updatingFrom) { location.reload(); return; }
-  if (a && a.update.state === 'idle') { _updatingFrom = null; showUpdate(a); return; }
+  if (a && a.update.state === 'idle') { _updatingFrom = null; showUpdate(a); showNewer(a); return; }
   setText($('app-update-text'), a && a.update.state === 'fetching' ? 'Getting the new version…' : 'Putting it in place. This page comes back by itself, in a minute or two…');
   _updateTimer = setTimeout(followUpdate, 2000);
 }
@@ -109,47 +109,41 @@ function showUpdate(a) {
   if (can && !busy) setText($('app-update-text'), error ? `The update didn’t work. ${error}` : auto ? 'It updates by itself when nothing is running and nobody is using it. Or do it now.' : '');
 }
 async function startUpdate() {
-  $('btn-app-update').disabled = true;
+  $('btn-app-update').disabled = $('btn-newer').disabled = true;
   try {
-    _updatingFrom = (await api('/api/system/app')).version;
+    const a = await api('/api/system/app');
     await api('/api/system/update-app', { method: 'POST' });
+    _updatingFrom = a.version;
+    showNewer(a);
     $('app-update-text').className = 'result';
     announce('Updating');
     followUpdate();
   } catch (e) {
     _updatingFrom = null;
-    $('btn-app-update').disabled = false;
+    $('btn-app-update').disabled = $('btn-newer').disabled = false;
     toast(e.message, 'bad');
   }
 }
 $('btn-app-update').addEventListener('click', startUpdate);
-// The same on every tab, until somebody puts it away: that version's stays away (#342)
+// At the top right of every tab, for as long as a newer one is out (#347). It was a line that "Not now" put away for good
+let _toldOf = '';
 function showNewer(a) {
-  let away = '';
-  try { away = localStorage.getItem('mm3-not-now'); } catch (_) { /* private mode */ }
-  $('newer').hidden = a.state !== 'newer' || a.newest === away || _updatingFrom !== null;
-  if ($('newer').hidden) return;
-  const can = a.update.can && !a.update.error;
-  setText($('newer-what'), `Multi-MP3 ${a.newest} is out.`);
-  setText($('btn-newer'), can ? 'Download and install' : 'How to get it');
-  $('btn-newer').dataset.can = can ? '1' : '';
-  $('btn-newer-more').hidden = !can;
-  $('btn-newer-later').dataset.version = a.newest;
+  const busy = _updatingFrom !== null;
+  $('btn-newer').hidden = a.state !== 'newer' && !busy;
+  if ($('btn-newer').hidden) return;
+  $('btn-newer').disabled = busy;
+  $('btn-newer').dataset.can = a.update.can && !a.update.error ? '1' : '';
+  setText($('newer-text'), busy ? 'Updating…' : 'Update');
+  $('newer-text').nextElementSibling.hidden = busy;
+  if (!busy && _toldOf !== a.newest) { _toldOf = a.newest; announce(`Multi-MP3 ${a.newest} is out. There is a button for it at the top of the page.`); }
 }
 async function lookForNewer() {
   try { showNewer(await api('/api/system/app')); } catch (_) { /* System says why */ }
 }
 $('btn-newer').addEventListener('click', () => {
-  const can = $('btn-newer').dataset.can;
-  $('newer').hidden = !!can;
   selectTab('system', true);
-  if (can) startUpdate();
-});
-$('btn-newer-more').addEventListener('click', () => { selectTab('system', true); $('app-new').open = true; });
-$('btn-newer-later').addEventListener('click', () => {
-  try { localStorage.setItem('mm3-not-now', $('btn-newer-later').dataset.version); } catch (_) { /* private mode: until the page is closed */ }
-  $('newer').hidden = true;
-  document.querySelector('[role=tabpanel]:not([hidden])').focus();      // the button that was pressed is gone
+  // What can't update itself, or just failed to, has its way to get it there
+  if ($('btn-newer').dataset.can) startUpdate();
 });
 async function checkForUpdates() {
   const button = $('btn-app-check');

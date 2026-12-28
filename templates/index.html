@@ -23,21 +23,13 @@
       <button class="tab" role="tab" id="tab-history" aria-controls="panel-history" aria-selected="false" tabindex="-1">History</button>
       <button class="tab" role="tab" id="tab-system" aria-controls="panel-system" aria-selected="false" tabindex="-1">System</button>
     </nav>
+    <button id="btn-newer" class="btn btn-sm btn-primary" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><span><span id="newer-text">Update</span><span class="newer-rest"> available</span></span></button>
   </div>
   <div id="offline" class="offline" role="status" hidden>
     <div>
       <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
       <strong id="offline-what"></strong> <span id="offline-more" class="muted"></span>
       <button id="btn-offline" class="btn btn-sm" type="button">Try now</button>
-    </div>
-  </div>
-  <div id="newer" class="offline newer" role="status" hidden>
-    <div>
-      <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
-      <strong id="newer-what"></strong>
-      <button id="btn-newer" class="btn btn-sm btn-primary" type="button"></button>
-      <button id="btn-newer-more" class="btn btn-sm btn-ghost" type="button">What’s new</button>
-      <button id="btn-newer-later" class="btn btn-sm btn-ghost" type="button">Not now</button>
     </div>
   </div>
 </header>
