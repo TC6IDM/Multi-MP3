@@ -43,7 +43,8 @@ def test_a_release_works_on_windows_on_a_mac_and_on_the_web():
     text = _workflow("installer.yml")
     pull, push = (set(found.split(", ")) for found in re.findall(r"^    paths: \[(.+?)\]$", text, re.M))
     assert pull == push | {".github/workflows/installer.yml", ".github/workflows/publish.yml"}
-    for system, script in (("windows-latest", "installer/try.ps1"), ("macos-15", "mac/try.sh"),
+    for system, script in (("windows-latest", "installer/try.ps1"), ("windows-latest", "installer/try-plain.ps1"),
+                           ("macos-15", "mac/try.sh"),
                            ("macos-15-intel", "mac/try.sh")):
         jobs = [j for j in re.split(r"\n  (?=[\w-]+:\n)", text) if f"runs-on: {system}\n" in j]
         assert any(f"./{script}" in j for j in jobs) and "continue-on-error" not in text
@@ -69,10 +70,10 @@ def test_only_a_release_can_write_and_it_runs_nothing_of_the_repo():
 def test_it_goes_out_before_the_macs_tried_it_only_when_somebody_chose_that():
     # GitHub had no Mac for hours, and a release was put up by hand (#337)
     text, jobs = _workflow("installer.yml"), _releases()
-    assert "needs: [build, mac, mac-intel, checks]\n" in jobs["release"]
+    assert "needs: [build, plain, mac, mac-intel, checks]\n" in jobs["release"]
     assert "github.event_name == 'push'" in jobs["release"]
     now = "Publish it now, and try it on the Macs afterwards"
-    assert "needs: [build, mac-build]\n" in jobs["release-now"] and "'push'" not in jobs["release-now"]
+    assert "needs: [build, plain, mac-build]\n" in jobs["release-now"] and "'push'" not in jobs["release-now"]
     assert f"inputs.publish == '{now}'" in jobs["release-now"] and "      also: " in jobs["release-now"]
     assert f"          - {now}\n" in text and "        default: Only try it\n" in text
     # It has to get past the run that waits, which then finds its version out already

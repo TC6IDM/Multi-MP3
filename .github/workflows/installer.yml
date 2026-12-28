@@ -69,6 +69,21 @@ jobs:
           path: dist/Multi-MP3-setup.exe
           if-no-files-found: error
 
+  # The same file as somebody who isn't an administrator: 2.1.2 stopped for them, and "build" can't see that (#346)
+  plain:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Multi-MP3-setup
+          path: dist
+      - name: Install it without administrator rights
+        shell: powershell
+        run: ./installer/try-plain.ps1
+
   # The file for both kinds of Mac. Made on an Intel one: those with Apple's chip are the ones GitHub runs out of
   mac-build:
     needs: build            # for the version
@@ -121,7 +136,7 @@ jobs:
   # The only two jobs in this repo that may write (tests/test_ci.py), and only one of them ever runs
   release:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish == 'Publish it when everything has been tried')
-    needs: [build, mac, mac-intel, checks]
+    needs: [build, plain, mac, mac-intel, checks]
     permissions:
       contents: write
     uses: ./.github/workflows/publish.yml
@@ -131,7 +146,7 @@ jobs:
   # The owner's choice, each time by hand (2026-12-28). Windows has been tried by then, the Macs haven't
   release-now:
     if: github.ref == 'refs/heads/main' && inputs.publish == 'Publish it now, and try it on the Macs afterwards'
-    needs: [build, mac-build]
+    needs: [build, plain, mac-build]
     permissions:
       contents: write
     uses: ./.github/workflows/publish.yml
