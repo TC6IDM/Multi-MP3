@@ -1,0 +1,26 @@
+# Throwaway (#346): does try-plain.ps1 tell the installer of 2.1.2 from today's?
+name: Plain try
+on:
+  push:
+    branches: [wip/issue-346]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        guard: ["yes", "no"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build
+        shell: powershell
+        run: |
+          (Get-Content installer/multi-mp3.iss -Raw -Encoding UTF8) -replace 'RedirectionGuard=no', 'RedirectionGuard=${{ matrix.guard }}' | Set-Content installer/multi-mp3.iss -Encoding UTF8
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DVersion=9.9.9 installer/multi-mp3.iss > iscc.txt
+          if ($LASTEXITCODE) { Get-Content iscc.txt -Tail 15; exit 1 }
+      - name: Install it without administrator rights
+        shell: powershell
+        run: ./installer/try-plain.ps1
