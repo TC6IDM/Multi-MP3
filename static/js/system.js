@@ -89,10 +89,11 @@ async function loadApp() {
   let a;
   try { a = await api('/api/system/app'); } catch (e) { setText($('app-text'), e.message); return; }
   const looked = a.asked ? ` Last looked ${fmtWhen(a.asked)}.` : '';
-  // Only the installer writes its number into the app; another copy has the number of the code it is from
-  const mine = a.kind === 'installer' ? `Version ${a.version}` : a.state === 'latest' ? `Version ${a.newest}, or later` : `Version ${a.version}, or a little later`;
+  // Only the installer and the Mac app have their own number; another copy has the number of the code it is from
+  const numbered = a.kind === 'installer' || a.kind === 'mac';
+  const mine = numbered ? `Version ${a.version}` : a.state === 'latest' ? `Version ${a.newest}, or later` : `Version ${a.version}, or a little later`;
   setText($('app-text'), {
-    newer: a.kind === 'installer' ? `Version ${a.newest} is out. You have ${a.version}.` : `Version ${a.newest} is out, and this copy is older.`,
+    newer: numbered ? `Version ${a.newest} is out. You have ${a.version}.` : `Version ${a.newest} is out, and this copy is older.`,
     latest: `${mine}. There is nothing newer.${looked}`,
     none: `${mine}. No version has been released on GitHub yet.${looked}`,
     unknown: `${mine}. GitHub couldn’t be asked if there is a newer one. Is the internet working?`,
@@ -104,13 +105,14 @@ async function loadApp() {
   $('app-new').querySelector('ul').replaceChildren(...a.new.map(line => mk('li', '', line)));
   const [how, ...commands] = {
     installer: ['Get Multi-MP3-setup.exe from its page and open it.'],
+    mac: ['Quit the app, get Multi-MP3-mac.dmg from its page and drag the new one into Applications.'],
     git: ['Close the app and run these in its folder:', 'git pull', 'uv sync --extra web'],
     docker: ['Run these in the app’s folder:', 'git pull', 'docker compose up -d --build web'],
     copy: ['Download the code from its page and put it over this copy.'],
   }[a.kind];
   $('app-how').replaceChildren(how, ...commands.map(c => mk('code', '', c)));
   $('app-get').href = a.url;
-  setText($('app-get').lastElementChild, a.kind === 'installer' ? `Get ${a.newest}` : `See ${a.newest} on GitHub`);
+  setText($('app-get').lastElementChild, numbered ? `Get ${a.newest}` : `See ${a.newest} on GitHub`);
 }
 // How much space everything uses (#310). A big library on a slow disk takes a while to count
 let _spaceTimer = 0;

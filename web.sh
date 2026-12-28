@@ -27,7 +27,7 @@ if [ ! -x .venv/bin/python ]; then
   echo "The app isn't set up yet. In this folder, run: uv sync --extra web" >&2
   exit 1
 fi
-command -v ffmpeg >/dev/null || echo "ffmpeg isn't installed, so downloads will fail. See docs/getting-started.md." >&2
+command -v ffmpeg >/dev/null || [ -x .tools/ffmpeg ] || echo "ffmpeg isn't installed, so downloads will fail. See docs/getting-started.md." >&2
 [ -d .venv-spotdl ] || echo "There is no .venv-spotdl, so Spotify links will fail. See docs/getting-started.md." >&2
 
 # Already on, in another window: a second one could only fail

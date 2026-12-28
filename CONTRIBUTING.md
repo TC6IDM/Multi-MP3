@@ -29,10 +29,10 @@ That is the linter, the types, the tests and a look for design slips in the page
 
 ## Publishing a version
 
-Every merge into `main` that changes the app is published by itself: GitHub builds the Windows installer, tries it, and puts it on the [Releases page](https://github.com/TC6IDM/Multi-MP3/releases) about 10 minutes later. If the installer doesn't work, nothing is published.
+Every merge into `main` that changes the app is published by itself: GitHub builds the Windows installer and the Mac app, tries both, and puts them on the [Releases page](https://github.com/TC6IDM/Multi-MP3/releases) about 10 minutes later. If one of them doesn't work, nothing is published.
 
 The number goes up by itself: 2.1.0, 2.1.1, 2.1.2. For a bigger step, change `version` in `pyproject.toml` and `__version__` in `src/__init__.py` to, say, 2.2.0 in what you merge.
 
-`setup.ps1` names the versions of uv and ffmpeg it fetches, each with its checksum. Dependabot doesn't see those: change them by hand, uv together with `UV_VERSION` in `ci.yml`.
+`setup.ps1` and `setup.sh` name the versions of uv, ffmpeg and fpcalc they fetch, each with its checksum. Dependabot doesn't see those: change them by hand, uv in both together with `UV_VERSION` in `ci.yml`.
 
 What you send is published under the project's [MIT License](LICENSE).

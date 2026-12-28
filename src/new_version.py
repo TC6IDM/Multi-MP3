@@ -110,6 +110,8 @@ def kind() -> str:
         return "docker"
     if (ROOT / ".git").exists():
         return "git"
+    if (ROOT / ".mac-app").is_file():       # mac/main.swift writes it
+        return "mac"
     return "installer" if (ROOT / "unins000.exe").is_file() else "copy"
 
 
@@ -120,9 +122,9 @@ def _files_from() -> float:
 
 
 def _has(how: str) -> Callable[[dict[str, Any]], bool]:
-    """Is this release in this copy? The number only says so where the installer wrote it
-    (installer.yml): everywhere else it is the same for many releases."""
-    if how == "installer":
+    """Is this release in this copy? The number only says so where installer.yml wrote it,
+    in the Windows installer and the Mac app: everywhere else it is the same for many releases."""
+    if how in ("installer", "mac"):
         return lambda r: _number(r["version"]) <= _number(__version__)
     if how == "git" and _git("rev-parse", "HEAD") == 0:
         return lambda r: bool(r["commit"]) and _git("merge-base", "--is-ancestor", r["commit"], "HEAD") == 0

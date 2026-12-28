@@ -197,14 +197,20 @@ class BaseDownloader(ABC):
 
             def _reader(pipe: Any) -> None:
                 # Whatever one line does, the rest must be read: see safely().
-                for raw in iter(pipe.readline, ''):
-                    if stats.get("abandoned"):
-                        return
-                    stats["last_output"] = time.monotonic()
-                    try:
-                        _read_line(raw.rstrip('\n'))
-                    except Exception as e:
-                        self.logger.warning(f"⚠️ {name}: couldn't make sense of a line of output ({e}): {raw[:200]!r}")
+                try:
+                    for raw in iter(pipe.readline, ''):
+                        if stats.get("abandoned"):
+                            return
+                        stats["last_output"] = time.monotonic()
+                        try:
+                            _read_line(raw.rstrip('\n'))
+                        except Exception as e:
+                            self.logger.warning(f"⚠️ {name}: couldn't make sense of a line of output ({e}): "
+                                                f"{raw[:200]!r}")
+                finally:
+                    # Here too: one that ends after the run gave up on it has nobody else to do it
+                    with suppress(OSError):
+                        pipe.close()
 
             reader = threading.Thread(target=_reader, args=(proc.stdout,), daemon=True,
                                       name=f"reader-{name}")

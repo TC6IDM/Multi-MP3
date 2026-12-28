@@ -9,7 +9,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def use_own_tools() -> None:
-    """Find the ffmpeg and uv that setup.ps1 put in the app's own folder (#269).
+    """Find the ffmpeg and uv that setup.ps1 or setup.sh put in the app's own folder (#269).
     Last on PATH: somebody who has their own chose it."""
     own = PROJECT_ROOT / ".tools"
     if own.is_dir():

@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_call:            # installer.yml, before it publishes anything
 
 # Actions are pinned by commit, not by a tag that somebody can move, and get a token
 # that can only read. Dependabot proposes the newer ones (#172).
@@ -13,7 +14,8 @@ permissions:
 
 # A newer push makes the run of the one before it pointless
 concurrency:
-  group: ci-${{ github.ref }}
+  # The workflow too: called before a release, it would cancel the run of the merge itself
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -62,6 +64,25 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - name: Install ffmpeg (the loudness tests encode real MP3s)
         run: choco install ffmpeg -y --no-progress
+      - name: Install (exactly what uv.lock pins, and that must fit pyproject.toml)
+        run: uv sync --locked --extra web --extra dev --python 3.13
+      - name: Tests
+        env:
+          REQUIRE_FFMPEG: "1"
+        run: uv run python scripts/check.py tests -- -rs
+
+  # A Mac's disk takes "Song" and "song" for one name, as Windows does, but renames over
+  # an existing file without a word, as Linux does.
+  tests-mac:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Install ffmpeg (the loudness tests encode real MP3s)
+        run: brew install ffmpeg
       - name: Install (exactly what uv.lock pins, and that must fit pyproject.toml)
         run: uv sync --locked --extra web --extra dev --python 3.13
       - name: Tests
