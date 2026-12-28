@@ -39,6 +39,8 @@ jobs:
     timeout-minutes: 30
     outputs:
       version: ${{ steps.build.outputs.version }}
+      mac: ${{ steps.mac.outputs.on }}
+      last: ${{ steps.mac.outputs.last }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build
@@ -69,6 +71,25 @@ jobs:
           path: dist/Multi-MP3-setup.exe
           if-no-files-found: error
 
+      # "Publish it now" is for somebody in a hurry, and GitHub's Macs can take hours. Linux can put our files around the
+      # program of the last release, while that is the same (#354)
+      - name: Who makes the Mac app
+        id: mac
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOW: ${{ inputs.publish == 'Publish it now, and try it on the Macs afterwards' }}
+        run: |
+          on=macos-15-intel
+          last=
+          if [ "$NOW" = true ]; then
+            last="$(gh release view --json tagName --jq .tagName)"
+            git fetch -q --depth 1 origin tag "$last"
+            if git diff --quiet "$last" HEAD -- mac/main.swift mac/build.sh static/icons/icon-512.png; then on=ubuntu-latest; fi
+          fi
+          echo "$on ${last:+(the last release is $last)}"
+          { echo "on=$on"; echo "last=$last"; } >> "$GITHUB_OUTPUT"
+
   # The same file as somebody who isn't an administrator: 2.1.2 stopped for them, and "build" can't see that (#346)
   plain:
     needs: build
@@ -86,15 +107,17 @@ jobs:
 
   # The file for both kinds of Mac. Made on an Intel one: those with Apple's chip are the ones GitHub runs out of
   mac-build:
-    needs: build            # for the version
-    runs-on: macos-15-intel
+    needs: build            # for the version, and on what
+    runs-on: ${{ needs.build.outputs.mac }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build
         env:
           VERSION: ${{ needs.build.outputs.version }}
-        run: ./mac/build.sh "$VERSION"
+          LAST: ${{ needs.build.outputs.last }}
+          GH_TOKEN: ${{ github.token }}
+        run: if [ "$RUNNER_OS" = macOS ]; then ./mac/build.sh "$VERSION"; else ./mac/build-linux.sh "$VERSION" "$LAST"; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Multi-MP3-mac

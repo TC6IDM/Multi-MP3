@@ -147,7 +147,7 @@ def test_a_download_that_is_something_else_is_not_used(mac):
 
 
 @on_unix
-@pytest.mark.parametrize("script", ["setup.sh", "mac/build.sh", "mac/try.sh"])
+@pytest.mark.parametrize("script", ["setup.sh", "mac/build.sh", "mac/build-linux.sh", "mac/try.sh"])
 def test_a_script_has_no_mistakes_in_it(script):
     assert subprocess.run(["bash", "-n", str(ROOT / script)], capture_output=True).returncode == 0
     if os.environ.get("CI"):            # on Windows, git has to be told
