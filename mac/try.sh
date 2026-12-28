@@ -99,51 +99,8 @@ fine "it updates itself"
 # New songs go into the Music app (#338). Asked from here and not by the app: nobody is there to
 # answer macOS's question whether we may, so the answer is written down beforehand, as GitHub's own
 # image does for the Finder. A Mac that won't let us at all proves nothing either way.
-TCC="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
-codesign -d -r- /System/Applications/Music.app 2>/dev/null | sed -n 's/^designated => //p' | csreq -r- -b "$RUNNER_TEMP/music.csreq" || true
-sqlite3 "$TCC" "select client, auth_value, indirect_object_identifier from access where service='kTCCServiceAppleEvents'" || true
-sqlite3 "$TCC" "create temp table t as select * from access where service='kTCCServiceAppleEvents' and auth_value=2 group by client;
-  update t set indirect_object_identifier='com.apple.Music', indirect_object_code_identity=readfile('$RUNNER_TEMP/music.csreq');
-  insert or replace into access select * from t;" || true
-osascript -e 'tell application "Music" to get version' > "$RUNNER_TEMP/music.txt" 2>&1 &
-ASKED=$!
-( sleep 90; kill "$ASKED" 2>/dev/null ) &
-wait "$ASKED" || echo "Music doesn't answer ($?)"
-cat "$RUNNER_TEMP/music.txt"
-cat > "$RUNNER_TEMP/music.py" <<'EOF'
-import os, pathlib, shutil, subprocess, sys
-sys.path.insert(0, os.getcwd())
-from src import music_app
-from src.state import DONE, StateStore
-root, song = pathlib.Path(sys.argv[1], "for Music"), sys.argv[2]
-st = StateStore(root).open("youtube", "https://www.youtube.com/playlist?list=TRY")
-(root / "Zoë’s try").mkdir(parents=True)
-def songs(*names):
-    st.update_meta(name="Zoë’s try", folder="Zoë’s try")
-    st.sync_tracks([{"key": n, "id": n, "index": i, "title": n} for i, n in enumerate(names, 1)])
-    for i, n in enumerate(names, 1):
-        path = root / "Zoë’s try" / f"({i:04d}) {n}.m4a"
-        subprocess.run([".tools/ffmpeg", "-v", "error", "-y", "-i", song, "-c", "copy", "-metadata", f"title={n}",
-                        "-metadata", f"sort_name=({i:04d}) {n}", str(path)], check=True)
-        st.mark(n, DONE, file=path)
-app = music_app.MusicApp()
-def sync():
-    app.sync(root)
-    told = app.about(root)
-    print(told, flush=True)
-    if told["error"]:
-        sys.exit(3 if "Automation" in told["error"] or "didn't answer" in told["error"] else 1)
-    kept = app._read(root)["playlists"]["youtube:TRY"]
-    return sorted((s[3], s[1]) for s in music_app._listed(kept["id"]))
-app.switch(root, True)
-songs("Zebra", "Apple")
-there = sync()
-assert [n for _, n in there] == ["Zebra", "Apple"], there
-songs("New", "Zebra", "Apple")
-there = sync()
-assert there == [("(0001) New", "New"), ("(0002) Zebra", "Zebra"), ("(0003) Apple", "Apple")], there
-EOF
-.venv/bin/python -X utf8 "$RUNNER_TEMP/music.py" "$RUNNER_TEMP" "$SONG.m4a" &
+"$OLDPWD/mac/allow-music.sh"
+.venv/bin/python -X utf8 "$OLDPWD/mac/try_music.py" "$RUNNER_TEMP" "$SONG.m4a" &
 MUSIC_TRY=$!
 ( sleep 240; kill "$MUSIC_TRY" 2>/dev/null ) &
 went=0; wait "$MUSIC_TRY" || went=$?
