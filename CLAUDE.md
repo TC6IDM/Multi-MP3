@@ -160,6 +160,7 @@ main.py / web_app.py
 | `src/web_input.py` | The size of a request (1 MB) and the shape of each JSON body; a wrong one gets a 422 in a sentence. |
 | `src/notify.py` | ntfy / Discord ping on run end (`NOTIFY_URL`). |
 | `src/new_version.py` | System's first block (#308): is a newer release out, and the titles of the PRs in it. Asks GitHub at most once a day. The number only counts in an installed copy, where `installer.yml` writes it; a checkout asks git, Docker and other copies go by the date of their files. |
+| `src/updater.py` | The Windows and the Mac app update themselves (#336): the file of the newest release, checked against GitHub's SHA-256, when nobody has used the page for half an hour (`LastUse` in `src/desktop.py`) or from System's button. The server then ends with `EXIT_CODE`, and `tray.ps1 -Install` or `main.swift`'s `takeOver` puts it in place. On a Mac only the code in Application Support is replaced, never the app in Applications, which macOS guards: a change to `main.swift` itself reaches people only with a new .dmg by hand. |
 | `src/space.py` | System's "Space" (#310): the size of songs, `_removed/`, `.partial/` and the rest. Counted by a thread and kept 10 minutes; the page shows the last count meanwhile. |
 | `src/removed.py` | System's "Removed songs" (#141): what is in `_removed/`, and deleting what left over N days ago. A stray counts from the day it was first seen there (`.cache/removed-seen.json`), never from its file date. |
 | `src/maintenance.py` | Versions, one-click yt-dlp update (pip, or uv in uv-built envs), cleanup. |
@@ -459,6 +460,7 @@ README's table is written by `scripts/settings_table.py`: a new variable goes th
 | `AUDIO_QUALITY` / `AUDIO_FORMAT` | standard / m4a | `small`, `standard`, `best` (MP3 only); the map is `_QUALITY` in `src/settings.py`. Format: `mp3` or `m4a`, see below |
 | `LYRICS` | 1 | Look up lyrics on/off (`src/lyrics.py`) |
 | `UPDATE_CHECK` | 1 | Ask GitHub for a newer release (`src/new_version.py`) |
+| `AUTO_UPDATE` | 1 | The Windows and the Mac app install it by themselves (`src/updater.py`) |
 | `ACOUSTID_KEY` / `ACOUSTID_USER_KEY` | — | The application's key and the person's (`src/acoustid.py`). From 2027 AcoustID refuses a lookup without the second |
 | `LEVEL_VOLUME` / `LEVEL_TARGET_LUFS` / `LEVEL_WORKERS` | 1 / −14 / half the cores, ≤4 | Lossless volume levelling on/off, target (−30 to −5), parallel ffmpeg (1 to 16) |
 

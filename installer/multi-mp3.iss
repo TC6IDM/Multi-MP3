@@ -68,6 +68,7 @@ Filename: "{#Shell}"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{a
 Type: filesandordirs; Name: "{app}\.venv"
 Type: filesandordirs; Name: "{app}\.venv-spotdl"
 Type: filesandordirs; Name: "{app}\.tools"
+Type: filesandordirs; Name: "{app}\update"
 Type: filesandordirs; Name: "{app}\src"
 Type: filesandordirs; Name: "{app}\__pycache__"
 Type: filesandordirs; Name: "{app}\multi_mp3.egg-info"
@@ -113,7 +114,7 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Music, Options: String;
-  Code: Integer;
+  Code, Show: Integer;
 begin
   if CurStep <> ssPostInstall then
     Exit;
@@ -122,12 +123,17 @@ begin
   if Copy(Music, Length(Music), 1) = '\' then
     Music := Music + '.';
   Options := ' -Music "' + Music + '"';
+  { An update by itself (#336) shows nothing }
+  Show := SW_HIDE;
   if not WizardSilent then
+  begin
     Options := Options + ' -Pause';
+    Show := SW_SHOW;
+  end;
   WizardForm.StatusLabel.Caption := 'Getting Python, spotdl and ffmpeg. This takes a few minutes…';
   repeat
     if Exec(ExpandConstant('{#Shell}'), '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\setup.ps1') + '"' + Options,
-      ExpandConstant('{app}'), SW_SHOW, ewWaitUntilTerminated, Code) and (Code = 0) then
+      ExpandConstant('{app}'), Show, ewWaitUntilTerminated, Code) and (Code = 0) then
       Exit;
   until SuppressibleMsgBox('Multi-MP3 isn''t complete yet: something it needs could not be installed. Is the internet working?' + #13#10#13#10 +
     'Try again now, or cancel and open Multi-MP3 later: it offers to finish this.', mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY;

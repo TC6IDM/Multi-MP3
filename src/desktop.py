@@ -4,6 +4,9 @@ It runs until its standard input closes. That is how the tray icon asks it to qu
 (Windows has no way to send Ctrl-C to a program without a window), and it also
 closes by itself when the icon is gone, whatever ended it. Either way it stops as
 it does on Ctrl-C: a running download gets its Stop and is waited for.
+
+With --updates it can also end by itself, with updater.EXIT_CODE: a newer version is there, and
+who started it puts it in place (#336).
 """
 
 from __future__ import annotations
@@ -15,10 +18,14 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from contextlib import suppress
 from pathlib import Path
+from typing import Any
 
 import uvicorn
+
+from src.updater import EXIT_CODE
 
 LOG = "server.log"
 
@@ -40,6 +47,30 @@ def _quit_with_input(server: uvicorn.Server, source: int) -> None:
     server.should_exit = True
 
 
+class LastUse:
+    """When somebody last did something on the page. One that is only open asks for the status all day,
+    and a song that is playing can be one request for an hour."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+        self.at = time.monotonic()
+        self.now = 0
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http" or scope.get("path") == "/api/status":
+            await self.app(scope, receive, send)
+            return
+        self.now += 1
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            self.now -= 1
+            self.at = time.monotonic()
+
+    def quiet_for(self) -> float:
+        return 0.0 if self.now else time.monotonic() - self.at
+
+
 def log_to(path: Path) -> None:
     """What would be in the window: uvicorn's messages, and a run's."""
     try:
@@ -57,6 +88,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--open-songs", action="store_true", help="Only open the songs' folder, and stop")
+    parser.add_argument("--updates", action="store_true", help="Who starts this can put a newer version in place")
     args = parser.parse_args()
 
     import web_app
@@ -70,12 +102,25 @@ def main() -> None:
             subprocess.run(["open", str(web_app.DEFAULT_OUTPUT.resolve())], check=False)
         return
 
-    config = uvicorn.Config(web_app.app, host=args.host, port=args.port, timeout_graceful_shutdown=5,
+    used = LastUse(web_app.app)
+    config = uvicorn.Config(used, host=args.host, port=args.port, timeout_graceful_shutdown=5,
                             access_log=False)
     log_to(web_file(web_app.DEFAULT_OUTPUT, LOG))
     server = uvicorn.Server(config)
     threading.Thread(target=_quit_with_input, args=(server, _own_input()), name="quit", daemon=True).start()
+    leaving = threading.Event()
+    if args.updates:
+        def leave() -> None:
+            leaving.set()
+            server.should_exit = True
+
+        web_app.updater.tidy()
+        web_app.updater.leave = leave
+        web_app.updater.watch(web_app.DEFAULT_OUTPUT, used.quiet_for, web_app.refuse_while_busy,
+                              web_app.hold_for_update)
     server.run()
+    if leaving.is_set():
+        sys.exit(EXIT_CODE)
 
 
 if __name__ == "__main__":

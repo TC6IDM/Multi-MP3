@@ -1,7 +1,8 @@
-"""Is there a newer Multi-MP3, and what is new in it (#308)? System only tells: updating is the person's own step.
+"""Is there a newer Multi-MP3, and what is new in it (#308)? Getting it is src/updater.py's.
 
-One request for GitHub's public list of releases, with the app's name and nothing else,
-when System is opened and at most once a day. UPDATE_CHECK=0 turns it off.
+One request for GitHub's public list of releases, with the app's name and nothing else, at most
+once a day: when System is opened, and in the Windows and the Mac app also by itself.
+UPDATE_CHECK=0 turns it off.
 """
 
 from __future__ import annotations
@@ -56,7 +57,9 @@ def _read(answer: Any) -> list[dict[str, Any]]:
                if by != "dependabot[bot]" and not _NOT_THE_APP.match(title)]
         # created_at is the date of the commit it was made from, not of the release
         found.append({"version": m[1], "commit": str(r.get("target_commitish") or ""), "new": new,
-                      "at": datetime.fromisoformat(str(r["created_at"])).timestamp()})
+                      "at": datetime.fromisoformat(str(r["created_at"])).timestamp(),
+                      "files": {str(a.get("name")): {"sha256": str(a["digest"])[7:]} for a in r.get("assets") or []
+                                if str(a.get("digest") or "").startswith("sha256:")}})
     return sorted(found, key=lambda r: _number(r["version"]), reverse=True)
 
 

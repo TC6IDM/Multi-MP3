@@ -69,7 +69,11 @@ The app finds `.venv-spotdl` by itself; set `SPOTDL_BIN` if spotdl lives elsewhe
 
 ### Updating
 
-*System → This app* says when a newer version is out and what is new in it. It asks GitHub for the list of releases, at most once a day and only when you open System, and sends nothing about you or your music. `UPDATE_CHECK=0` turns it off. Updating is up to you, and keeps your playlists, settings and music:
+*System → This app* says when a newer version is out and what is new in it. It asks GitHub for the list of releases, at most once a day, and sends nothing about you or your music.
+
+**The Windows and the Mac app update themselves**, from version 2.1.2 on: when nothing is running and nobody has used the page for half an hour, or at once with **Update to …** on System. The app closes and opens again, which takes a minute or two. It only takes the file from this repository's releases, and only when it is exactly the one GitHub lists (its SHA-256). `AUTO_UPDATE=0` in `.env` leaves only the button, and `UPDATE_CHECK=0` turns all of it off.
+
+Playlists, settings and music always stay. By hand, for an older version or when that didn't work:
 
 - **Windows installer:** download the new one from the [Releases page](https://github.com/TC6IDM/Multi-MP3/releases) and open it.
 - **Mac app:** quit it, download the new one from the same page and drag it into Applications.
@@ -168,6 +172,7 @@ The key can only do these two things. The page keeps a fingerprint of it, never 
 | `GET` | `/api/report/failed`, `/api/report/failed.txt` | Everything that couldn't be downloaded, with search links |
 | `GET` | `/api/system`, `/api/system/levelling` | Versions and tools / how far "Remove levelling" is |
 | `GET` | `/api/system/app` | Whether a newer Multi-MP3 is out, what is new in it, and how this copy is updated |
+| `POST` | `/api/system/update-app` | Get it now: the Windows and the Mac app only. The app closes and opens again |
 | `GET` | `/api/system/space` | How much space the songs, removed songs, unfinished downloads and the rest use, and what is free. `?again=true` counts anew |
 | `GET` | `/api/system/removed` | What is in `_removed/`, and how much of it left over 30, 90 or 365 days ago |
 | `POST` | `/api/system/empty-removed` | Delete those: `{days: 30, 90 or 365}` |
@@ -310,7 +315,8 @@ Everything is optional. Settings go in a file called `.env`: copy `.env-example`
 | `YOUTUBE_SPONSORBLOCK` | 1 | Leave out [what isn't music](#the-parts-of-a-music-video-that-arent-music) in a music video. `0` turns it off |
 | `YOUTUBE_YTDLP_OPTS` / `SOUNDCLOUD_YTDLP_OPTS` | — | Your own yt-dlp options, see [Speed and rate limiting](#speed-and-rate-limiting) |
 | `CLIENTID` / `CLIENTSECRET` | — | Optional Spotify developer app, passed to spotdl (its owner needs Premium) |
-| `UPDATE_CHECK` | 1 | Ask GitHub, at most once a day, whether a newer Multi-MP3 is out. Only System shows it. `0` turns it off |
+| `UPDATE_CHECK` | 1 | Ask GitHub, at most once a day, whether a newer Multi-MP3 is out. System shows it. `0` turns it off, and updating by itself too |
+| `AUTO_UPDATE` | 1 | The Windows and the Mac app [update by themselves](#updating) when nobody uses them. `0` leaves it to the button on System |
 | `SPOTDL_BIN` / `SPOTDL_PYTHON` | found by itself | Where spotdl and its environment's Python are |
 <!-- /settings -->
 
@@ -469,6 +475,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── maintenance.py            # versions, yt-dlp update, cleanup
 │   ├── new_version.py            # is a newer Multi-MP3 out, and what is new in it
 │   ├── space.py                  # how much space everything uses
+│   ├── updater.py                # the Windows and the Mac app get a newer version themselves
 │   ├── removed.py                # what is in _removed/, and emptying it
 │   ├── match.py                  # is this YouTube upload the song? (scoring)
 │   └── downloaders/

@@ -817,7 +817,8 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     problems.where = f"{view}, a newer version"
     newer = {"version": "2.1.0", "kind": "installer", "state": "newer", "newest": "2.1.4", "asked": 1798300000,
              "new": ["Sprint: a new look, AAC songs and Apple Music", "W" * 90],
-             "url": "https://github.com/TC6IDM/Multi-MP3/releases/tag/v2.1.4"}
+             "url": "https://github.com/TC6IDM/Multi-MP3/releases/tag/v2.1.4",
+             "update": {"can": False, "auto": False, "state": "idle", "error": ""}}
     page.route("**/api/system/app", lambda r: r.fulfill(json=newer))
     visit(page, f"{base}/#system", TABS["system"], problems)
     page.get_by_text("Version 2.1.4 is out. You have 2.1.0.").wait_for()
@@ -826,6 +827,19 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     fits(page, problems)
     if page.get_by_role("link", name="Get 2.1.4").get_attribute("href") != newer["url"]:
         problems.add("the button doesn't lead to that version")
+    # The Windows and the Mac app get it themselves (#336): closed for a moment, then there as the new one
+    newer["update"] = {"can": True, "auto": True, "state": "idle", "error": ""}
+    visit(page, f"{base}/#system", TABS["system"], problems)
+    page.get_by_text("It updates by itself").wait_for()
+    fits(page, problems)
+    page.route("**/api/system/update-app", lambda r: r.fulfill(status=202, json=newer["update"]))
+    newer["update"] = {**newer["update"], "state": "installing"}
+    page.get_by_role("button", name="Update to 2.1.4").click()
+    page.get_by_text("This page comes back by itself").wait_for()
+    newer["update"] = {**newer["update"], "state": "idle", "error": "The installer of the new version ended with 5."}
+    page.get_by_text("The update didn’t work. The installer").wait_for()
+    page.get_by_role("link", name="Get 2.1.4").wait_for()
+    page.unroute("**/api/system/update-app")
     page.unroute("**/api/system/app")
 
     problems.where = f"{view}, removed songs"

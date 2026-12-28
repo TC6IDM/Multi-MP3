@@ -4,9 +4,12 @@
 
 Wait for a running download to finish, or press **Stop run**. Nothing you have is downloaded again: the progress records and files stay as they are.
 
-**With the Windows installer:** quit the app (right-click its icon by the clock) and run the new installer.
+**With the Windows installer or the Mac app,** from version 2.1.2 on, there is nothing to do: the app gets a newer version by itself when nobody is using it. *System → This app* has a button to do it now.
 
-**With the Mac app:** quit it (from its icon in the menu bar), open the new `Multi-MP3-mac.dmg` and drag Multi-MP3 onto Applications. macOS asks for **Open Anyway** once more.
+By hand, for an older version:
+
+- **Windows:** quit the app (right-click its icon by the clock) and run the new installer.
+- **Mac:** quit it (from its icon in the menu bar), open the new `Multi-MP3-mac.dmg` and drag Multi-MP3 onto Applications. macOS asks for **Open Anyway** once more.
 
 **With Docker:**
 

@@ -45,9 +45,9 @@ func answers() -> Bool {
 
 struct SetupError: Error { let text: String }
 
-/// The code from inside the app, then setup.sh. Takes minutes, so never on the main thread.
-func setUp(music: String?, say: @escaping (String) -> Void) throws {
-    guard let packed = Bundle.main.resourceURL?.appendingPathComponent("app") else { return }
+/// The code from inside the app, or from a newer one, then setup.sh. Takes minutes, so never on the main thread.
+func setUp(from newer: URL? = nil, version: String = appVersion, music: String?, say: @escaping (String) -> Void) throws {
+    guard let packed = newer ?? Bundle.main.resourceURL?.appendingPathComponent("app") else { return }
     try files.createDirectory(at: home, withIntermediateDirectories: true)
     // Without it, one that is cut short is done again. Only what the app brought is replaced:
     // links.txt and .env are never in it
@@ -78,7 +78,59 @@ func setUp(music: String?, say: @escaping (String) -> Void) throws {
         let last = String(decoding: said, as: UTF8.self).split(whereSeparator: \.isNewline).suffix(6)
         throw SetupError(text: last.joined(separator: "\n"))
     }
-    try Data(appVersion.utf8).write(to: stamp)
+    try Data(version.utf8).write(to: stamp)
+}
+
+/// The version that is set up, when it is this app's or a newer one that came in by itself (#336).
+/// That replaces only the code: macOS guards the app in Applications, and would ask for Open Anyway again.
+func isSetUp() -> Bool {
+    guard let there = try? String(contentsOf: stamp, encoding: .utf8) else { return false }
+    return there.compare(appVersion, options: .numeric) != .orderedAscending
+}
+
+func run(_ tool: String, _ arguments: [String]) throws {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: tool)
+    process.arguments = arguments
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    try process.run()
+    process.waitUntilExit()
+    if process.terminationStatus != 0 {
+        throw SetupError(text: "The new version couldn’t be opened (\(arguments[0]): \(process.terminationStatus)).")
+    }
+}
+
+/// The code out of a newer Multi-MP3-mac.dmg, which src/updater.py fetched and checked. When it can't
+/// be set up, the old code is back afterwards.
+func takeOver(_ image: URL) throws {
+    let volume = files.temporaryDirectory.appendingPathComponent("Multi-MP3-\(UUID().uuidString)")
+    try run("/usr/bin/hdiutil", ["attach", image.path, "-nobrowse", "-readonly", "-mountpoint", volume.path])
+    defer { try? run("/usr/bin/hdiutil", ["detach", volume.path, "-force"]) }
+    let contents = volume.appendingPathComponent("\(name).app/Contents")
+    let packed = contents.appendingPathComponent("Resources/app")
+    guard let info = NSDictionary(contentsOf: contents.appendingPathComponent("Info.plist")),
+          let version = info["CFBundleShortVersionString"] as? String else {
+        throw SetupError(text: "The new version isn’t complete.")
+    }
+    let kept = inHome("update/before"), was = try? Data(contentsOf: stamp)
+    try? files.removeItem(at: kept)
+    try files.createDirectory(at: kept, withIntermediateDirectories: true)
+    let items = try files.contentsOfDirectory(at: packed, includingPropertiesForKeys: nil).map(\.lastPathComponent)
+    for item in items where files.fileExists(atPath: inHome(item).path) {
+        try files.copyItem(at: inHome(item), to: kept.appendingPathComponent(item))
+    }
+    do {
+        try setUp(from: packed, version: version, music: nil) { _ in }
+    } catch {
+        for item in items where files.fileExists(atPath: kept.appendingPathComponent(item).path) {
+            try? files.removeItem(at: inHome(item))
+            try? files.copyItem(at: kept.appendingPathComponent(item), to: inHome(item))
+        }
+        try? was?.write(to: stamp)
+        throw error
+    }
+    try? files.removeItem(at: kept)
 }
 
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -104,11 +156,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         showIcon()
-        let there = (try? String(contentsOf: stamp, encoding: .utf8)) == appVersion
         let whole = [".venv/bin/python", ".venv-spotdl/bin/spotdl"].allSatisfy {
             files.isExecutableFile(atPath: inHome($0).path)
         }
-        if there && whole { startServer() } else { prepare() }
+        if isSetUp() && whole { startServer() } else { prepare() }
     }
 
     /// Opened again while it runs: only the page
@@ -284,10 +335,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func startServer() {
         let process = Process()
         process.executableURL = inHome(".venv/bin/python")
-        process.arguments = ["-m", "src.desktop", "--port", String(port)]
+        process.arguments = ["-m", "src.desktop", "--port", String(port), "--updates"]
         process.currentDirectoryURL = home
         process.standardInput = serverInput
-        process.terminationHandler = { _ in DispatchQueue.main.async { self.serverEnded() } }
+        process.terminationHandler = { ended in
+            let code = ended.terminationStatus
+            DispatchQueue.main.async { self.serverEnded(code) }
+        }
         do { try process.run() } catch {
             ask("\(name) couldn’t start.", error.localizedDescription, ["OK"])
             NSApp.terminate(nil)
@@ -303,11 +357,31 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.openWhenItAnswers(tries: tries - 1) }
     }
 
-    private func serverEnded() {
+    private func serverEnded(_ code: Int32) {
         server = nil
         if stopping { return }
+        if code == 75 { update(); return }      // updater.EXIT_CODE
         ask("\(name) stopped by itself.", "The end of .web/server.log, in the songs’ folder, says why.", ["OK"])
         NSApp.terminate(nil)
+    }
+
+    /// The server fetched a newer version and made room for it. The page waits for it to answer again.
+    private func update() {
+        icon?.button?.toolTip = "\(name) is updating"
+        icon?.button?.appearsDisabled = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            do { try takeOver(inHome("update/Multi-MP3-mac.dmg")) } catch {
+                let why = (error as? SetupError)?.text ?? error.localizedDescription
+                try? Data(why.utf8).write(to: inHome("update/failed.txt"))
+            }
+            DispatchQueue.main.async {
+                self.icon?.button?.toolTip = name
+                self.icon?.button?.appearsDisabled = false
+                self.serverInput = Pipe()       // the one before was the old server's
+                self.hidden = true
+                self.startServer()
+            }
+        }
     }
 
     /// Also when the Mac shuts down: a running download gets its Stop, and is waited for

@@ -73,6 +73,7 @@ from src.state import DONE, FAILED, IGNORED, PENDING, UNAVAILABLE, PlaylistState
 from src.tools import deno_path, spotdl_command, use_own_tools
 from src.try_again import RefusedError, StillMissingError
 from src.unlevel import Unleveller, levelled
+from src.updater import Updater
 from src.utils import get_spotify_creds, provider_for
 from src.web_handler import SSELogHandler
 from src.web_input import (
@@ -106,6 +107,7 @@ SHUTDOWN_SECONDS = 45
 # The running job's thread, for a server that is closing to wait for.
 _job_thread: threading.Thread | None = None
 _unleveller = Unleveller()
+updater = Updater()                 # the Windows and the Mac app only: src/desktop.py says so
 _fetching = threading.Event()       # one song by itself, from its row (#41, #293)
 _closing = threading.Event()
 _totals_now: Callable[[], dict[str, int]] | None = None        # the running job's songs, counted
@@ -950,6 +952,8 @@ def _refuse_beside_another() -> None:
 
 
 def _refuse_while_changing() -> None:
+    if updater.state == "installing":
+        raise HTTPException(status_code=409, detail="Multi-MP3 is being updated. It opens again in a minute or two.")
     if _updating.is_set():
         # A run that starts now would load a half-written yt-dlp
         raise HTTPException(status_code=409, detail="yt-dlp is being updated. Try again in a minute.")
@@ -1290,7 +1294,28 @@ def api_system(check: bool = False):
 @app.get("/api/system/app")
 def api_app():
     """Is a newer Multi-MP3 out? Apart from the rest of System, which doesn't wait for GitHub."""
-    return new_version.look(DEFAULT_OUTPUT)
+    return {**new_version.look(DEFAULT_OUTPUT), "update": updater.about()}
+
+
+def hold_for_update() -> None:
+    """Nothing is going on, and from here on nothing starts. Refuses otherwise."""
+    with _starting:
+        _refuse_while_running()
+        updater.state = "installing"
+
+
+def refuse_while_busy() -> None:
+    _refuse_while_running()
+
+
+@app.post("/api/system/update-app", status_code=202)
+def api_update_app():
+    """Get the newer version now (src/updater.py). The app closes and opens again."""
+    if not updater.can():
+        raise HTTPException(status_code=409, detail="This copy of Multi-MP3 doesn't update itself.")
+    _refuse_while_running()
+    threading.Thread(target=updater.run, args=(DEFAULT_OUTPUT, hold_for_update), name="update", daemon=True).start()
+    return updater.about()
 
 
 @app.post("/api/system/update-ytdlp")

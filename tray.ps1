@@ -12,7 +12,9 @@ to have it start when you log in, and to quit.
 param(
     [int]$Port = 8080,
     [switch]$Hidden,
-    [int]$QuitAfter = 0         # seconds; for the tests
+    [int]$QuitAfter = 0,        # seconds; for the tests
+    [string]$Install,           # it starts itself with these two for an update (#336)
+    [int]$After
 )
 
 $ErrorActionPreference = "Stop"
@@ -23,6 +25,26 @@ $page = "http://localhost:$Port"
 $root = $PSScriptRoot
 $python = Join-Path $root ".venv\Scripts\python.exe"
 $iconFile = Join-Path $root "static\icons\app.ico"
+
+# ── A newer version, which the server fetched and checked (src/updater.py) ──
+# In a process of its own: the installer can't replace an app that runs
+if ($Install) {
+    if ($After) { Wait-Process -Id $After -Timeout 120 -ErrorAction SilentlyContinue }
+    $why = $null
+    try {
+        $done = Start-Process $Install "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+        if ($done.ExitCode) { $why = "The installer of the new version ended with $($done.ExitCode)." }
+        # Its last step gets the packages. Cut short, the new code is there without them
+        $starts = Start-Process $python '-c "import web_app"' -WorkingDirectory $root -WindowStyle Hidden -Wait -PassThru
+        if ($starts.ExitCode) {
+            Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File `"$root\setup.ps1`" -Pause" -Wait
+        }
+    }
+    catch { $why = "$_" }
+    if ($why) { [IO.File]::WriteAllText("$root\update\failed.txt", $why) }
+    Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$root\tray.ps1`" -Hidden -Port $Port" -WindowStyle Hidden
+    exit 0
+}
 
 function Show-Message([string]$text, [string]$buttons = "OK", [string]$kind = "Information") {
     [Windows.Forms.MessageBox]::Show($text, $name, $buttons, $kind)
@@ -78,7 +100,7 @@ if (-not (Test-Path $python) -or ($half -and -not $Hidden)) {
     if (-not (Test-Path $python)) { exit 1 }
 }
 
-$start = New-Object Diagnostics.ProcessStartInfo $python, "-m src.desktop --port $Port"
+$start = New-Object Diagnostics.ProcessStartInfo $python, "-m src.desktop --port $Port --updates"
 $start.WorkingDirectory = $root
 $start.UseShellExecute = $false
 $start.CreateNoWindow = $true
@@ -118,11 +140,16 @@ $icon.Visible = $true
 
 $script:opened = [bool]$Hidden
 $script:died = $false
+$script:update = $false
 $began = Get-Date
 $timer = New-Object Windows.Forms.Timer
 $timer.Interval = 500
 $timer.add_Tick({
-    if ($server.HasExited) { $script:died = $true; [Windows.Forms.Application]::Exit(); return }
+    if ($server.HasExited) {
+        if ($server.ExitCode -eq 75) { $script:update = $true } else { $script:died = $true }       # updater.EXIT_CODE
+        [Windows.Forms.Application]::Exit()
+        return
+    }
     if (-not $script:opened -and (Test-Port)) { $script:opened = $true; Open-Page }
     if ($QuitAfter -and ((Get-Date) - $began).TotalSeconds -gt $QuitAfter) { [Windows.Forms.Application]::Exit() }
 })
@@ -139,6 +166,10 @@ finally {
     $icon.Visible = $false
     $icon.Dispose()
     $mutex.ReleaseMutex()
+}
+if ($script:update) {
+    Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$root\tray.ps1`" -Install `"$root\update\Multi-MP3-setup.exe`" -After $PID -Port $Port" -WindowStyle Hidden
+    exit 0
 }
 if ($script:died) {
     if (-not $QuitAfter) {
