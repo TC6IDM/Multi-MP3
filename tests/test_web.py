@@ -587,6 +587,21 @@ def test_both_pages_share_the_head_and_have_every_icon_they_use(client):
         assert used and used <= drawn
 
 
+def test_the_page_about_the_iphone_opens_on_the_right_computer(client, monkeypatch):
+    for platform, title in (("win32", "With CopyTrans Manager"), ("darwin", "Into the Music app, by itself")):
+        monkeypatch.setattr(web_app.sys, "platform", platform)
+        page = client.get("/iphone").text
+        assert title in page and page.count('aria-current="page"') == 1 and str(web_app.DEFAULT_OUTPUT) in page
+        assert "With CopyTrans Manager" in client.get("/iphone?from=windows").text
+    assert set(re.findall(r'href="#i-([\w-]+)"', page)) <= set(re.findall(r'id="i-([\w-]+)" viewBox', page))
+    # In Docker the server doesn't know: the browser does. The iPhone's own says "like Mac OS X"
+    monkeypatch.setattr(web_app.maintenance, "in_docker", lambda: True)
+    for browser, title in (("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "Into the Music app"),
+                           ("Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)", "CopyTrans Manager")):
+        assert title in client.get("/iphone", headers={"User-Agent": browser}).text
+    assert 'href="/iphone"' in client.get("/").text
+
+
 def test_the_page_has_words_for_every_way_a_run_ends():
     page = (web_app.static_dir / "js" / "common.js").read_text(encoding="utf-8")
     table = page[page.index("const STATES = {"):]

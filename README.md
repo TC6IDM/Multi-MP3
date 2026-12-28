@@ -139,7 +139,7 @@ The key can only do these two things. The page keeps a fingerprint of it, never 
 
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
-| `GET` | `/`, `/playlist/{name}`, `/listen` | The pages: the app, one playlist, and everything to listen to |
+| `GET` | `/`, `/playlist/{name}`, `/listen`, `/iphone` | The pages: the app, one playlist, everything to listen to, and how the songs get onto an iPhone |
 | `GET` | `/api/status` | Running job, queue, tooling checks |
 | `GET` / `PUT` | `/api/links` | links.txt as text and as entries (with each playlist's sync state). `PUT` takes `{text}` or `{entries}` (`moved: true` on one that was dragged to its place), plus the `version` that `GET` gave: 409 if the file has changed since |
 | `POST` | `/api/links/restore` | Undo a removal: one of the `removed` that `PUT /api/links` answers with goes back to its place in the file |

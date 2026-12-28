@@ -182,6 +182,7 @@ main.py / web_app.py
 | `templates/index.html` / `static/style.css` | The SPA's page and its single token-based stylesheet. |
 | `static/js/` | The page's scripts (vanilla JS, no build step), one per tab (#312): `helpers.js` (what Listen uses too), `common.js` (the tabs, the status at the top), `links.js`, `live.js` (`handleLiveEvent`), `library.js`, `history.js`, `system.js`, and `start.js`, which opens the page. Plain scripts that share their names and load in that order: at the top level a script can only use what an earlier one has. `playlist.js` is the playlist page's, and `listen.js` that of `/listen` (#328, `templates/listen.html`): one page whose views are hashes, so the music goes on; the drawings are in `design-archive/2026-12-27-listen/`. |
 | `src/page_files.py` | Serves those and the stylesheet from memory, as they were at the start, under an address with their fingerprint (`{{ own('js/links.js') }}`): a page never runs with a script of another version. So a change to them needs a restart, like one to a template. |
+| `templates/iphone.html` | `/iphone` (#343): the guide's steps from the songs to the phone, for Windows and for a Mac, without a script. A test compares what it says to press with `docs/getting-started.md`: change both. |
 | `templates/_*.html` | What the pages share: the start of the head, the icon sprite, the brand mark. |
 
 ### Event protocol (backend → UI)

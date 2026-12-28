@@ -75,6 +75,8 @@ Start with a small playlist. A few hundred songs take a while, because every ser
 
 **Links** says where the songs are saved, just above the Download button. Each playlist is a folder with songs named `(0001) Song.m4a`, and beside it a file of the same name ending in `.m3u8`, which is the playlist itself: its songs, in order. Run the same playlist again any time: only new songs are downloaded, and songs that left the playlist move to `_removed`.
 
+*Library → Onto your iPhone* in the app has the same steps as the next parts, for the computer you are on.
+
 ## Onto your iPhone, from a Mac
 
 The songs go into Apple's **Music** app on the Mac, and from there to the phone.

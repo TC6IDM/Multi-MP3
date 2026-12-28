@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+import web_app
 from scripts import settings_table
 from src import __version__
 from src.settings import known
@@ -32,6 +33,17 @@ def test_every_link_goes_somewhere(page):
         assert there.exists(), target
         if anchor:
             assert anchor in _anchors(there), target
+
+
+@pytest.mark.parametrize("part", ["a Mac", "Windows"])
+def test_the_page_about_the_iphone_says_what_the_guide_says(part):
+    # What there is to press, in both: #343
+    guide = (ROOT / "docs" / "getting-started.md").read_text(encoding="utf-8").replace("'", "’")
+    mine = guide.split(f"## Onto your iPhone, from {part}\n", 1)[1].split("\n## ", 1)[0]
+    press = set(re.findall(r"\*\*(.+?)\*\*", re.sub(r"^\*\*.+?\*\*", "", mine, flags=re.M))) - {"Cmd+A"}
+    page = bytes(web_app.render_template("iphone.html", mac=part == "a Mac", folder="").body).decode()
+    page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", page)).replace("&amp;", "&")
+    assert len(press) > 8 and {p for p in press if p not in page} == set()
 
 
 def test_claude_md_names_every_module():

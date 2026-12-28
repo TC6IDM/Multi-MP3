@@ -1487,6 +1487,8 @@ def large_text(p: Playwright, channel: str, base: str, problems: Problems) -> No
         for tab, filled in TABS.items():
             problems.where = f"{width}px, text at 200%, {tab}"
             visit(page, f"{base}/#{tab}", filled, problems)
+        problems.where = f"{width}px, text at 200%, onto the iPhone"
+        visit(page, f"{base}/iphone?from=mac", "#main", problems)
         problems.where = f"{width}px, text at 200%, Listen"
         page.goto(f"{base}/listen")
         page.locator(".tile").first.wait_for()
@@ -1557,6 +1559,10 @@ def main() -> int:
                     try:
                         look_around(page, base, problems, view)
                         listen(page, base, problems, view)
+                        for computer in ("windows", "mac"):
+                            problems.where = f"{view}, onto the iPhone from {computer}"
+                            visit(page, f"{base}/iphone?from={computer}", "#main", problems)
+                            big_enough(page, ".filters a", 44, problems)
                     except Exception as e:      # a button that isn't there: the other view still gets its turn
                         problems.add(re.sub(r"\s+", " ", str(e))[:400])
                     page.close()

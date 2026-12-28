@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import secrets
+import sys
 import threading
 import time
 from collections import Counter
@@ -21,7 +22,7 @@ from typing import Any
 from urllib.parse import quote, quote_plus
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import (
@@ -454,6 +455,15 @@ def index():
 def show_listen():
     """Everything that is here, to play on a phone (#328)."""
     return render_template("listen.html", manifest="listen")       # added to a Home Screen, it opens here
+
+
+@app.get("/iphone", response_class=HTMLResponse)
+def show_iphone(request: Request, from_: str = Query("", alias="from")):
+    """How the songs get onto the phone (#343), from the computer they are on. Docker hides which
+    one that is, so there it is the one that looks."""
+    looks = "mac" if "Macintosh" in request.headers.get("user-agent", "") else "windows"
+    here = looks if maintenance.in_docker() else "mac" if sys.platform == "darwin" else "windows"
+    return render_template("iphone.html", mac=(from_ or here) == "mac", folder=_songs_folder())
 
 
 @app.get("/playlist/{name:path}", response_class=HTMLResponse)

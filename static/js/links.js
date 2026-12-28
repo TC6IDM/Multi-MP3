@@ -254,8 +254,9 @@ function buildSteps(at) {
   where.append(mk('strong', '', (lastStatus && lastStatus.songs_folder) || 'your songs folder'), '. Later runs only fetch what’s new.');
   step(2, 'down', 'Download it', where);
   const phone = mk('p', '', 'On Windows with CopyTrans, on a Mac with the Music app. ');
-  const from = /^Mac/.test(navigator.platform) ? 'a-mac' : 'windows';
-  phone.append(extLink(`https://github.com/TC6IDM/Multi-MP3/blob/main/docs/getting-started.md#onto-your-iphone-from-${from}`, 'Step by step'), '.');
+  const steps = mk('a', '', 'Step by step');
+  steps.href = '/iphone';
+  phone.append(steps, '.');
   step(3, 'phone', 'Put it on your iPhone', phone);
   return list;
 }
