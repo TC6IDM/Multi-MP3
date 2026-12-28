@@ -5,12 +5,12 @@
 
 async function loadSystem(check) {
   loadApp();
+  loadPlaces();
   let v;
   try { v = await api('/api/system' + (check ? '?check=1' : '')); } catch (e) { toast(e.message, 'bad'); return; }
   const dl = $('sys-facts');
   dl.textContent = '';
   const fact = (k, val) => { dl.appendChild(mk('dt', '', k)); dl.appendChild(mk('dd', 'num', val)); };
-  fact('Songs are saved in', v.songs_folder);
   let yt = v.yt_dlp || '—';
   if (v.restart_required) yt += ` (running ${v.yt_dlp_loaded} until the app restarts)`;
   if (v.ytdlp_days) yt += `, ${v.ytdlp_days} days old`;
@@ -32,6 +32,68 @@ async function loadSystem(check) {
   loadMusicApp();
   loadKey();
 }
+// Where the songs and the links file are (#348). What was typed and not used yet stays when the tab is opened again
+let _places = null;
+const PLACES = ['library', 'links'];
+async function loadPlaces() {
+  let p;
+  try { p = await api('/api/system/places'); } catch (e) { setText($('places-why'), e.message); $('places-why').hidden = false; return; }
+  for (const name of PLACES) {
+    const field = $('place-' + name);
+    if (!_places || field.value === _places[name]) field.value = p[name];
+    field.readOnly = !!p.why;
+    $('btn-pick-' + name).hidden = !p.can_pick;
+  }
+  _places = p;
+  $('btn-places').hidden = !!p.why;
+  $('places-why').hidden = !p.why;
+  setText($('places-why'), p.why);
+  let said = '';
+  try { said = sessionStorage.getItem('mm3-places') || ''; sessionStorage.removeItem('mm3-places'); } catch (_) { /* private mode */ }
+  if (said) sayPlaces(said, 'ok');
+}
+function sayPlaces(text, how) {
+  $('places-result').className = 'result' + (how ? ' ' + how : '');
+  setText($('places-result'), text);
+}
+for (const name of PLACES) {
+  $('btn-pick-' + name).addEventListener('click', async () => {
+    const button = $('btn-pick-' + name);
+    button.disabled = true;
+    sayPlaces('Choose it in the window that opens.');
+    try {
+      const { path } = await api('/api/system/places/pick', { method: 'POST', body: { what: name } });
+      if (path) $('place-' + name).value = path;
+      sayPlaces(path && path !== _places[name] ? 'Press “Use these” to change it.' : '');
+    } catch (e) { sayPlaces(e.message, 'bad'); }
+    button.disabled = false;
+    button.focus();
+  });
+}
+$('places').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const body = { library: $('place-library').value, links: $('place-links').value, sure: false };
+  $('btn-places').disabled = true;
+  sayPlaces('');
+  try {
+    let done = await api('/api/system/places', { method: 'POST', body });
+    if (done.ask) {
+      const sure = await confirmDialog({
+        title: 'Start with an empty folder?',
+        body: `Multi-MP3 has no songs in that folder. Your ${plural(done.ask, 'playlist')} would stay in ${done.library}, and the next run would download everything again into the new folder. To take the songs along, choose Cancel, quit Multi-MP3, move everything in the old folder to the new one, the hidden folders too, and then change it here.`,
+        ok: 'Use the empty folder',
+      });
+      if (!sure) return;
+      done = await api('/api/system/places', { method: 'POST', body: { ...body, sure: true } });
+    }
+    if (!done.changed) { sayPlaces('Those are the ones in use.'); return; }
+    // Every tab shows something from there, so the page starts over
+    const said = `In use now. ${plural(done.playlists, 'playlist')} on record in that folder.${done.copied ? ' The links file is new, so your list was copied into it.' : ''}`;
+    try { sessionStorage.setItem('mm3-places', said); } catch (_) { /* private mode: it just doesn't say so */ }
+    location.reload();
+  } catch (e) { sayPlaces(e.message, 'bad'); }
+  finally { $('btn-places').disabled = false; }
+});
 // The key for a Shortcut on the iPhone (#309). The server keeps only its fingerprint
 let hasKey = false;
 function renderKey(k) {

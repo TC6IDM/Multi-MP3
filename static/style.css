@@ -679,6 +679,11 @@ p + .run-playlist:not(:first-child) { padding-top: 12px; }
 #app-how code { display: block; width: fit-content; margin-top: 6px; }
 .removed-folders { list-style: none; margin: 8px 0 0; padding: 0; }
 .removed-folders li { display: flex; gap: 8px 16px; flex-wrap: wrap; justify-content: space-between; max-width: 64ch; padding: 6px 0; }
+.places > label { display: block; margin-bottom: 6px; }
+.places .sys-actions { margin-bottom: 14px; }
+.places input { flex: 0 1 520px; min-width: 0; }
+.places .result { min-width: 0; overflow-wrap: anywhere; }     /* a path has no spaces to break at */
+.places input:read-only { color: var(--text-2); }
 .key-new { margin-bottom: 16px; }
 .key-new label { display: block; margin-bottom: 6px; }
 .key-new input { flex: 0 1 440px; min-width: 0; }

@@ -187,12 +187,13 @@ class Updater:
             hold()
         return self.run(output_dir, still, by_itself=True)
 
-    def watch(self, *args: Any) -> None:
+    def watch(self, where: Callable[[], Path], *args: Any) -> None:
+        """`where`: the folder with the songs, which can be another one by the next look (#348)."""
         def looking() -> None:
             while True:
                 time.sleep(LOOK_EVERY)
                 try:
-                    if self.look(*args):
+                    if self.look(where(), *args):
                         return
                 except Exception as e:
                     _logger.warning(f"⚠️ Couldn't look for a newer version: {e}")

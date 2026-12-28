@@ -71,8 +71,17 @@ class LastUse:
         return 0.0 if self.now else time.monotonic() - self.at
 
 
+_log: logging.Handler | None = None
+
+
 def log_to(path: Path) -> None:
-    """What would be in the window: uvicorn's messages, and a run's."""
+    """What would be in the window: uvicorn's messages, and a run's. Again with another path when the songs are
+    somewhere else (#348): Windows wouldn't let anybody delete the old folder while this file is open."""
+    global _log
+    if _log is not None:
+        logging.getLogger().removeHandler(_log)
+        _log.close()
+        _log = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         handler = logging.handlers.RotatingFileHandler(path, maxBytes=1_000_000, backupCount=1, encoding="utf-8")
@@ -80,6 +89,7 @@ def log_to(path: Path) -> None:
         return          # songs on a drive that isn't connected: the page opens all the same, and says so (#307)
     handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s"))
     logging.getLogger().addHandler(handler)
+    _log = handler
     logging.getLogger("uvicorn").propagate = True
 
 
@@ -106,6 +116,7 @@ def main() -> None:
     config = uvicorn.Config(used, host=args.host, port=args.port, timeout_graceful_shutdown=5,
                             access_log=False)
     log_to(web_file(web_app.DEFAULT_OUTPUT, LOG))
+    web_app.on_move = lambda: log_to(web_file(web_app.DEFAULT_OUTPUT, LOG))
     server = uvicorn.Server(config)
     threading.Thread(target=_quit_with_input, args=(server, _own_input()), name="quit", daemon=True).start()
     leaving = threading.Event()
@@ -116,7 +127,7 @@ def main() -> None:
 
         web_app.updater.tidy()
         web_app.updater.leave = leave
-        web_app.updater.watch(web_app.DEFAULT_OUTPUT, used.quiet_for, web_app.refuse_while_busy,
+        web_app.updater.watch(lambda: web_app.DEFAULT_OUTPUT, used.quiet_for, web_app.refuse_while_busy,
                               web_app.hold_for_update)
     server.run()
     if leaving.is_set():

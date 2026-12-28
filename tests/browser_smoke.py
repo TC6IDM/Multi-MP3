@@ -30,7 +30,8 @@ from pathlib import Path
 
 from playwright.sync_api import Page, Playwright, Route, sync_playwright
 
-MADE_UP = re.compile("/api/state/song/(name|link|again)$")      # some of their answers in here are failures, on purpose
+# Some of their answers in here are failures, on purpose
+MADE_UP = re.compile("/api/state/song/(name|link|again)$|/api/system/places$")
 
 
 def _to_check(playlist: str, title: str, artist: str, length: int,
@@ -863,6 +864,44 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
         problems.add("there is an update for the newest version")
     page.unroute("**/api/system/update-app")
     page.unroute("**/api/system/app*")
+    # Where the songs and the links file are (#348). Made up: this one is about to be used by all that follows
+    where = {"library": "C:\\Users\\zoe\\Documents\\" + "A long folder name " * 5 + "Multi-MP3", "why": "",
+             "links": "C:\\Users\\zoe\\links.txt", "can_pick": True}
+    asked: list[dict] = []
+
+    def places(route):
+        if route.request.method == "GET":
+            return route.fulfill(json=where)
+        asked.append(route.request.post_data_json)
+        if len(asked) == 1:
+            return route.fulfill(status=400, json={"detail": "That is only a part of a path: " + "D" * 90})
+        return route.fulfill(json={**where, "ask": 12} if not asked[-1]["sure"] else
+                             {**where, "changed": True, "copied": True, "playlists": 0})
+    page.route("**/api/system/places", places)
+    page.route("**/api/system/places/pick", lambda r: r.fulfill(json={"path": "D:\\Music"}))
+    visit(page, f"{base}/#system", TABS["system"], problems)
+    page.get_by_role("button", name="Browse for the songs folder").click()
+    page.get_by_text("Press “Use these” to change it.").wait_for()
+    if page.get_by_label("Songs folder", exact=True).input_value() != "D:\\Music":
+        problems.add("the folder that was chosen isn't filled in")
+    fits(page, problems)
+    page.get_by_role("button", name="Use these").click()
+    page.get_by_text("only a part of a path").wait_for()
+    fits(page, problems)
+    page.get_by_role("button", name="Use these").click()
+    page.get_by_text("Your 12 playlists would stay in").wait_for()
+    fits(page, problems)
+    page.get_by_role("button", name="Use the empty folder").click()
+    page.get_by_text("your list was copied into it").wait_for()
+    if [a["sure"] for a in asked] != [False, False, True] or asked[-1]["library"] != "D:\\Music":
+        problems.add(f"the folder is asked for like this: {asked}")
+    where.update(why="To change them, open this page on the computer Multi-MP3 runs on.", can_pick=False)
+    visit(page, f"{base}/#system", TABS["system"], problems)
+    page.get_by_text("To change them, open this page").wait_for()
+    if page.get_by_role("button", name="Use these").is_visible() or page.locator("#place-library").is_editable():
+        problems.add("the folder can be changed from another device")
+    page.unroute("**/api/system/places")
+    page.unroute("**/api/system/places/pick")
     # Only a Mac has the Music app's block (#338)
     assert page.locator("#music-app").is_hidden() or sys.platform == "darwin"
     told = {"can": True, "on": False, "running": False, "said": "", "error": ""}
