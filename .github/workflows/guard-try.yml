@@ -27,7 +27,7 @@ jobs:
         shell: powershell
         run: |
           # An ordinary account of its own, and a task to start it: "Start-Process -Credential" can't from a service
-          $pass = "Aa1!" + [guid]::NewGuid().ToString("N").Substring(0, 16)
+          $pass = "Aa1!" + [guid]::NewGuid().ToString("N").Substring(0, 10)
           net user plain $pass /add | Out-Null
           $here = "C:\try"; New-Item -ItemType Directory $here | Out-Null
           Copy-Item dist\Multi-MP3-setup.exe $here
