@@ -97,7 +97,19 @@ EOF
 fine "it updates itself"
 
 # New songs go into the Music app (#338). Asked from here and not by the app: nobody is there to
-# answer macOS's question whether the app may. A Mac that won't let us at all proves nothing either way.
+# answer macOS's question whether we may, so the answer is written down beforehand, as GitHub's own
+# image does for the Finder. A Mac that won't let us at all proves nothing either way.
+TCC="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+codesign -d -r- /System/Applications/Music.app 2>/dev/null | sed -n 's/^designated => //p' | csreq -r- -b "$RUNNER_TEMP/music.csreq" || true
+sqlite3 "$TCC" "select client, auth_value, indirect_object_identifier from access where service='kTCCServiceAppleEvents'" || true
+sqlite3 "$TCC" "create temp table t as select * from access where service='kTCCServiceAppleEvents' and auth_value=2 group by client;
+  update t set indirect_object_identifier='com.apple.Music', indirect_object_code_identity=readfile('$RUNNER_TEMP/music.csreq');
+  insert or replace into access select * from t;" || true
+osascript -e 'tell application "Music" to get version' > "$RUNNER_TEMP/music.txt" 2>&1 &
+ASKED=$!
+( sleep 90; kill "$ASKED" 2>/dev/null ) &
+wait "$ASKED" || echo "Music doesn't answer ($?)"
+cat "$RUNNER_TEMP/music.txt"
 cat > "$RUNNER_TEMP/music.py" <<'EOF'
 import os, pathlib, shutil, subprocess, sys
 sys.path.insert(0, os.getcwd())
