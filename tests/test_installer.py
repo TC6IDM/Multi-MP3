@@ -33,6 +33,11 @@ def test_a_change_to_anything_in_the_installer_is_released():
     assert {p for p in packed if not p.endswith(".ps1")} <= listed and "*.ps1" in listed
 
 
+def test_windows_lets_the_set_up_follow_its_own_folder_links():
+    # GitHub's Windows installs as an administrator, whose links are trusted: only the text shows it there (#344)
+    assert re.search(r"^RedirectionGuard=no$", ISS, re.M)
+
+
 def test_uninstalling_leaves_what_is_the_persons_own():
     deleted = re.findall(r'^Type: \w+; Name: "(.+?)"', ISS.split("[UninstallDelete]")[1], re.M)
     assert deleted and "{app}\\.venv" in deleted
