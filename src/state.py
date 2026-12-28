@@ -574,8 +574,9 @@ class PlaylistState:
             try:
                 write_safely(self.path, data)
             except OSError as e:
-                if not folder_is_there(self.root):
-                    raise UnreachableError(f"couldn't reach the folder with your songs ({self.root})") from e
+                # Not only "is the folder there": another worker can have made an empty one in
+                # its place since, and this said that the disk was full
+                self._must_be_there()
                 raise RecordSaveError(f"couldn't save the progress of {self.data.get('name') or self.key}: {e}") from e
             self.is_new = False
             self._saved_at = time.monotonic()
