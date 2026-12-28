@@ -101,7 +101,9 @@ jobs:
           path: dist/Multi-MP3-mac.dmg
           if-no-files-found: error
 
+  # After a merge after-release.yml does this instead: here it would keep the next release waiting (#350)
   mac:
+    if: github.event_name != 'push'
     needs: mac-build
     runs-on: macos-15
     timeout-minutes: 30
@@ -136,7 +138,8 @@ jobs:
   # The only two jobs in this repo that may write (tests/test_ci.py), and only one of them ever runs
   release:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish == 'Publish it when everything has been tried')
-    needs: [build, plain, mac, mac-intel, checks]
+    # Not for "mac": GitHub is short of Macs with Apple's chip, and releases sat waiting for hours (the owner, 2026-12-28, #350)
+    needs: [build, plain, mac-intel, checks]
     permissions:
       contents: write
     uses: ./.github/workflows/publish.yml

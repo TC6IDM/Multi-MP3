@@ -167,9 +167,9 @@ def test_an_outage_is_said_once_for_all_lanes(monkeypatch, caplog):
     _connection(monkeypatch, True)
     assert not internet.is_away() and internet.outage(stop) == ONLINE
     _connection(monkeypatch, False, False, True)
+    internet.patience = 60          # a slow Mac needed longer than 0.05 s to look twice
     assert internet.outage(stop) == BACK and "is back" in caplog.text
     _connection(monkeypatch, False)
-    internet.patience = 60
     threading.Timer(0.1, stop.set).start()
     began = time.monotonic()
     assert internet.outage(stop) == AWAY and time.monotonic() - began < 5       # Stop doesn't wait for it
