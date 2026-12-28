@@ -29,6 +29,7 @@ async function loadSystem(check) {
   loadLevelling();
   loadRemoved();
   loadSpace();
+  loadMusicApp();
   loadKey();
 }
 // The key for a Shortcut on the iPhone (#309). The server keeps only its fingerprint
@@ -84,10 +85,86 @@ $('btn-key-drop').addEventListener('click', async () => {
     $('btn-key-make').focus();          // the button that was pressed is gone
   } catch (e) { toast(e.message, 'bad'); }
 });
-// Is a newer Multi-MP3 out (#308)? It only tells: updating is up to the person
-async function loadApp() {
+// The Windows and the Mac app get a newer version themselves (#336): the app closes, and opens again as the new one
+let _updatingFrom = null;
+let _updateTimer = 0;
+async function followUpdate() {
+  clearTimeout(_updateTimer);
+  let a = null;
+  try { a = await api('/api/system/app'); } catch (e) { if (e.status) { _updatingFrom = null; loadApp(); return; } }   // no answer: it is closed just now
+  if (a && a.version !== _updatingFrom) { location.reload(); return; }
+  if (a && a.update.state === 'idle') { _updatingFrom = null; showUpdate(a); return; }
+  setText($('app-update-text'), a && a.update.state === 'fetching' ? 'Getting the new version…' : 'Putting it in place. This page comes back by itself, in a minute or two…');
+  _updateTimer = setTimeout(followUpdate, 2000);
+}
+function showUpdate(a) {
+  const { can, auto, error } = a.update;
+  const busy = _updatingFrom !== null;
+  $('btn-app-update').hidden = !can;
+  $('btn-app-update').disabled = busy;
+  setText($('btn-app-update'), `Download and install ${a.newest}`);
+  $('app-get').hidden = can && !error;
+  $('app-update-text').hidden = !can;
+  $('app-update-text').className = 'result' + (error && !busy ? ' bad' : '');
+  if (can && !busy) setText($('app-update-text'), error ? `The update didn’t work. ${error}` : auto ? 'It updates by itself when nothing is running and nobody is using it. Or do it now.' : '');
+}
+async function startUpdate() {
+  $('btn-app-update').disabled = true;
+  try {
+    _updatingFrom = (await api('/api/system/app')).version;
+    await api('/api/system/update-app', { method: 'POST' });
+    $('app-update-text').className = 'result';
+    announce('Updating');
+    followUpdate();
+  } catch (e) {
+    _updatingFrom = null;
+    $('btn-app-update').disabled = false;
+    toast(e.message, 'bad');
+  }
+}
+$('btn-app-update').addEventListener('click', startUpdate);
+// The same on every tab, until somebody puts it away: that version's stays away (#342)
+function showNewer(a) {
+  let away = '';
+  try { away = localStorage.getItem('mm3-not-now'); } catch (_) { /* private mode */ }
+  $('newer').hidden = a.state !== 'newer' || a.newest === away || _updatingFrom !== null;
+  if ($('newer').hidden) return;
+  const can = a.update.can && !a.update.error;
+  setText($('newer-what'), `Multi-MP3 ${a.newest} is out.`);
+  setText($('btn-newer'), can ? 'Download and install' : 'How to get it');
+  $('btn-newer').dataset.can = can ? '1' : '';
+  $('btn-newer-more').hidden = !can;
+  $('btn-newer-later').dataset.version = a.newest;
+}
+async function lookForNewer() {
+  try { showNewer(await api('/api/system/app')); } catch (_) { /* System says why */ }
+}
+$('btn-newer').addEventListener('click', () => {
+  const can = $('btn-newer').dataset.can;
+  $('newer').hidden = !!can;
+  selectTab('system', true);
+  if (can) startUpdate();
+});
+$('btn-newer-more').addEventListener('click', () => { selectTab('system', true); $('app-new').open = true; });
+$('btn-newer-later').addEventListener('click', () => {
+  try { localStorage.setItem('mm3-not-now', $('btn-newer-later').dataset.version); } catch (_) { /* private mode: until the page is closed */ }
+  $('newer').hidden = true;
+  document.querySelector('[role=tabpanel]:not([hidden])').focus();      // the button that was pressed is gone
+});
+async function checkForUpdates() {
+  const button = $('btn-app-check');
+  button.disabled = true;
+  setText($('app-text'), 'Asking GitHub…');
+  await loadApp(true);
+  button.disabled = false;
+}
+$('btn-app-check').addEventListener('click', checkForUpdates);
+// Is a newer Multi-MP3 out (#308)?
+async function loadApp(check) {
   let a;
-  try { a = await api('/api/system/app'); } catch (e) { setText($('app-text'), e.message); return; }
+  try { a = await api('/api/system/app' + (check ? '?check=true' : '')); } catch (e) { setText($('app-text'), e.message); return; }
+  $('btn-app-check').hidden = a.state === 'off';
+  showNewer(a);
   const looked = a.asked ? ` Last looked ${fmtWhen(a.asked)}.` : '';
   // Only the installer and the Mac app have their own number; another copy has the number of the code it is from
   const numbered = a.kind === 'installer' || a.kind === 'mac';
@@ -98,7 +175,7 @@ async function loadApp() {
     none: `${mine}. No version has been released on GitHub yet.${looked}`,
     unknown: `${mine}. GitHub couldn’t be asked if there is a newer one. Is the internet working?`,
     off: `${mine}. It doesn’t look for a newer one, because UPDATE_CHECK=0 is in .env.`,
-  }[a.state]);
+  }[a.state] + (check && a.answered === false && a.state !== 'unknown' ? ' GitHub couldn’t be asked just now. Is the internet working?' : ''));
   $('app-newer').hidden = a.state !== 'newer';
   if (a.state !== 'newer') return;
   $('app-new').hidden = !a.new.length;
@@ -110,10 +187,34 @@ async function loadApp() {
     docker: ['Run these in the app’s folder:', 'git pull', 'docker compose up -d --build web'],
     copy: ['Download the code from its page and put it over this copy.'],
   }[a.kind];
-  $('app-how').replaceChildren(how, ...commands.map(c => mk('code', '', c)));
+  showUpdate(a);
+  $('app-how').replaceChildren(...(a.update.can && !a.update.error ? [] : [how, ...commands.map(c => mk('code', '', c))]));
   $('app-get').href = a.url;
   setText($('app-get').lastElementChild, numbered ? `Get ${a.newest}` : `See ${a.newest} on GitHub`);
 }
+// New songs go into the Music app by themselves (#338). Only a Mac has the block
+let _musicTimer = 0;
+async function loadMusicApp() {
+  clearTimeout(_musicTimer);
+  let m;
+  try { m = await api('/api/system/music-app'); } catch (_) { return; }
+  renderMusicApp(m);
+}
+function renderMusicApp(m) {
+  $('music-app').hidden = !m.can;
+  setText($('btn-music-app'), m.on ? 'Stop doing this' : 'Do this from now on');
+  $('btn-music-app').dataset.on = m.on ? '1' : '';
+  $('music-app-result').className = 'result' + (m.running ? '' : m.error ? ' bad' : m.said && m.on ? ' ok' : '');
+  setText($('music-app-result'), m.running ? 'Putting the songs into Music… If macOS asks whether Multi-MP3 may control Music, allow it.' : m.error || (m.on ? m.said || 'On.' : ''));
+  if (m.running && !$('panel-system').hidden) _musicTimer = setTimeout(loadMusicApp, 2000);
+}
+$('btn-music-app').addEventListener('click', async () => {
+  const on = !$('btn-music-app').dataset.on;
+  try {
+    renderMusicApp(await api('/api/system/music-app', { method: 'POST', body: { on } }));
+    if (on) _musicTimer = setTimeout(loadMusicApp, 500);
+  } catch (e) { toast(e.message, 'bad'); }
+});
 // How much space everything uses (#310). A big library on a slow disk takes a while to count
 let _spaceTimer = 0;
 async function loadSpace(again) {

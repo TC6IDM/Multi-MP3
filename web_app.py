@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import secrets
+import sys
 import threading
 import time
 from collections import Counter
@@ -21,7 +22,7 @@ from typing import Any
 from urllib.parse import quote, quote_plus
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import (
@@ -45,6 +46,7 @@ from src import (
     listening,
     loudness,
     maintenance,
+    music_app,
     new_version,
     pins,
     playlist_page,
@@ -63,6 +65,7 @@ from src.job_manager import QUEUE_LIMIT, Job, JobManager, job_status
 from src.layout import ICONS_DIR, REMOVED_DIR, WEB_DIR, web_file
 from src.match import Want
 from src.models import CODE_FAILED, PROVIDERS
+from src.music_app import MusicApp
 from src.notify import configured, notify, ping, run_end, run_summary
 from src.page_files import PageFiles
 from src.preview import Preview
@@ -73,6 +76,7 @@ from src.state import DONE, FAILED, IGNORED, PENDING, UNAVAILABLE, PlaylistState
 from src.tools import deno_path, spotdl_command, use_own_tools
 from src.try_again import RefusedError, StillMissingError
 from src.unlevel import Unleveller, levelled
+from src.updater import Updater
 from src.utils import get_spotify_creds, provider_for
 from src.web_handler import SSELogHandler
 from src.web_input import (
@@ -88,6 +92,7 @@ from src.web_input import (
     SongChoice,
     SongLink,
     SongName,
+    Switch,
     Targets,
     say_what_is_wrong,
 )
@@ -106,6 +111,8 @@ SHUTDOWN_SECONDS = 45
 # The running job's thread, for a server that is closing to wait for.
 _job_thread: threading.Thread | None = None
 _unleveller = Unleveller()
+music = MusicApp()
+updater = Updater()                 # the Windows and the Mac app only: src/desktop.py says so
 _fetching = threading.Event()       # one song by itself, from its row (#41, #293)
 _closing = threading.Event()
 _totals_now: Callable[[], dict[str, int]] | None = None        # the running job's songs, counted
@@ -428,6 +435,8 @@ def _end_job(job: Job, exit_code: int, totals: dict[str, int], advice: list[str]
     # Last: it used to come first, and a slow ntfy server kept the page and the
     # next run waiting for it (#136).
     ping(end, logger)
+    if nxt is None:
+        music.start(DEFAULT_OUTPUT)
     # Python keeps every logger it ever made, and through its handler each one
     # kept its run's whole event log, tens of MB, until the server restarted (#149).
     for handler in list(logger.handlers):
@@ -446,6 +455,15 @@ def index():
 def show_listen():
     """Everything that is here, to play on a phone (#328)."""
     return render_template("listen.html", manifest="listen")       # added to a Home Screen, it opens here
+
+
+@app.get("/iphone", response_class=HTMLResponse)
+def show_iphone(request: Request, from_: str = Query("", alias="from")):
+    """How the songs get onto the phone (#343), from the computer they are on. Docker hides which
+    one that is, so there it is the one that looks."""
+    looks = "mac" if "Macintosh" in request.headers.get("user-agent", "") else "windows"
+    here = looks if maintenance.in_docker() else "mac" if sys.platform == "darwin" else "windows"
+    return render_template("iphone.html", mac=(from_ or here) == "mac", folder=_songs_folder())
 
 
 @app.get("/playlist/{name:path}", response_class=HTMLResponse)
@@ -950,6 +968,8 @@ def _refuse_beside_another() -> None:
 
 
 def _refuse_while_changing() -> None:
+    if updater.state == "installing":
+        raise HTTPException(status_code=409, detail="Multi-MP3 is being updated. It opens again in a minute or two.")
     if _updating.is_set():
         # A run that starts now would load a half-written yt-dlp
         raise HTTPException(status_code=409, detail="yt-dlp is being updated. Try again in a minute.")
@@ -1288,9 +1308,49 @@ def api_system(check: bool = False):
 
 
 @app.get("/api/system/app")
-def api_app():
-    """Is a newer Multi-MP3 out? Apart from the rest of System, which doesn't wait for GitHub."""
-    return new_version.look(DEFAULT_OUTPUT)
+def api_app(check: bool = False):
+    """Is a newer Multi-MP3 out? Apart from the rest of System, which doesn't wait for GitHub.
+    With `check` GitHub is asked now, and not what it said earlier today."""
+    return {**new_version.look(DEFAULT_OUTPUT, now=check), "update": updater.about()}
+
+
+@app.get("/api/system/music-app")
+def api_music_app():
+    """Does Apple's Music app on this Mac get the new songs (src/music_app.py)?"""
+    return music.about(DEFAULT_OUTPUT)
+
+
+@app.post("/api/system/music-app")
+def api_switch_music_app(body: Switch):
+    if not music_app.can():
+        raise HTTPException(status_code=409, detail="Only on a Mac: Multi-MP3 can't reach the Music app from here.")
+    try:
+        music.switch(DEFAULT_OUTPUT, body.on)
+    except OSError as e:
+        raise HTTPException(status_code=503, detail=f"That couldn't be saved: {e.strerror or e}") from e
+    music.start(DEFAULT_OUTPUT)
+    return music.about(DEFAULT_OUTPUT)
+
+
+def hold_for_update() -> None:
+    """Nothing is going on, and from here on nothing starts. Refuses otherwise."""
+    with _starting:
+        _refuse_while_running()
+        updater.state = "installing"
+
+
+def refuse_while_busy() -> None:
+    _refuse_while_running()
+
+
+@app.post("/api/system/update-app", status_code=202)
+def api_update_app():
+    """Get the newer version now (src/updater.py). The app closes and opens again."""
+    if not updater.can():
+        raise HTTPException(status_code=409, detail="This copy of Multi-MP3 doesn't update itself.")
+    _refuse_while_running()
+    threading.Thread(target=updater.run, args=(DEFAULT_OUTPUT, hold_for_update), name="update", daemon=True).start()
+    return updater.about()
 
 
 @app.post("/api/system/update-ytdlp")

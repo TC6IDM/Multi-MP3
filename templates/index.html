@@ -31,6 +31,15 @@
       <button id="btn-offline" class="btn btn-sm" type="button">Try now</button>
     </div>
   </div>
+  <div id="newer" class="offline newer" role="status" hidden>
+    <div>
+      <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+      <strong id="newer-what"></strong>
+      <button id="btn-newer" class="btn btn-sm btn-primary" type="button"></button>
+      <button id="btn-newer-more" class="btn btn-sm btn-ghost" type="button">What’s new</button>
+      <button id="btn-newer-later" class="btn btn-sm btn-ghost" type="button">Not now</button>
+    </div>
+  </div>
 </header>
 
 <div id="announcer" class="sr-only" role="status" aria-live="polite"></div>
@@ -161,6 +170,7 @@
       <p id="run-end-when" class="muted"></p>
     </div>
     <div id="run-end-actions" class="run-end-actions">
+      <a id="to-iphone" class="btn btn-ghost" href="/iphone"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg>Onto your iPhone</a>
       <button id="btn-show-failed" class="btn btn-ghost" type="button">Show failed</button>
       <button id="btn-retry-run" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Retry failed</button>
     </div>
@@ -207,6 +217,7 @@
     <label for="lib-show" class="sr-only">Show</label>
     <select id="lib-show"></select>
     <button id="btn-pick" class="btn btn-ghost" type="button" aria-pressed="false">Select</button>
+    <a class="btn btn-ghost" href="/iphone"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg>Onto your iPhone</a>
     <a id="lib-csv" class="btn btn-ghost" href="/api/library.csv" download><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>Save as spreadsheet</a>
   </div>
   <div id="file-list"><p class="empty">Loading…</p></div>
@@ -234,12 +245,14 @@
 
   <div class="sys-block">
     <h2>This app</h2>
-    <p id="app-text">Loading…</p>
+    <p id="app-text" role="status">Loading…</p>
     <div id="app-newer" hidden>
       <details id="app-new"><summary>What’s new</summary><ul></ul></details>
       <p>Your playlists, settings and music stay as they are when you update. <span id="app-how"></span></p>
-      <div class="sys-actions"><a id="app-get" class="btn" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><span></span></a></div>
+      <p id="app-update-text" hidden></p>
+      <div class="sys-actions"><button type="button" id="btn-app-update" class="btn btn-primary" hidden></button><a id="app-get" class="btn" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><span></span></a></div>
     </div>
+    <div class="sys-actions" style="margin-top:12px"><button id="btn-app-check" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>Check for updates</span></button></div>
   </div>
 
   <div class="sys-block">
@@ -248,7 +261,7 @@
     <div id="sys-health"></div>
     <dl id="sys-facts" class="facts"><dt>Loading…</dt><dd></dd></dl>
     <div class="sys-actions" style="margin-top:16px">
-      <button id="btn-check-update" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>Check for updates</button>
+      <button id="btn-check-update" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>Check for a newer yt-dlp</button>
       <button id="btn-update-ytdlp" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Update yt-dlp</button>
       <span id="update-result" class="result" role="status"></span>
     </div>
@@ -274,6 +287,15 @@
       <button id="btn-notify-permission" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg><span>Allow browser notifications</span></button>
       <button id="btn-test-notify" class="btn" type="button" aria-describedby="notify-result">Send a test message</button>
       <span id="notify-result" class="result" role="status"></span>
+    </div>
+  </div>
+
+  <div class="sys-block" id="music-app" hidden>
+    <h2>Music app</h2>
+    <p>After each run, put the new songs into the playlist of the same name in Apple’s Music app. When your iPhone syncs with this Mac, they go along. Music keeps a copy of its own of every song, so they take up their space twice.</p>
+    <div class="sys-actions">
+      <button id="btn-music-app" class="btn" type="button"></button>
+      <span id="music-app-result" class="result" role="status"></span>
     </div>
   </div>
 

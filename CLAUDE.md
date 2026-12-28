@@ -23,6 +23,7 @@ own save path (`src/links.py`, which preserves comments and blank lines).
 - **Every release works on Windows, on a Mac and on the web** (the page in a browser, also from Docker; the
   owner, 2026-12-28). `installer.yml` tries both apps on every PR that changes the app, runs `ci.yml`
   before it publishes, and publishes everything or nothing: never skip or loosen one to get a release out.
+  Only the owner may let one go out before the Macs have tried it, each time by hand ("Publish it now", #337).
   A feature that touches the system (icon, set-up, paths, scheduling) is built for all of them, or the PR
   says what one of them lacks.
 - Comments explain *why*, usually with the incident that forced the code
@@ -151,14 +152,16 @@ main.py / web_app.py
 | `src/web_progress.py` / `src/tui.py` | What a run reports as it goes (`DownloadProgress`): to the EventBus for the page, or the CLI's `--tui` bars. |
 | `src/web_handler.py` | A run's log lines, to its EventBus. |
 | `src/job_manager.py` | Singleton: current job, FIFO queue, cancel event, history. |
-| `setup.ps1` / `installer/` | Everything the app needs into its own folder (`.tools/`, both environments), and Inno Setup's wrapper around it for people without a terminal (#269). `installer.yml` builds, installs, updates and uninstalls it on a throwaway Windows, and after a merge into `main` its `release` job, the only one in the repo that may write, publishes it (#281). A new top-level file the app needs goes in `multi-mp3.iss` too (a test compares). Both propose `Documents\Multi-MP3` for the songs (`Music` where OneDrive has Documents); a set-up with a `.env` or a `downloads` folder keeps its own (#282). |
+| `setup.ps1` / `installer/` | Everything the app needs into its own folder (`.tools/`, both environments), and Inno Setup's wrapper around it for people without a terminal (#269). `installer.yml` builds, installs, updates and uninstalls it on a throwaway Windows, and after a merge into `main` it publishes both through `publish.yml`, the only job in the repo that may write (#281). The .dmg is made on an Intel Mac (`mac-build`): GitHub runs out of those with Apple's chip (#337). A new top-level file the app needs goes in `multi-mp3.iss` too (a test compares). Both propose `Documents\Multi-MP3` for the songs (`Music` where OneDrive has Documents); a set-up with a `.env` or a `downloads` folder keeps its own (#282). |
 | `setup.sh` / `mac/` | The same for a Mac. `main.swift` is the menu bar app (`tray.ps1` and the installer in one): it copies the code it carries to `~/Library/Application Support/Multi-MP3` and runs `setup.sh` there, because macOS runs a fresh download from a read-only place and an update replaces the app. `.mac-app` there holds the version that is set up. Songs go to `~/Music/Multi-MP3`, not Documents, which iCloud can have. `build.sh` makes the .dmg on macOS only; from Windows, WSL's `swiftc -typecheck` with xtool's macOS SDK checks the Swift. Signed ad hoc, so macOS wants "Open Anyway". A new top-level file goes in `FILES` in `build.sh` too. |
 | `src/desktop.py` | The server behind `tray.ps1`'s icon by the clock (#28) and the Mac's. Stops when its standard input closes: Windows can't send Ctrl-C to a program without a window. That input is kept from the programs it starts, which would hang on it. |
 | `src/site_guard.py` | Refuses requests from other websites (Origin) and under names that aren't ours (Host), and puts the security headers on every answer. A page's own `<script>` needs `nonce="{{ nonce }}"`, and inline `on…=` handlers don't run. |
 | `src/shortcut_key.py` | The key an iPhone Shortcut starts a run with (#309): `/api/shortcut` and nothing else, which `BasicAuth` lets through because it asks for the key itself. Only the key's hash is kept, in `.web/shortcut-key.json`. |
 | `src/web_input.py` | The size of a request (1 MB) and the shape of each JSON body; a wrong one gets a 422 in a sentence. |
 | `src/notify.py` | ntfy / Discord ping on run end (`NOTIFY_URL`). |
-| `src/new_version.py` | System's first block (#308): is a newer release out, and the titles of the PRs in it. Asks GitHub at most once a day. The number only counts in an installed copy, where `installer.yml` writes it; a checkout asks git, Docker and other copies go by the date of their files. |
+| `src/new_version.py` | System's first block (#308): is a newer release out, and the titles of the PRs in it. Asks GitHub at most once a day, or when somebody presses "Check for updates" (#342), and a newer one is a line at the top of every tab until "Not now" (`showNewer` in `system.js`). The number only counts in an installed copy, where `installer.yml` writes it; a checkout asks git, Docker and other copies go by the date of their files. |
+| `src/updater.py` | The Windows and the Mac app update themselves (#336): the file of the newest release, checked against GitHub's SHA-256, when nobody has used the page for half an hour (`LastUse` in `src/desktop.py`) or from System's button. The server then ends with `EXIT_CODE`, and `tray.ps1 -Install` or `main.swift`'s `takeOver` puts it in place. On a Mac only the code in Application Support is replaced, never the app in Applications, which macOS guards: a change to `main.swift` itself reaches people only with a new .dmg by hand. |
+| `src/music_app.py` | On a Mac, new songs go into the playlist of the same name in Apple's Music app (#338), after a run from the page and off until switched on (`.web/music-app.json`). By AppleScript, so macOS asks once. It only adds: `given` holds what went in, and what a person deletes there never comes back. Windows has nothing like it: Apple's app there can't be scripted. |
 | `src/space.py` | System's "Space" (#310): the size of songs, `_removed/`, `.partial/` and the rest. Counted by a thread and kept 10 minutes; the page shows the last count meanwhile. |
 | `src/removed.py` | System's "Removed songs" (#141): what is in `_removed/`, and deleting what left over N days ago. A stray counts from the day it was first seen there (`.cache/removed-seen.json`), never from its file date. |
 | `src/maintenance.py` | Versions, one-click yt-dlp update (pip, or uv in uv-built envs), cleanup. |
@@ -179,6 +182,7 @@ main.py / web_app.py
 | `templates/index.html` / `static/style.css` | The SPA's page and its single token-based stylesheet. |
 | `static/js/` | The page's scripts (vanilla JS, no build step), one per tab (#312): `helpers.js` (what Listen uses too), `common.js` (the tabs, the status at the top), `links.js`, `live.js` (`handleLiveEvent`), `library.js`, `history.js`, `system.js`, and `start.js`, which opens the page. Plain scripts that share their names and load in that order: at the top level a script can only use what an earlier one has. `playlist.js` is the playlist page's, and `listen.js` that of `/listen` (#328, `templates/listen.html`): one page whose views are hashes, so the music goes on; the drawings are in `design-archive/2026-12-27-listen/`. |
 | `src/page_files.py` | Serves those and the stylesheet from memory, as they were at the start, under an address with their fingerprint (`{{ own('js/links.js') }}`): a page never runs with a script of another version. So a change to them needs a restart, like one to a template. |
+| `templates/iphone.html` | `/iphone` (#343): the guide's steps from the songs to the phone, for Windows and for a Mac, without a script. A test compares what it says to press with `docs/getting-started.md`: change both. |
 | `templates/_*.html` | What the pages share: the start of the head, the icon sprite, the brand mark. |
 
 ### Event protocol (backend → UI)
@@ -458,6 +462,7 @@ README's table is written by `scripts/settings_table.py`: a new variable goes th
 | `AUDIO_QUALITY` / `AUDIO_FORMAT` | standard / m4a | `small`, `standard`, `best` (MP3 only); the map is `_QUALITY` in `src/settings.py`. Format: `mp3` or `m4a`, see below |
 | `LYRICS` | 1 | Look up lyrics on/off (`src/lyrics.py`) |
 | `UPDATE_CHECK` | 1 | Ask GitHub for a newer release (`src/new_version.py`) |
+| `AUTO_UPDATE` | 1 | The Windows and the Mac app install it by themselves (`src/updater.py`) |
 | `ACOUSTID_KEY` / `ACOUSTID_USER_KEY` | — | The application's key and the person's (`src/acoustid.py`). From 2027 AcoustID refuses a lookup without the second |
 | `LEVEL_VOLUME` / `LEVEL_TARGET_LUFS` / `LEVEL_WORKERS` | 1 / −14 / half the cores, ≤4 | Lossless volume levelling on/off, target (−30 to −5), parallel ffmpeg (1 to 16) |
 

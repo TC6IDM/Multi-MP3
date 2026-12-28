@@ -238,6 +238,9 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 .offline .icon { color: var(--warn); }
 .offline .muted { color: var(--text-2); }
 .offline .btn { margin-left: auto; }
+.newer .icon { color: var(--accent); }
+body:has(#panel-system:not([hidden])) .newer { display: none; }     /* it says so itself, at the top */
+.newer .btn + .btn { margin-left: 0; }
 
 /* ── Links ── */
 
@@ -456,7 +459,7 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
 .run-end h2 { margin-bottom: 2px; }
 .run-end p { font-size: 0.92rem; color: var(--text-2); text-wrap: pretty; }
 .run-end .muted { font-size: 0.85rem; color: var(--text-3); }
-.run-end-actions { display: flex; gap: 8px; }
+.run-end-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .lane + .lane { margin-top: 28px; }
 .lane-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding-bottom: 10px; border-bottom: 1px solid var(--line-strong); }
@@ -773,6 +776,27 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
 .filters button:hover { background: var(--hover); }
 .filters button[aria-pressed="true"] { background: var(--raised); color: var(--text); border-color: transparent; }
 .filters .num { font: inherit; }
+.filters a {
+  display: inline-flex; align-items: center; border: 1px solid var(--line-strong); border-radius: 999px; padding: 5px 12px;
+  color: var(--text-2); font: 600 0.88rem var(--font-ui); text-decoration: none;
+}
+.filters a:hover { background: var(--hover); }
+.filters a[aria-current] { background: var(--raised); color: var(--text); border-color: transparent; }
+
+/* ── Onto your iPhone ── */
+
+.guide .back { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9rem; margin-bottom: 10px; }
+.guide .filters { margin: 16px 0; }
+.guide :is(p, ol) { max-width: 68ch; margin: 10px 0; color: var(--text-2); }
+.guide .where { overflow-wrap: anywhere; }
+.guide section { margin-top: 32px; }
+.guide h2 { font-size: 1.2rem; }
+.guide ol { padding-left: 1.6em; }
+.guide li { padding-left: 4px; }
+.guide li + li { margin-top: 10px; }
+.guide strong { color: var(--text); font-weight: 600; }
+.guide summary { cursor: pointer; color: var(--text); }
+.guide .notice { color: var(--text); }
 .has-player ~ .toasts { bottom: var(--player-room); }
 main.has-player { padding-bottom: var(--player-room); --bar-room: var(--player-room); }
 .player {
@@ -909,6 +933,8 @@ html:has(.full[open]) { overflow: hidden; }
   main { padding-top: 24px; }
   .offline > div { flex-wrap: wrap; }
   .offline .muted { flex: 1 1 100%; order: 3; }
+  .newer strong { flex: 1 1 calc(100% - 40px); }
+  .newer .btn { margin-left: 0; }
   .steps { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .add-found.one { grid-template-columns: 56px minmax(0, 1fr); }
   .add-found .actions { grid-column: 1 / -1; }
@@ -1028,7 +1054,7 @@ html:has(.full[open]) { overflow: hidden; }
 }
 
 @media (pointer: coarse) {
-  .preview-row, .filters button { min-height: 44px; }
+  .preview-row, .filters :is(button, a) { min-height: 44px; }
   .btn, .tab, input[type="text"], input[type="search"], input[type="url"], .add-link textarea, select { min-height: 44px; }
   .add-link textarea { padding-block: 11px; }
   .run-old button { min-height: 44px; margin-block: -10px; }

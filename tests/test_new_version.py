@@ -82,6 +82,27 @@ def test_github_is_asked_once_a_day_and_told_nothing(tmp_path, github, monkeypat
     assert len(github.asked) == 2
 
 
+def test_the_button_asks_at_once_but_not_every_second(tmp_path, github, monkeypatch):
+    monkeypatch.setattr(web_app, "DEFAULT_OUTPUT", tmp_path)
+    client = TestClient(web_app.app, base_url="http://localhost")
+    github.answer = [release("2.1.1")]
+    assert client.get("/api/system/app").json()["state"] == "latest"
+    github.answer = [release("2.1.2")]
+    now = time.time()
+    monkeypatch.setattr(new_version.time, "time", lambda: now + 61)
+    assert client.get("/api/system/app").json()["state"] == "latest"
+    assert client.get("/api/system/app?check=true").json()["newest"] == "2.1.2"
+    client.get("/api/system/app?check=true")
+    assert len(github.asked) == 2
+    # Without an answer the next press asks again, and what was known stays
+    monkeypatch.setattr(new_version.time, "time", lambda: now + 200)
+    github.answer = URLError("no address")
+    for _ in range(2):
+        a = client.get("/api/system/app?check=true").json()
+        assert (a["state"], a["answered"]) == ("newer", False)
+    assert len(github.asked) == 4
+
+
 def test_switched_off_it_never_asks(tmp_path, github, monkeypatch):
     monkeypatch.setenv("UPDATE_CHECK", "0")
     assert new_version.look(tmp_path)["state"] == "off" and not github.asked

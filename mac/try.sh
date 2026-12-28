@@ -68,4 +68,45 @@ open_it
 cmp .env "$RUNNER_TEMP/env" || fail "an update keeps the settings"
 [ ! -e src/gone_in_the_new_version.py ] || fail "an update leaves no old code"
 fine "an update keeps what is the person's own"
+
+# It updates itself (#336): this same file, as if it were a newer version that has been fetched already
+mkdir -p update
+cp "$OLDPWD/$DMG" update/Multi-MP3-mac.dmg
+touch src/gone_in_the_new_version.py
+.venv/bin/python - "$MUSIC/.cache/releases.json" <<'EOF'
+import hashlib, json, pathlib, sys, time
+sha = hashlib.sha256(pathlib.Path("update/Multi-MP3-mac.dmg").read_bytes()).hexdigest()
+pathlib.Path(sys.argv[1]).write_text(json.dumps({"asked": time.time(), "answered": True, "releases": [
+    {"version": "99.0.0", "commit": "", "new": [], "at": 0, "files": {"Multi-MP3-mac.dmg": {"sha256": sha}}}]}))
+EOF
+APP_PID="$(pgrep -x Multi-MP3)"
+curl -fsS -X POST "$PAGE/api/system/update-app"
+for _ in $(seq 60); do if ! answers; then break; fi; sleep 0.5; done
+for _ in $(seq 300); do if answers; then break; fi; sleep 1; done
+answers || fail "it opens again after updating itself"
+curl -fsS "$PAGE/api/system/app" > "$RUNNER_TEMP/app.json"
+.venv/bin/python - "$RUNNER_TEMP/app.json" "$VERSION" <<'EOF' || fail "the update went well"
+import json, pathlib, sys
+app = json.loads(pathlib.Path(sys.argv[1]).read_text())
+assert app["version"] == sys.argv[2] and app["update"]["can"] and not app["update"]["error"], app
+EOF
+[ ! -e src/gone_in_the_new_version.py ] || fail "the new code is in place"
+[ "$(cat links.txt)" = "# mine" ] || fail "updating itself keeps the playlists"
+[ "$(cat .mac-app)" = "$VERSION" ] || fail "it knows which version it has now"
+[ "$(pgrep -x Multi-MP3)" = "$APP_PID" ] || fail "the icon stays"
+fine "it updates itself"
+
+# New songs go into the Music app (#338). Asked from here and not by the app: nobody is there to
+# answer macOS's question whether we may, so the answer is written down beforehand, as GitHub's own
+# image does for the Finder. A Mac that won't let us at all proves nothing either way.
+"$OLDPWD/mac/allow-music.sh"
+.venv/bin/python -X utf8 "$OLDPWD/mac/try_music.py" "$RUNNER_TEMP" "$SONG.m4a" &
+MUSIC_TRY=$!
+( sleep 240; kill "$MUSIC_TRY" 2>/dev/null ) &
+went=0; wait "$MUSIC_TRY" || went=$?
+case $went in
+  0) fine "new songs go into the Music app, once and in order" ;;
+  3|143) echo "NOT TRIED: this Mac doesn't let us control Music ($went)" ;;
+  *) fail "new songs go into the Music app" ;;
+esac
 stop_it

@@ -456,7 +456,10 @@ function showRunEnd(d) {
   setIcon($('run-end-icon'), STATES[runEnd.status].icon || 'stop');
   setText($('run-end-title'), title);
   setText($('run-end-text'), text);
-  $('run-end-actions').hidden = !(runEnd.counts || {}).failed;
+  const failed = !!(runEnd.counts || {}).failed;
+  for (const id of ['btn-show-failed', 'btn-retry-run']) $(id).hidden = !failed;
+  $('to-iphone').hidden = !['completed', 'partial'].includes(runEnd.status);
+  $('run-end-actions').hidden = !failed && $('to-iphone').hidden;
   renderRunEndTime();
 }
 function runEndWords({ status, counts }) {

@@ -151,6 +151,11 @@ async def say_what_is_wrong(_request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(status_code=422, content={"detail": detail})
 
 
+class Switch(BaseModel):
+    """Something on System that is on or off."""
+    on: bool
+
+
 class BodyLimit:
     """Refuses a body over MAX_BODY, or what `larger` allows this address.
     Pure ASGI, like the others: @app.middleware would stall the event stream."""

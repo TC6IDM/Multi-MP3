@@ -1,7 +1,8 @@
-"""Is there a newer Multi-MP3, and what is new in it (#308)? System only tells: updating is the person's own step.
+"""Is there a newer Multi-MP3, and what is new in it (#308)? Getting it is src/updater.py's.
 
-One request for GitHub's public list of releases, with the app's name and nothing else,
-when System is opened and at most once a day. UPDATE_CHECK=0 turns it off.
+One request for GitHub's public list of releases, with the app's name and nothing else, at most
+once a day: when the page is opened, and in the Windows and the Mac app also by itself. "Check for
+updates" asks at once (#342). UPDATE_CHECK=0 turns it off.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ RELEASES = "https://github.com/TC6IDM/Multi-MP3/releases"
 _LIST = "https://api.github.com/repos/TC6IDM/Multi-MP3/releases?per_page=30"
 A_DAY = 86400.0
 AN_HOUR = 3600.0        # after no answer at all, a laptop that was offline say
+A_MINUTE = 60.0         # for somebody who keeps pressing the button: GitHub answers an address 60 times an hour
 SHOWN = 30              # lines of what is new
 
 _VERSION = re.compile(r"v?(\d+(?:\.\d+){1,3})")
@@ -56,7 +58,9 @@ def _read(answer: Any) -> list[dict[str, Any]]:
                if by != "dependabot[bot]" and not _NOT_THE_APP.match(title)]
         # created_at is the date of the commit it was made from, not of the release
         found.append({"version": m[1], "commit": str(r.get("target_commitish") or ""), "new": new,
-                      "at": datetime.fromisoformat(str(r["created_at"])).timestamp()})
+                      "at": datetime.fromisoformat(str(r["created_at"])).timestamp(),
+                      "files": {str(a.get("name")): {"sha256": str(a["digest"])[7:]} for a in r.get("assets") or []
+                                if str(a.get("digest") or "").startswith("sha256:")}})
     return sorted(found, key=lambda r: _number(r["version"]), reverse=True)
 
 
@@ -66,13 +70,13 @@ def _ask() -> list[dict[str, Any]]:
         return _read(json.loads(r.read(5_000_000)))
 
 
-def releases(output_dir: Path) -> dict[str, Any]:
-    """What GitHub said last, asked again when that was a day ago: {asked, answered, releases}."""
+def releases(output_dir: Path, now: bool = False) -> dict[str, Any]:
+    """What GitHub said last, asked again when that was a day ago, or `now`: {asked, answered, releases}."""
     path = cache_file(output_dir, "releases.json")
     with _asking:           # two pages opened at once
         try:
             kept = json.loads(path.read_text(encoding="utf-8"))
-            wait = A_DAY if kept["answered"] else AN_HOUR
+            wait = (A_MINUTE if kept["answered"] else 0) if now else A_DAY if kept["answered"] else AN_HOUR
             if 0 <= time.time() - kept["asked"] < wait and isinstance(kept["releases"], list):
                 return dict(kept)
             before = kept["releases"]
@@ -132,15 +136,15 @@ def _has(how: str) -> Callable[[dict[str, Any]], bool]:
     return lambda r: bool(r["at"] <= written)
 
 
-def look(output_dir: Path) -> dict[str, Any]:
+def look(output_dir: Path, now: bool = False) -> dict[str, Any]:
     """For the page. `state`: off, unknown (GitHub couldn't be asked), none (no release yet), latest or newer."""
     how = kind()
     told: dict[str, Any] = {"version": __version__, "kind": how, "state": "off", "newest": None, "new": [],
                             "url": RELEASES}
     if not read_env("UPDATE_CHECK"):
         return told
-    kept = releases(output_dir)
-    told["asked"] = kept["asked"]
+    kept = releases(output_dir, now)
+    told["asked"], told["answered"] = kept["asked"], kept["answered"]
     out = kept["releases"]
     if not out:
         return {**told, "state": "none" if kept["answered"] else "unknown"}
