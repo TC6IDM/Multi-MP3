@@ -4,6 +4,7 @@
   "prefix": "mmp",
   "design": true,
   "research": true,
+  "designParts": true,
   "syncedAt": "2026-12-28",
   "files": {
     ".claude/skills/mmp-issues/blocked-sheet.mjs": "6fc2106e8f2ce305",
@@ -64,6 +65,17 @@
     ".claude/skills/mmp-visual-redesign/scripts/replace.cjs": "6f6e6ea92600590a",
     ".claude/skills/mmp-visual-redesign/SKILL.md": "e91806ce913877c3",
     ".claude/skills/mmp-research/research.mjs": "52fc306a5c94035b",
-    ".claude/skills/mmp-research/SKILL.md": "d7cca75f247d2e78"
+    ".claude/skills/mmp-research/SKILL.md": "d7cca75f247d2e78",
+    ".claude/skills/mmp-design-parts/LICENSE": "e1f1fdcdb6687e1f",
+    ".claude/skills/mmp-design-parts/references/footers.md": "08bc382bf9f54744",
+    ".claude/skills/mmp-design-parts/references/hero-and-media.md": "a0996a3b01cf2715",
+    ".claude/skills/mmp-design-parts/references/nav.md": "66b1db7051d49d6f",
+    ".claude/skills/mmp-design-parts/references/palette-and-type.md": "4817339417a1caee",
+    ".claude/skills/mmp-design-parts/references/playful.md": "624db2c8f597f929",
+    ".claude/skills/mmp-design-parts/references/study.md": "7e221a232e8b682c",
+    ".claude/skills/mmp-design-parts/references/svg-and-motion.md": "b62f59bb34b05f0f",
+    ".claude/skills/mmp-design-parts/references/system.md": "8c0bc651bc100140",
+    ".claude/skills/mmp-design-parts/references/voice.md": "7cad37cfe0a0de8e",
+    ".claude/skills/mmp-design-parts/SKILL.md": "020123f15cba253c"
   }
 }
