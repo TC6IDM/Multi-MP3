@@ -173,3 +173,4 @@ export function boardFields(labels) {
   };
 }
 export const RESEARCH_SKILL = true;                             // true: every sync brings the overnight research skill (paced by the 5-hour limit, files findings as issues awaiting a decision)
+export const DESIGN_PARTS_SKILL = true;                           // true: every sync brings design-parts (parts to pick from, and studying a design you admire)
