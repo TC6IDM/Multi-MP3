@@ -18,10 +18,11 @@ jobs:
       - name: Build
         shell: powershell
         run: |
-          (Get-Content installer/multi-mp3.iss -Raw) -replace 'RedirectionGuard=no', 'RedirectionGuard=${{ matrix.guard }}' | Set-Content installer/multi-mp3.iss
+          (Get-Content installer/multi-mp3.iss -Raw -Encoding UTF8) -replace 'RedirectionGuard=no', 'RedirectionGuard=${{ matrix.guard }}' | Set-Content installer/multi-mp3.iss -Encoding UTF8
           Select-String -Path installer/multi-mp3.iss -Pattern '^RedirectionGuard'
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DVersion=9.9.9 installer/multi-mp3.iss | Select-Object -First 3
-          (Get-Item "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe").VersionInfo.FileVersion
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DVersion=9.9.9 installer/multi-mp3.iss > iscc.txt
+          if ($LASTEXITCODE) { Get-Content iscc.txt -Tail 15; exit 1 }
+          Select-String -Path iscc.txt -Pattern "version" | Select-Object -ExpandProperty Line
       - name: Install without administrator rights
         shell: powershell
         run: |
