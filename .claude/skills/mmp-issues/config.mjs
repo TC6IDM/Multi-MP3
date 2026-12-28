@@ -33,7 +33,8 @@ export const GUARD_DENY = [
 // false: only main, upstream and a sprint's strays ask; the owner's yes in chat plus allow rules cover the rest.
 export const GUARD_ASK_ALWAYS = true;
 
-export const DESIGN = false;                                    // true: every sync brings the visual-redesign method
+export const DESIGN = true;                                     // true: every sync brings the visual-redesign method
+// No phone app and no second language here: these four were switched on once with everything else (#190)
 export const IOS_WINDOWS = false;                               // true: every sync brings the iOS-on-Windows skill (build an iOS app with no Mac)
 export const ANDROID_MAC = false;                               // true: the Android-on-a-Mac skill (set up, build and run in the emulator)
 export const STORE_COMPLIANCE = false;                          // true: the App Store and Google Play checklists, with their checker agent
@@ -45,9 +46,9 @@ export const LOCALES_SKILL = false;                             // true: the tra
 // Windows paths: the sprint runs these through cmd.exe, in the checkout that has the .venv.
 const PY_FILES = String.raw`\.py$|^pyproject\.toml$|^uv\.lock$`;
 export const CHECKS = [
-  { name: 'tests', paths: String.raw`\.py$|^pyproject\.toml$|^uv\.lock$|^templates/|^static/`, run: String.raw`.venv\Scripts\python -m pytest -q`, minutes: 5 },
-  { name: 'ruff', paths: PY_FILES, run: String.raw`.venv\Scripts\python -m ruff check src/ main.py web_app.py tests/`, minutes: 2 },
-  { name: 'mypy', paths: PY_FILES, run: String.raw`.venv\Scripts\python -m mypy src/ main.py web_app.py --ignore-missing-imports`, minutes: 5 },
+  { name: 'tests', paths: String.raw`\.py$|^pyproject\.toml$|^uv\.lock$|^templates/|^static/`, run: String.raw`.venv\Scripts\python scripts/check.py tests`, minutes: 5 },
+  { name: 'ruff', paths: PY_FILES, run: String.raw`.venv\Scripts\python scripts/check.py lint`, minutes: 2 },
+  { name: 'mypy', paths: PY_FILES, run: String.raw`.venv\Scripts\python scripts/check.py types`, minutes: 5 },
 ];
 // The label `finish --needs-device` (or --needs-live) puts on the issue, so the owed check is found after the merge;
 // `work.mjs device-pass N` swaps it for the second. null: no label.

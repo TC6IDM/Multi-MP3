@@ -5,7 +5,9 @@ import threading
 import time
 from pathlib import Path
 
-from src.job_manager import HISTORY_LIMIT, Job, JobManager
+from src.job_manager import FINISHED, HISTORY_LIMIT, INTERRUPTED, Job, JobManager, job_status
+from src.models import CODE_CANCELLED, CODE_FAILED, CODE_OK, CODE_PARTIAL
+from src.notify import run_summary
 
 
 def test_second_job_is_queued_then_promoted():
@@ -16,7 +18,7 @@ def test_second_job_is_queued_then_promoted():
     assert mgr.queue_position(second.job_id) == 1
     assert mgr.start_next() is None             # still busy
 
-    mgr.complete_job(0)
+    mgr.complete_job(mgr.current_job_id, 0)
     nxt = mgr.start_next()
     assert nxt is not None and nxt.job_id == second.job_id and nxt.status == "running"
 
@@ -34,16 +36,41 @@ def test_cancelling_the_running_job_keeps_it_current_until_it_stops():
     job = mgr.create_job(["a"], ["soundcloud"])
     mgr.cancel_job(job.job_id)
     assert job.status == "cancelling" and mgr.is_running()
-    mgr.complete_job(3, {"done": 1, "pending": 2, "total": 3})
+    mgr.complete_job(mgr.current_job_id, 3, {"done": 1, "pending": 2, "total": 3})
     assert job.status == "cancelled" and not mgr.is_running()
-    assert (job.done, job.pending, job.missing_tracks) == (1, 2, 2)
+    assert (job.done, job.pending) == (1, 2)
+
+
+def test_stop_pauses_the_queue():
+    # Stop is pressed to take the load off a provider: the next run used to begin at once.
+    mgr = JobManager()
+    first, second, third = (mgr.create_job([n], ["soundcloud"]) for n in "abc")
+    assert not mgr.queue_paused
+    mgr.cancel_job(first.job_id)
+    mgr.complete_job(first.job_id, CODE_CANCELLED)
+    assert mgr.start_next() is None and mgr.queue_paused
+    assert mgr.resume_queue(third.job_id) is third and not mgr.queue_paused      # the one asked for goes first
+    assert mgr.resume_queue() is None                                            # busy
+    mgr.complete_job(third.job_id, CODE_OK)
+    assert mgr.start_next() is second
+
+
+def test_a_new_run_lets_a_paused_queue_go_on():
+    mgr = JobManager()
+    first, second = (mgr.create_job([n], ["soundcloud"]) for n in "ab")
+    mgr.cancel_job(first.job_id)
+    mgr.complete_job(first.job_id, CODE_CANCELLED)
+    new = mgr.create_job(["c"], ["soundcloud"])
+    assert new.status == "running"
+    mgr.complete_job(new.job_id, CODE_OK)
+    assert mgr.start_next() is second
 
 
 def test_partial_status_and_history_reload(tmp_path):
     mgr = JobManager()
     mgr.set_history_path(tmp_path / "jobs.json")
     job = mgr.create_job(["a"], ["spotify"])
-    mgr.complete_job(2, {"done": 5, "failed": 1, "total": 6})
+    mgr.complete_job(mgr.current_job_id, 2, {"done": 5, "failed": 1, "total": 6})
     assert job.status == "partial"
 
     JobManager._instance = None
@@ -53,16 +80,76 @@ def test_partial_status_and_history_reload(tmp_path):
     assert saved["status"] == "partial" and saved["failed"] == 1
 
 
-def test_jobs_left_running_by_a_dead_server_load_as_cancelled(tmp_path):
+def test_jobs_a_dead_server_left_are_in_the_history(tmp_path):
+    # They were saved only when some other job ended, so a restart in the middle
+    # of a run left no trace of it, or of what was queued behind it.
     mgr = JobManager()
     mgr.set_history_path(tmp_path / "jobs.json")
-    mgr.create_job(["a"], ["spotify"])
-    mgr._save_history()
+    first, second, third = (mgr.create_job([n], ["spotify"]) for n in "abc")
+    mgr.complete_job(first.job_id, CODE_OK)
+    mgr.start_next()
+    on_disk = {j["job_id"]: j["status"] for j in json.loads((tmp_path / "jobs.json").read_text(encoding="utf-8"))}
+    assert on_disk == {first.job_id: "completed", second.job_id: "running", third.job_id: "queued"}
 
-    JobManager._instance = None
-    reloaded = JobManager()
-    reloaded.set_history_path(tmp_path / "jobs.json")
-    assert reloaded.get_jobs()[0]["status"] == "cancelled"
+    for _ in range(2):          # and the restart after that changes nothing
+        JobManager._instance = None
+        reloaded = JobManager()
+        reloaded.set_history_path(tmp_path / "jobs.json")
+        assert {j["job_id"]: j["status"] for j in reloaded.get_jobs()} == {
+            first.job_id: "completed", second.job_id: INTERRUPTED, third.job_id: INTERRUPTED}
+        assert not reloaded.is_running() and reloaded.queued() == []
+        reloaded._save_history()
+
+
+def test_the_last_run_that_ended():
+    mgr = JobManager()
+    assert mgr.last_ended() is None
+    first = mgr.create_job(["a"], ["soundcloud"])
+    dropped = mgr.create_job(["b"], ["soundcloud"])
+    assert mgr.last_ended() is None                 # one runs, one waits
+    assert mgr.cancel_job(dropped.job_id)
+    assert mgr.last_ended() is None                 # it never ran
+    mgr.complete_job(first.job_id, 2, {"done": 1, "failed": 1, "total": 2})
+    assert mgr.last_ended() is first
+
+
+def test_unavailable_tracks_are_kept_and_said():
+    counts = {"done": 130, "unavailable": 7, "total": 137, "new": 4}
+    mgr = JobManager()
+    job = mgr.create_job(["a"], ["soundcloud"])
+    mgr.complete_job(mgr.current_job_id, 0, counts)
+    assert (job.status, job.unavailable) == ("completed", 7)
+    assert (job.to_dict()["unavailable"], job.to_dict()["new"]) == (7, 4)     # what History is sent
+    assert run_summary("completed", counts) == ("Multi-MP3: all done", "130/137 tracks downloaded · 7 unavailable")
+    assert run_summary("partial", {"done": 1, "failed": 1, "total": 2})[1] == "1/2 tracks downloaded · 1 failed"
+
+
+def test_every_exit_code_has_its_word():
+    assert [job_status(c) for c in (CODE_OK, CODE_PARTIAL, CODE_FAILED, CODE_CANCELLED)] == list(FINISHED)
+    assert job_status(CODE_PARTIAL, cancelled=True) == "cancelled"
+    assert job_status(CODE_OK, cancelled=True) == "completed"      # Stop came when there was nothing left to stop
+    assert job_status(99) == "failed"
+
+
+def test_only_the_current_job_can_be_completed():
+    # It used to take no id and close whichever job was current.
+    mgr = JobManager()
+    first, second = mgr.create_job(["a"], ["soundcloud"]), mgr.create_job(["b"], ["soundcloud"])
+    assert mgr.complete_job(second.job_id, CODE_OK) is None
+    assert (first.status, second.status) == ("running", "queued")
+    assert mgr.complete_job(first.job_id, CODE_OK) is first
+
+
+def test_a_job_is_set_up_before_it_says_running():
+    # The event log was made after the status changed, and a page that polled
+    # in between was told the stream was gone.
+    seen = []
+    mgr = JobManager()
+    first = mgr.create_job(["a"], ["soundcloud"], on_start=lambda j: seen.append((j.job_id, j.status)))
+    second = mgr.create_job(["b"], ["soundcloud"], on_start=lambda j: seen.append((j.job_id, j.status)))
+    mgr.complete_job(first.job_id, CODE_OK)
+    mgr.start_next(on_start=lambda j: seen.append((j.job_id, j.status)))
+    assert seen == [(first.job_id, "queued"), (second.job_id, "queued")]
 
 
 def test_corrupt_history_is_kept_as_bad_and_loads_empty(tmp_path, caplog):
@@ -113,7 +200,7 @@ def test_history_saves_are_serialized_and_atomic(tmp_path, monkeypatch):
         replaced.append((Path(src).name, Path(dst).name))
         return real_replace(src, dst, *args, **kwargs)
 
-    monkeypatch.setattr("src.loudness.os.replace", spy_replace)
+    monkeypatch.setattr("src.songfile.os.replace", spy_replace)
 
     threads = [threading.Thread(target=mgr._save_history) for _ in range(2)]
     for t in threads:
@@ -140,8 +227,8 @@ def test_a_save_waits_for_a_file_something_has_open(tmp_path, monkeypatch):
             raise refusals.pop()
         real_replace(src, dst)
 
-    monkeypatch.setattr("src.loudness.os.replace", busy_once)
-    monkeypatch.setattr("src.loudness.time.sleep", lambda s: None)
+    monkeypatch.setattr("src.songfile.os.replace", busy_once)
+    monkeypatch.setattr("src.songfile.time.sleep", lambda s: None)
     mgr._save_history()
     assert [j["job_id"] for j in json.loads((tmp_path / "jobs.json").read_text(encoding="utf-8"))] == ["a"]
 

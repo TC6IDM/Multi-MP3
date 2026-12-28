@@ -1,0 +1,39 @@
+{# What every page's <head> starts with. The title is the page's own. #}
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236fdae6' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3'/%3E%3C/svg%3E">
+{# Edge, Chrome and iPhones can install the page as an app (#28). With a login set, the manifest needs it too. #}
+<link rel="manifest" href="/static/{{ manifest|default('manifest') }}.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<link rel="preload" href="/static/fonts/bricolage-grotesque-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="theme-color" content="#141210">
+<script nonce="{{ nonce }}">
+// Light, dark, or as the device is set (#302). Before the stylesheet, so no page is ever drawn
+// in the other one first. The two colours are style.css's --bg, for the browser's own bar.
+const deviceIsLight = matchMedia('(prefers-color-scheme: light)');
+function themeChoice() {
+  let saved;
+  try { saved = localStorage.getItem('mm3-theme'); } catch (_) { /* private mode */ }
+  return ['light', 'dark'].includes(saved) ? saved : 'auto';
+}
+function showTheme(choice) {
+  const theme = choice !== 'auto' ? choice : deviceIsLight.matches ? 'light' : 'dark';
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name=theme-color]').content = theme === 'light' ? '#f8f6f4' : '#141210';
+}
+showTheme(themeChoice());
+deviceIsLight.addEventListener('change', () => showTheme(themeChoice()));
+addEventListener('storage', e => { if (e.key === 'mm3-theme') showTheme(themeChoice()); });      // chosen in another tab
+// The app was updated between this page and its script (src/page_files.py): load both again, but
+// not over and over when something else is wrong
+addEventListener('error', e => {
+  if (!(e.target instanceof HTMLScriptElement)) return;
+  try {
+    if (Date.now() - Number(sessionStorage.getItem('mm3-again')) < 60000) return;
+    sessionStorage.setItem('mm3-again', Date.now());
+  } catch (_) { return; }
+  location.reload();
+}, true);
+</script>
+<link rel="stylesheet" href="{{ own('style.css') }}">

@@ -1,0 +1,282 @@
+// The System tab: versions, light or dark, the iPhone's key, space, removed songs and the rest.
+'use strict';
+
+// ── System ──────────────────────────────────────────────────────────────
+
+async function loadSystem(check) {
+  loadApp();
+  let v;
+  try { v = await api('/api/system' + (check ? '?check=1' : '')); } catch (e) { toast(e.message, 'bad'); return; }
+  const dl = $('sys-facts');
+  dl.textContent = '';
+  const fact = (k, val) => { dl.appendChild(mk('dt', '', k)); dl.appendChild(mk('dd', 'num', val)); };
+  fact('Songs are saved in', v.songs_folder);
+  let yt = v.yt_dlp || '—';
+  if (v.restart_required) yt += ` (running ${v.yt_dlp_loaded} until the app restarts)`;
+  if (v.ytdlp_days) yt += `, ${v.ytdlp_days} days old`;
+  if (v.yt_dlp_latest) yt += v.yt_dlp_latest === v.yt_dlp ? ' — up to date' : ` — ${v.yt_dlp_latest} available`;
+  fact('yt-dlp', yt);
+  fact('spotdl', v.spotdl ? `${v.spotdl} (its yt-dlp: ${v.spotdl_yt_dlp || '—'})` : (v.spotdl_found ? 'found' : 'not installed'));
+  fact('deno', v.deno || 'not found');
+  fact('ffmpeg', v.ffmpeg ? 'found' : 'not found');
+  fact('Volume levelling', v.level && v.level.enabled
+    ? `On · ${String(v.level.target_lufs).replace('-', '−')} LUFS, lossless`
+    : 'Off');
+  for (const [name, text] of Object.entries(v.settings || {})) fact(name, text);
+  fact('Python', v.python);
+  showNotices($('sys-health'), v.notices);
+  renderNotifyButton();
+  loadLevelling();
+  loadRemoved();
+  loadSpace();
+  loadKey();
+}
+// The key for a Shortcut on the iPhone (#309). The server keeps only its fingerprint
+let hasKey = false;
+function renderKey(k) {
+  hasKey = !!k.made;
+  setText($('key-text'), !hasKey ? 'There is no key now.'
+    : `There is a key, made ${fmtWhen(k.made)}. ${k.used ? `Last used ${fmtWhen(k.used)}.` : 'It hasn’t been used yet.'}`);
+  setText($('btn-key-make'), hasKey ? 'Make a new key' : 'Make a key');
+  $('btn-key-drop').hidden = !hasKey;
+}
+async function loadKey() {
+  try { renderKey(await api('/api/system/shortcut')); } catch (e) { setText($('key-text'), e.message); }
+}
+function showKey(key, address) {
+  $('key-value').value = key || '';
+  $('key-new').hidden = !key;
+  const here = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  setText($('key-address'), here
+    ? `The address for the Shortcut is the one your phone opens this page with, and then ${address}. “localhost” only works on this computer.`
+    : `The address for the Shortcut: ${location.origin}${address}`);
+}
+$('btn-key-make').addEventListener('click', async () => {
+  if (hasKey && !await confirmDialog({
+    title: 'Make a new key?', body: 'The one you have stops working at once. Put the new one in your Shortcut.', ok: 'Make a new key',
+  })) return;
+  setText($('key-result'), '');
+  try {
+    const k = await api('/api/system/shortcut', { method: 'POST' });
+    renderKey(k);
+    showKey(k.key, k.address);
+    $('key-value').focus();
+    $('key-value').select();
+  } catch (e) { toast(e.message, 'bad'); }
+});
+$('btn-key-copy').addEventListener('click', async () => {
+  const field = $('key-value');
+  field.focus();
+  field.select();
+  // A page over plain http, from another device, may not use the clipboard
+  let done = false;
+  try { await navigator.clipboard.writeText(field.value); done = true; } catch (_) { /* said below */ }
+  $('key-result').className = 'result' + (done ? ' ok' : '');
+  setText($('key-result'), done ? 'Copied.' : 'The key is selected: copy it from there.');
+});
+$('btn-key-drop').addEventListener('click', async () => {
+  if (!await confirmDialog({ title: 'Take the key back?', body: 'Your Shortcut can’t start a run any more. You can make a new key whenever you like.', ok: 'Take it back' })) return;
+  try {
+    renderKey(await api('/api/system/shortcut', { method: 'DELETE' }));
+    showKey('', '');
+    $('key-result').className = 'result ok';
+    setText($('key-result'), 'The key doesn’t work any more.');
+    $('btn-key-make').focus();          // the button that was pressed is gone
+  } catch (e) { toast(e.message, 'bad'); }
+});
+// Is a newer Multi-MP3 out (#308)? It only tells: updating is up to the person
+async function loadApp() {
+  let a;
+  try { a = await api('/api/system/app'); } catch (e) { setText($('app-text'), e.message); return; }
+  const looked = a.asked ? ` Last looked ${fmtWhen(a.asked)}.` : '';
+  // Only the installer writes its number into the app; another copy has the number of the code it is from
+  const mine = a.kind === 'installer' ? `Version ${a.version}` : a.state === 'latest' ? `Version ${a.newest}, or later` : `Version ${a.version}, or a little later`;
+  setText($('app-text'), {
+    newer: a.kind === 'installer' ? `Version ${a.newest} is out. You have ${a.version}.` : `Version ${a.newest} is out, and this copy is older.`,
+    latest: `${mine}. There is nothing newer.${looked}`,
+    none: `${mine}. No version has been released on GitHub yet.${looked}`,
+    unknown: `${mine}. GitHub couldn’t be asked if there is a newer one. Is the internet working?`,
+    off: `${mine}. It doesn’t look for a newer one, because UPDATE_CHECK=0 is in .env.`,
+  }[a.state]);
+  $('app-newer').hidden = a.state !== 'newer';
+  if (a.state !== 'newer') return;
+  $('app-new').hidden = !a.new.length;
+  $('app-new').querySelector('ul').replaceChildren(...a.new.map(line => mk('li', '', line)));
+  const [how, ...commands] = {
+    installer: ['Get Multi-MP3-setup.exe from its page and open it.'],
+    git: ['Close the app and run these in its folder:', 'git pull', 'uv sync --extra web'],
+    docker: ['Run these in the app’s folder:', 'git pull', 'docker compose up -d --build web'],
+    copy: ['Download the code from its page and put it over this copy.'],
+  }[a.kind];
+  $('app-how').replaceChildren(how, ...commands.map(c => mk('code', '', c)));
+  $('app-get').href = a.url;
+  setText($('app-get').lastElementChild, a.kind === 'installer' ? `Get ${a.newest}` : `See ${a.newest} on GitHub`);
+}
+// How much space everything uses (#310). A big library on a slow disk takes a while to count
+let _spaceTimer = 0;
+async function loadSpace(again) {
+  clearTimeout(_spaceTimer);
+  let s;
+  try { s = await api('/api/system/space' + (again ? '?again=true' : '')); } catch (e) { setText($('space-text'), e.message); return; }
+  if (s.counting && !$('panel-system').hidden) _spaceTimer = setTimeout(loadSpace, 1500);
+  setText($('space-text'), s.counting ? 'Counting…' : 'What is in the songs’ folder. Removed songs and Housekeeping, below, can make room.');
+  const size = n => n && n < 1024 ** 2 ? 'under 1 MB' : fmtBytes(n);
+  const rows = !s.sizes ? [] : [['Songs', s.sizes.songs], ['Removed songs', s.sizes.removed],
+    ['Unfinished downloads', s.sizes.unfinished], ['Covers, records and caches', s.sizes.own]];
+  if (s.free !== null) rows.push(['Free on this disk', s.free]);
+  $('space-facts').replaceChildren(...rows.flatMap(([what, n]) => [mk('dt', '', what), mk('dd', 'num', size(n))]));
+  $('space-facts').hidden = !rows.length;
+}
+// Songs that left their playlists: how many, where, and which can go (#141)
+let removedSongs = null;
+async function loadRemoved() {
+  try { removedSongs = await api('/api/system/removed'); } catch (e) { setText($('removed-text'), e.message); return; }
+  const r = removedSongs;
+  setText($('removed-text'), r.songs
+    ? `${plural(r.songs, 'song')} (${fmtBytes(r.bytes)}) that left their playlists are kept in _removed, in the songs’ folder. A song that is added to its playlist again comes back from there.`
+    : 'Songs that leave a playlist are kept in _removed, in the songs’ folder, not deleted. There are none now.');
+  $('removed-some').hidden = !r.songs;
+  $('removed-folders').replaceChildren(...r.folders.map(f => {
+    const li = mk('li');
+    const at = f.name === '.' ? mk('span', '', '_removed') : mk('a', '', f.name);
+    if (f.name !== '.') at.href = '/playlist/' + encodeURIComponent('_removed/' + f.name);
+    li.append(at, mk('span', 'muted', `${plural(f.songs, 'song')} · ${fmtBytes(f.bytes)}`));
+    return li;
+  }));
+  renderRemovedAge();
+}
+function removedAge() { return document.querySelector('input[name="removed-age"]:checked'); }
+function renderRemovedAge() {
+  const old = removedSongs.older[removedAge().value];
+  setText($('btn-empty-removed').lastChild, old.songs ? `Delete ${plural(old.songs, 'song')}` : 'None that old');
+  $('btn-empty-removed').disabled = !old.songs;
+}
+document.querySelectorAll('input[name="removed-age"]').forEach(r => r.addEventListener('change', renderRemovedAge));
+$('btn-empty-removed').addEventListener('click', async () => {
+  const days = Number(removedAge().value), old = removedSongs.older[days];
+  const ok = await confirmDialog({
+    title: `Delete ${plural(old.songs, 'removed song')}?`,
+    body: `They left their playlists more than ${removedAge().nextSibling.textContent} ago. This frees ${fmtBytes(old.bytes)} and can’t be undone. Songs in your playlists stay as they are.`,
+    ok: 'Delete for good',
+  });
+  if (!ok) return;
+  const out = $('removed-result');
+  try {
+    const r = await api('/api/system/empty-removed', { method: 'POST', body: { days } });
+    out.className = 'result ' + (r.failed ? 'bad' : 'ok');
+    setText(out, `Deleted ${plural(r.removed, 'song')}, freed ${fmtBytes(r.freed_bytes)}.` + (r.failed
+      ? ` ${plural(r.failed, 'song')} couldn’t be deleted. Close them in your player or CopyTrans, then try again.` : ''));
+  } catch (e) { toast(e.message, 'bad'); }
+  loadRemoved();
+  loadSpace(true);
+});
+let _levelTimer = 0;
+async function loadLevelling() {
+  clearTimeout(_levelTimer);
+  let v;
+  try { v = await api('/api/system/levelling'); } catch (e) { setText($('level-text'), e.message); return; }
+  setText($('level-text'), v.enabled
+    ? 'Every song is turned up or down to the same loudness, without re-encoding it. To undo that, set LEVEL_VOLUME=0 in .env and restart the app: a button here then gives every song its own volume back.'
+    : v.songs ? `Levelling is off, but ${plural(v.songs, 'song')} still ${v.songs === 1 ? 'has' : 'have'} the volume it gave them. They can get their own back, exactly as downloaded. Songs already on your phone don’t change: copy them again.`
+    : 'Levelling is off, and every song has its own volume.');
+  $('btn-unlevel').hidden = v.enabled || !(v.songs || v.running);
+  $('btn-unlevel').disabled = v.running;
+  const out = $('level-result');
+  out.className = 'result' + (v.running || !v.total ? '' : v.failed ? ' bad' : ' ok');
+  if (v.running) {
+    setText(out, 'Turning songs back…');
+    setText($('level-text'), `${v.done} of ${plural(v.total, 'song')} checked.`);
+    if (!$('panel-system').hidden) _levelTimer = setTimeout(loadLevelling, 1000);
+  } else if (v.total) {
+    setText(out, `Turned back ${plural(v.restored, 'song')}.` + (v.failed
+      ? ` ${plural(v.failed, 'song')} couldn’t be changed. Close them in your player or CopyTrans, then try again.` : ''));
+  }
+}
+$('btn-unlevel').addEventListener('click', async () => {
+  const ok = await confirmDialog({
+    title: 'Give every song its own volume back?',
+    body: 'Loud songs will be loud again and quiet ones quiet. Nothing is downloaded or re-encoded. Downloads wait until it is done.',
+    ok: 'Remove levelling',
+  });
+  if (!ok) return;
+  try { await api('/api/system/remove-levelling', { method: 'POST' }); } catch (e) { toast(e.message, 'bad'); }
+  loadLevelling();
+});
+async function updateYtdlp() {
+  try {
+    const r = await api('/api/system/update-ytdlp', { method: 'POST' });
+    if (!r.ok) return [false, 'yt-dlp wasn’t updated: ' + r.error];
+    const text = r.before === r.after ? `Already on the latest (${r.after}).` : `Updated ${r.before} → ${r.after}. ${r.restart}`;
+    return r.spotdl && !r.spotdl.ok
+      ? [false, text + ' spotdl’s own copy, which downloads the Spotify playlists, wasn’t updated: ' + r.spotdl.error] : [true, text];
+  } catch (e) { return [false, e.message]; }
+}
+// Said before a run, not only after one that failed (#37)
+let oldYtdlp = null;       // what pressing "Update it" came to: [ok, text]
+function renderOldYtdlp() {
+  const days = lastStatus && lastStatus.ytdlp_days;
+  $('run-old').hidden = !oldYtdlp && !days;
+  setText($('run-old-text'), oldYtdlp ? oldYtdlp[1] : days ? `yt-dlp is ${days} days old. Old versions fail more often.` : '');
+  $('btn-update-old').hidden = !!oldYtdlp && oldYtdlp[0];
+}
+$('btn-update-old').addEventListener('click', async () => {
+  oldYtdlp = [true, 'Updating yt-dlp… this can take a minute.'];
+  renderOldYtdlp();
+  $('run-settings').focus();           // the button is gone while it works
+  oldYtdlp = await updateYtdlp();
+  renderOldYtdlp();
+});
+$('btn-check-update').addEventListener('click', () => loadSystem(true));
+$('btn-update-ytdlp').addEventListener('click', async () => {
+  const out = $('update-result');
+  out.className = 'result';
+  setText(out, 'Updating… this can take a minute.');
+  $('btn-update-ytdlp').disabled = true;
+  const [ok, text] = await updateYtdlp();
+  out.className = 'result ' + (ok ? 'ok' : 'bad');
+  setText(out, text);
+  $('btn-update-ytdlp').disabled = false;
+  loadSystem();
+});
+$('btn-cleanup').addEventListener('click', async () => {
+  try {
+    const r = await api('/api/system/cleanup', { method: 'POST' });
+    const out = $('cleanup-result');
+    out.className = 'result ok';
+    setText(out, (r.removed ? `Removed ${plural(r.removed, 'file')}, freed ${fmtBytes(r.freed_bytes)}.` : 'Nothing to clean up.')
+      + (r.busy ? ' A run is going on, so its files were left alone. Try again after it.' : ''));
+    loadSpace(true);
+  } catch (e) { toast(e.message, 'bad'); }
+});
+function renderNotifyButton() {
+  const btn = $('btn-notify-permission');
+  if (!('Notification' in window)) { btn.disabled = true; setText(btn.lastChild, 'Not supported in this browser'); return; }
+  const p = Notification.permission;
+  btn.disabled = p !== 'default';
+  setText(btn.lastChild, p === 'granted' ? 'Browser notifications on' : p === 'denied' ? 'Blocked in browser settings' : 'Allow browser notifications');
+  const on = !!(lastStatus && lastStatus.notify_configured);
+  $('btn-test-notify').disabled = !on;
+  if (lastStatus && !on) setText($('notify-result'), 'To send messages to your phone, set NOTIFY_URL in .env and restart the app.');
+}
+$('btn-notify-permission').addEventListener('click', async () => {
+  try { await Notification.requestPermission(); } catch (_) { /* ignore */ }
+  renderNotifyButton();
+});
+$('btn-test-notify').addEventListener('click', async () => {
+  const out = $('notify-result');
+  try {
+    const r = await api('/api/system/test-notification', { method: 'POST' });
+    out.className = 'result ' + (r.sent ? 'ok' : 'bad');
+    setText(out, r.sent ? 'Sent.' : 'It didn’t get through. Check that NOTIFY_URL in .env is right and that this computer is online.');
+  } catch (e) { out.className = 'result bad'; setText(out, e.message); }
+});
+
+// ── Light or dark (#302): _head.html shows it ──
+for (const r of document.getElementsByName('theme')) {
+  r.checked = r.value === themeChoice();
+  r.addEventListener('change', () => {
+    try { localStorage.setItem('mm3-theme', r.value); } catch (_) { /* private mode: until the page is closed */ }
+    showTheme(r.value);
+  });
+}
+addEventListener('storage', () => { for (const r of document.getElementsByName('theme')) r.checked = r.value === themeChoice(); });

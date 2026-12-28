@@ -1,0 +1,6 @@
+{# The name in the top bar: a link on every page but the main one. #}
+{% macro brand(href=none) -%}
+{% if href %}<a class="brand" href="{{ href }}" style="text-decoration:none">{% else %}<div class="brand">{% endif -%}
+<svg class="icon" aria-hidden="true"><use href="#i-wave"/></svg>multi-mp3
+{%- if href %}</a>{% else %}</div>{% endif %}
+{%- endmacro %}

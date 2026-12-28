@@ -1,0 +1,43 @@
+# yt-dlp breaks whenever a site changes, and fixes come within days, but nothing
+# proposed the update: both pins were four months old (#178). A pull request goes
+# through CI, which the System tab's update button doesn't, and the next Docker
+# build keeps it.
+version: 2
+
+# One pull request for both Python environments, so that yt-dlp moves in the app's
+# (uv.lock) and in spotdl's (requirements-spotdl.txt) together.
+multi-ecosystem-groups:
+  python:
+    schedule:
+      interval: weekly
+
+updates:
+  - package-ecosystem: uv
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: python
+    exclude-paths: [requirements-spotdl.in, requirements-spotdl.txt]
+  - package-ecosystem: pip
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: python
+    exclude-paths: [pyproject.toml, uv.lock]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      docker:
+        patterns: ["*"]
+    ignore:
+      # The Python version is chosen by hand, in CI and in the Dockerfile at once.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
