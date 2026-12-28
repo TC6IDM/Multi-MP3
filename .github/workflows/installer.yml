@@ -3,9 +3,10 @@
 name: Installer
 
 on:
+  # The same as below: what doesn't work on Windows or on a Mac is found before the merge
   pull_request:
     branches: [main]
-    paths: [installer/**, mac/**, "*.ps1", setup.sh, Multi-MP3.cmd, src/desktop.py, src/tools.py, src/new_version.py, uv.lock, requirements-spotdl.txt, .github/workflows/installer.yml]
+    paths: [installer/**, mac/**, "*.ps1", "*.sh", Multi-MP3.cmd, main.py, web_app.py, src/**, templates/**, static/**, pyproject.toml, uv.lock, requirements-spotdl.txt, README.md, LICENSE, .env-example, links.example.txt, .github/workflows/installer.yml]
   push:
     branches: [main]
     # All that the two carry: without a change in it, a release would be the same program again
@@ -88,11 +89,16 @@ jobs:
       - name: Install it, open it, update it
         run: ./mac/try.sh
 
+  # The page in every tab, Docker, and the tests on Linux, Windows and a Mac. A pull request runs them by itself
+  checks:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/ci.yml
+
   # The only job in this repo that may write (tests/test_ci.py). So it takes nothing from the
   # repo and runs nothing of it: it puts the files that were just tried on a release.
   release:
     if: github.event_name == 'push'
-    needs: [build, mac, mac-intel]
+    needs: [build, mac, mac-intel, checks]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_call:            # installer.yml, before it publishes anything
 
 # Actions are pinned by commit, not by a tag that somebody can move, and get a token
 # that can only read. Dependabot proposes the newer ones (#172).
@@ -13,7 +14,8 @@ permissions:
 
 # A newer push makes the run of the one before it pointless
 concurrency:
-  group: ci-${{ github.ref }}
+  # The workflow too: called before a release, it would cancel the run of the merge itself
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:

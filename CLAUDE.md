@@ -20,6 +20,11 @@ own save path (`src/links.py`, which preserves comments and blank lines).
 - Never start a long, full-library download run on your own initiative — it
   spends the owner's real SoundCloud/YouTube budget. Small targeted test runs
   are fine when verifying a change; say what you are about to run.
+- **Every release works on Windows, on a Mac and on the web** (the page in a browser, also from Docker; the
+  owner, 2026-12-28). `installer.yml` tries both apps on every PR that changes the app, runs `ci.yml`
+  before it publishes, and publishes everything or nothing: never skip or loosen one to get a release out.
+  A feature that touches the system (icon, set-up, paths, scheduling) is built for all of them, or the PR
+  says what one of them lacks.
 - Comments explain *why*, usually with the incident that forced the code
   ("a 460-track playlist died at ~102"). Keep that style; don't strip the
   history out of existing comments when editing near them.
