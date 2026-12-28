@@ -1,0 +1,19 @@
+name: Music try
+on:
+  push:
+    branches: [wip/issue-338]
+permissions:
+  contents: read
+jobs:
+  music:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - run: |
+          command -v ffmpeg || brew install -q ffmpeg
+          python3 -m pip install -q --break-system-packages uv
+          uv sync -q --extra web
+          mac/allow-music.sh
+          ffmpeg -v error -f lavfi -i sine=440:d=3 -c:a aac "$RUNNER_TEMP/song.m4a"
+          .venv/bin/python -X utf8 mac/try_music.py "$RUNNER_TEMP" "$RUNNER_TEMP/song.m4a"

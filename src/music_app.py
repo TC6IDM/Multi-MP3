@@ -40,15 +40,13 @@ SCRIPT = """
 on run argv
     set what to item 1 of argv
     set AppleScript's text item delimiters to linefeed
-    set songs to {}
+    set apart to character id 12
     if what is "add" then
+        set answers to ""
         repeat with i from 3 to count of argv
-            try
-                set end of songs to ((POSIX file (item i of argv)) as alias)
-            on error
-                set end of songs to missing value
-            end try
+            set answers to answers & addSong(item i of argv, item 2 of argv) & linefeed
         end repeat
+        return answers
     end if
     with timeout of 900 seconds
         tell application "Music"
@@ -71,22 +69,7 @@ on run argv
                 set b to (name of every track of p) as text
                 set c to (artist of every track of p) as text
                 set d to (sort name of every track of p) as text
-                set f to character id 12
-                return a & f & b & f & c & f & d
-            end if
-            if what is "add" then
-                set done to {}
-                repeat with s in songs
-                    set s to contents of s
-                    try
-                        if s is missing value then error "not there"
-                        add s to p
-                        set end of done to "1"
-                    on error
-                        set end of done to "0"
-                    end try
-                end repeat
-                return done as text
+                return a & apart & b & apart & c & apart & d
             end if
             if what is "sort" then
                 repeat with i from 3 to count of argv by 2
@@ -100,6 +83,19 @@ on run argv
         end tell
     end timeout
 end run
+
+-- By itself: with the loop over the files inside the tell, Music took them for something of its own
+on addSong(thePath, theList)
+    try
+        set theFile to (POSIX file thePath) as alias
+        with timeout of 900 seconds
+            tell application "Music" to add theFile to (first user playlist whose persistent ID is theList)
+        end timeout
+        return "1"
+    on error number why
+        return "0 " & why
+    end try
+end addSong
 """
 
 
@@ -242,6 +238,9 @@ class MusicApp:
             some = new[i:i + _AT_ONCE]
             went = _tell("add", playlist, *(str(ours[key][0].resolve()) for key in some)).split("\n")
             given.update(key for key, ok in zip(some, went, strict=False) if ok == "1")
+            if no := [ok for ok in went if ok.startswith("0")]:
+                _logger.warning(f"⚠️ Music app: {len(no)} of {name} didn't go in ({no[0][2:]}). "
+                                f"The next run tries again")
             added += went.count("1")
             known["given"] = sorted(given)
             self._write(output_dir, kept)
