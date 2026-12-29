@@ -363,7 +363,7 @@ function prBody(s, pr, running) {
     ? `_The sprint is still running: each issue arrives as its own commit and its card moves to In Review. The "${RUNNING}" label holds CI back until the checkpoint takes it off (CI then runs once; take it off by hand to run CI sooner). It can be merged at any time; a later issue then opens a new PR._`
     : pauseLine(s), '', ATTRIBUTION,
   // The sprint's record (claude-workflow#14): a restart, on any machine, carries on from it.
-  sprintRecord({ ...s, pr: pr ?? s.pr ?? null }));
+  sprintRecord({ ...s, pr: pr ?? null }));
   return lines.join('\n');
 }
 
