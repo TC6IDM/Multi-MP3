@@ -29,11 +29,11 @@ def _releases() -> dict[str, str]:
 def test_a_workflow_can_only_read_and_never_runs_for_hours(path):
     text = path.read_text(encoding="utf-8")
     assert re.search(r"^permissions:\n  contents: read$", text, re.M)
-    if path.name not in ("installer.yml", "publish.yml"):       # below
+    if path.name not in ("installer.yml", "publish.yml", "ask-again.yml"):       # below
         assert not re.search(r": write\b", text)
     assert text.count("runs-on:") == text.count("timeout-minutes:") and "\nconcurrency:\n" in text
     used = re.findall(r"uses: (?!\./)(\S+)(.*)", text)         # one of our own has no version
-    assert used
+    assert used or path.name == "ask-again.yml"         # it needs nobody's
     for action, comment in used:
         assert re.fullmatch(r"[\w-]+/[\w-]+@[0-9a-f]{40}", action) and re.fullmatch(r" # v[\d.]+", comment), action
 
@@ -67,6 +67,22 @@ def test_apples_chip_tries_every_release_after_it_is_out():
     # The tests before a release are on an Intel one, those of a pull request on both
     both, intel = '["macos-15-intel", "macos-15"]', '["macos-15-intel"]'
     assert f"github.workflow == 'CI' && '{both}' || '{intel}'" in _workflow("ci.yml")
+
+
+def test_a_dropped_mac_is_asked_for_again_and_nothing_else_is():
+    # By hand each time until #358. It can restart runs, so it reads GitHub's reason and runs nothing of the repo
+    text = _workflow("ask-again.yml")
+    assert "    workflows: [CI, Installer, After a release]\n" in text
+    assert "uses:" not in text and "checkout" not in text
+    names = [re.search(r"^name: (.+)$", _workflow(f"{w}.yml"), re.M) for w in ("ci", "installer", "after-release")]
+    assert [n and n[1] for n in names] == ["CI", "Installer", "After a release"]
+    assert re.findall(r"([\w-]+): write\b", text) == ["actions"]
+    assert "head_repository.full_name == github.repository" in text and "run_attempt < 20" in text
+    # A branch can be called anything, so nothing from outside is written into the script itself
+    script = text.split("        run: |\n")[1]
+    assert "${{" not in script and script.count("exit 0") == 4
+    for before in ('"$newest" != "$RUN"', "(failure|timed_out)", "not acquired by Runner"):
+        assert script.index(before) < script.index("gh run rerun")
 
 
 def test_only_a_release_can_write_and_it_runs_nothing_of_the_repo():
