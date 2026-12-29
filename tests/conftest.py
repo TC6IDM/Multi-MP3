@@ -3,6 +3,7 @@ import re
 import shutil
 import socket
 import sys
+import tempfile
 from pathlib import Path
 
 import dotenv
@@ -20,8 +21,17 @@ _OURS = re.compile(r"(WEB|NOTIFY|ACOUSTID|LEVEL|AUDIO|SPOTDL|SPOTIFY|YOUTUBE|SOU
                    r"|(ALLOWED_HOSTS|OUTPUT_DIR|LINKS_FILE)$")
 for _name in [n for n in os.environ if _OURS.match(n)]:
     del os.environ[_name]
+# Nor its songs. A test that forgot to give the page a folder of its own used the real one: it left a
+# made-up "2.1.2 is out" there, which the page then told the owner for a day (#365).
+_ELSEWHERE = tempfile.mkdtemp(prefix="multi-mp3-tests-")
+os.environ["OUTPUT_DIR"] = os.path.join(_ELSEWHERE, "downloads")
+os.environ["LINKS_FILE"] = os.path.join(_ELSEWHERE, "links.txt")
 os.environ["UPDATE_CHECK"] = "0"    # asks GitHub; tests/test_new_version.py has its own
 os.environ["LYRICS"] = "0"          # a lookup online for every song a test finishes; tests/test_lyrics.py has its own
+
+
+def pytest_unconfigure():
+    shutil.rmtree(_ELSEWHERE, ignore_errors=True)
 
 
 def pytest_collection_modifyitems(items):

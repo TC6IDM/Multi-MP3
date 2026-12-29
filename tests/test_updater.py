@@ -130,8 +130,9 @@ def test_what_went_wrong_last_time_is_told_once(tmp_path, up):
     assert again.about()["error"] == ""
 
 
-def test_the_page_asks_for_it(up, monkeypatch):
+def test_the_page_asks_for_it(tmp_path, up, monkeypatch):
     monkeypatch.setattr(web_app, "updater", up)
+    monkeypatch.setattr(web_app, "DEFAULT_OUTPUT", tmp_path)
     client = TestClient(web_app.app, base_url="http://localhost")
     assert client.get("/api/system/app").json()["update"] == {"can": True, "auto": True, "state": "idle", "error": ""}
     assert client.post("/api/system/update-app").status_code == 202
