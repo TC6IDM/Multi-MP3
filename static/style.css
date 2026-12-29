@@ -443,6 +443,10 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
   font-size: 0.88rem;
 }
 .notice .icon { color: var(--warn); margin-top: 1px; }
+.notice-do { align-items: center; flex-wrap: wrap; margin: 0 0 20px; }
+.notice-do[hidden] { display: none; }
+.notice-do > span { flex: 1 1 30ch; }
+.notice-do .icon { margin-top: 0; }
 #run-advice:not(:empty) { margin-bottom: 20px; }
 #sys-health:not(:empty) { margin-bottom: 16px; }
 
@@ -712,6 +716,18 @@ p + .run-playlist:not(:first-child) { padding-top: 12px; }
 .places input { flex: 0 1 520px; min-width: 0; }
 .places .result { min-width: 0; overflow-wrap: anywhere; }     /* a path has no spaces to break at */
 .places input:read-only { color: var(--text-2); }
+.sys-block .notice { color: var(--text); margin-bottom: 14px; }
+.yt-state, .yt-wait { display: flex; gap: 8px; align-items: center; }
+.yt-state[hidden], #yt-spare[hidden] { display: none; }
+.sys-block .yt-state { color: var(--ok); }
+.sys-block .yt-state.bad { color: var(--bad); }
+.yt-state.bad .icon { display: none; }
+.sys-block .yt-wait { color: var(--text); }
+.yt-wait .icon { color: var(--accent); }
+:is(.yt-state, .yt-wait) .icon { flex: none; width: 16px; height: 16px; }
+.yt-steps { max-width: 60ch; margin: 0 0 14px; padding-left: 1.4em; }
+.yt-steps li { padding: 4px 0; }
+.yt-steps li::marker { color: var(--text-2); font-weight: 600; }
 .key-new { margin-bottom: 16px; }
 .key-new label { display: block; margin-bottom: 6px; }
 .key-new input { flex: 0 1 440px; min-width: 0; }

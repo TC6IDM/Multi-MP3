@@ -48,6 +48,9 @@ class WebProgress(DownloadProgress):
         # "provider.rate" keeps its tracks/min readout current.
         self._emit(events.PROVIDER[kind], {"provider": provider, **data})
 
+    def youtube_refused(self, linked: bool) -> None:
+        self._emit(events.YOUTUBE_REFUSED, {"linked": linked})
+
     def link_complete(self, provider: str, link: str, name: str, code: int) -> None:
         self._emit(events.LINK_COMPLETE, {
             "provider": provider,

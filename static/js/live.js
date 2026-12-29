@@ -30,6 +30,7 @@ function attachToJob(jobId, { switchTab = false, links = null, past = false } = 
   attachedJobId = jobId;
   resetLiveDOM();
   showAdvice([]);
+  showYoutubeRefused(null);
   showRunEnd(null);
   liveState = { providers: {}, currentJobId: jobId, past };
   es = null;
@@ -264,6 +265,8 @@ function handleLiveEvent(d) {
   if (t === 'log') { pushGlobalLog(d.message); return; }
 
   if (t === 'job.started') { prepopulate(d.links); scheduleRender(); return; }
+
+  if (t === 'youtube.refused') { showYoutubeRefused(d); return; }
 
   if (t === 'link.started') {
     const p = ensureProvider(d.provider);
@@ -536,6 +539,19 @@ $('btn-retry-run').addEventListener('click', () => launchOnce($('btn-retry-run')
 // Suggestions a run ends with (e.g. "update yt-dlp"), shown under the Live
 // heading with a way to act on them.
 function showAdvice(list) { showNotices($('run-advice'), list); }
+
+// YouTube refuses a guest (#367). It stays after the run, until an account is linked
+function showYoutubeRefused(d) {
+  $('yt-refused').hidden = !d;
+  setText($('yt-refused-text'), !d ? '' : d.linked ? 'YouTube no longer accepts the account you linked, so songs download as a guest again.'
+    : 'YouTube refuses this connection for now. A linked account often helps.');
+  setText($('btn-yt-refused'), d && d.linked ? 'Link again' : 'Link YouTube');
+}
+$('btn-yt-refused').addEventListener('click', () => {
+  selectTab('system');
+  $('yt-heading').scrollIntoView({ block: 'center' });
+  $('yt-heading').focus({ preventScroll: true });
+});
 
 $('btn-cancel').addEventListener('click', async () => {
   if (!lastStatus || !lastStatus.current_job_id) return;

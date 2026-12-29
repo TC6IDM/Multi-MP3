@@ -70,6 +70,9 @@ class DownloadProgress:
                 f"[yellow]⏳ {provider}: cooling down {data.get('seconds')}s, "
                 f"then {data.get('rate')} tracks/min[/]")
 
+    def youtube_refused(self, linked: bool) -> None:
+        """YouTube refuses a guest, and there is no account to go on with. The log says it too."""
+
     def link_complete(self, provider: str, link: str, name: str, code: int) -> None:
         """Called when a single link finishes downloading. No-op in CLI TUI."""
         pass

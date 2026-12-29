@@ -47,7 +47,7 @@ own save path (`src/links.py`, which preserves comments and blank lines).
 uv sync --extra web --extra dev                 # app env → .venv (pinned by uv.lock)
 uv venv .venv-spotdl
 uv pip install --python .venv-spotdl -r requirements-spotdl.txt
-.\web.ps1                                       # the web UI: checks the set-up, opens the browser; -Lan, -Port, -NoBrowser
+.\web.ps1                                       # the web UI: checks the set-up, opens the browser; -Lan, -Port, -NoBrowser, -Restart
 .\Multi-MP3.cmd                                  # the same as an app: tray.ps1, an icon by the clock
 .venv\Scripts\python main.py links.txt downloads --speed balanced
 
@@ -165,6 +165,8 @@ main.py / web_app.py
 | `src/web_input.py` | The size of a request (1 MB) and the shape of each JSON body; a wrong one gets a 422 in a sentence. |
 | `src/notify.py` | ntfy / Discord ping on run end (`NOTIFY_URL`). |
 | `src/places.py` | System's "Songs and links file" (#348): `OUTPUT_DIR` and `LINKS_FILE`, checked, written to `.env` and used at once (`api_move` in `web_app.py` puts `DEFAULT_OUTPUT` and `DEFAULT_LINKS` somewhere else, so read those when they are needed, never keep a copy). Moves nothing. Only from the same computer: who can change these can have any folder written to. |
+| `src/youtube_account.py` | System's "YouTube account" (#367): the linked sign-in, in the user's own folder (never `downloads/`), and `Account`, one per run, which says who asks YouTube. A guest first; after "not a bot" the account for the rest of the run, after an age limit for that song only (the owner's pick: YouTube can block an account). `YOUTUBE_COOKIES` goes before it, for every song. No cookie in a log, an answer or an error. Only from the same computer. |
+| `src/youtube_window.py` | Its sign-in window: Chrome or Edge with an empty profile, and nothing connected to it while a person signs in, because Google can refuse a window a program is connected to. Read after it is closed, then the profile is deleted. On a Mac closing a window doesn't quit the browser, hence ⌘Q. |
 | `src/new_version.py` | System's first block (#308): is a newer release out, and the titles of the PRs in it. Asks GitHub at most once a day, or when somebody presses "Check for updates" (#342), and a newer one is a button at the top right of every tab (#347, `showNewer` in `system.js`). The number only counts in an installed copy, where `installer.yml` writes it; a checkout asks git, Docker and other copies go by the date of their files. |
 | `src/updater.py` | The Windows and the Mac app update themselves (#336): the file of the newest release, checked against GitHub's SHA-256, when nobody has used the page for half an hour (`LastUse` in `src/desktop.py`) or from System's button. The server then ends with `EXIT_CODE`, and `tray.ps1 -Install` or `main.swift`'s `takeOver` puts it in place. On a Mac only the code in Application Support is replaced, never the app in Applications, which macOS guards: a change to `main.swift` itself reaches people only with a new .dmg by hand. |
 | `src/music_app.py` | On a Mac, new songs go into the playlist of the same name in Apple's Music app (#338), after a run from the page and off until switched on (`.web/music-app.json`). By AppleScript, so macOS asks once. It only adds: `given` holds what went in, and what a person deletes there never comes back. Windows has nothing like it: Apple's app there can't be scripted. |
@@ -214,6 +216,8 @@ A browser has six connections for all its tabs, and a stream keeps one: hidden t
   (in line, with the match's `title`), `track_picked` (downloading), then `track_complete` or `track_failed`.
 - `track.log {provider, link, line}` — per-playlist output. Sheddable.
 - `provider.cooldown {provider, seconds, rate, reason}` / `provider.rate`.
+- `youtube.refused {linked}`: once a run, when YouTube refuses and there is no account to go on with
+  (`linked`: there is one, and YouTube no longer accepts it). Live's "Link YouTube" notice.
 - `log {message}` — global log.
 - `job.completed|partial|failed|cancelled {status, title, summary, counts, started_at, finished_at, advice}`,
   then `done`.
@@ -427,6 +431,9 @@ until its replacement is complete. This bit us once:
 - **spotdl gets a second try** when it ends before listing the songs (#285): one timeout sent a 67-song playlist to the
   YouTube search. **Without spotdl** (#48) the list is Spotify's embed page: the first 100 songs, and nothing says there are
   more. Never take a song that isn't on it for one that left the playlist (`with_known`).
+- **spotdl doesn't pace itself** (#369): six threads a playlist, and after a refusal it asks for every other song too.
+  Three "confirm you're not a bot" in a row stop it (`SpotdlOutput.watch`). With a linked account it starts again;
+  without one YouTube's limiter pauses, the songs stay to do, and the next playlist waits before any file is set aside.
 - The track list comes from `spotdl_runner.py`'s handshake inside the same
   spotdl run. A separate `spotdl save` took 25+ min for 137 songs — never add a
   second metadata pass.

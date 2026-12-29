@@ -74,12 +74,14 @@ def test_every_type_the_run_can_send_is_listed():
     progress.link_complete("youtube", "x", "X", 0)
     for kind in ("cooldown", "rate"):
         progress.provider_status("youtube", kind, {"rate": 10})
+    progress.youtube_refused(False)
     sent = {json.loads(p)["type"] for _, p in bus.read(0)}
     assert sent == {t for t in events.STATE_EVENTS | events.LOG_EVENTS if t != "log" and not t.startswith("job.")}
     assert events.LOG_EVENTS == {"log", "track.log"} and "track.progress" in events.STATE_EVENTS
     # A new method on WebProgress has to be added above
     own = {n for n in vars(WebProgress) if not n.startswith("_")}
-    assert own == {"link_started", "link_metadata", "track_progress", "link_complete", "provider_status"}
+    assert own == {"link_started", "link_metadata", "track_progress", "link_complete", "provider_status",
+                   "youtube_refused"}
     assert all(hasattr(DownloadProgress, n) for n in own)
 
 

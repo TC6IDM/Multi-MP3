@@ -61,6 +61,11 @@ def ask_first(provider: str) -> None:
         raise RefusedError(provider)
 
 
+def may_ask(provider: str) -> None:
+    """Something changed that the refusal was about, such as who asks (src/youtube_account.py)."""
+    _until.pop(provider, None)
+
+
 def own_link(provider: str, t: dict[str, Any]) -> str | None:
     """Where the song's own service has it. The record keeps the id, not the address. None for
     Apple Music and Spotify: their songs always come from YouTube."""

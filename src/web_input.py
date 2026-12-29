@@ -175,6 +175,11 @@ class Places(BaseModel):
     sure: bool = False              # "yes, an empty folder"
 
 
+class CookieFile(BaseModel):
+    """A cookies.txt with a YouTube sign-in (#367)."""
+    text: str = Field(max_length=900_000)
+
+
 class PickPlace(BaseModel):
     what: Literal["library", "links"]
 

@@ -83,6 +83,7 @@ from src.utils import disk_is_full
 
 if TYPE_CHECKING:
     from src.downloaders.youtube import YouTubeMatcher
+    from src.youtube_account import Account
 
 # ── Failure classification ──────────────────────────────────────────────
 
@@ -145,7 +146,9 @@ def _retry_after(headers: Any) -> float | None:
 
 def classify(exc: BaseException) -> Failure:
     """Decide what a yt-dlp failure means for the run."""
-    message = re.sub(r"^ERROR:\s*", "", str(exc)).strip() or exc.__class__.__name__
+    # Without the colours yt-dlp gives its errors in a terminal: "[0;31mERROR:" was in a song's reason (#366)
+    message = re.sub(r"\x1b\[[\d;]*m", "", str(exc))
+    message = re.sub(r"^ERROR:\s*", "", message).strip() or exc.__class__.__name__
     # yt-dlp's bug-report boilerplate filled the 300 characters a record keeps
     # for the reason, and pushed what the YouTube fallback found off the end.
     message = re.sub(r";?\s*please report this issue on\b.*$", "", message, flags=re.I | re.S).strip() or message
@@ -173,6 +176,8 @@ def classify(exc: BaseException) -> Failure:
             stack.append(exc_info[1])
 
     low = message.lower()
+    if "not a bot" in low:                          # what it advises is for a command line
+        message = "YouTube refuses this connection for now: it asks to confirm that you’re not a bot"
     if status == 429 or any(m in low for m in _RATE_MARKERS):
         return Failure("rate_limited", message, _retry_after(headers))
     if status in (401, 403) or "http error 403" in low or "http error 401" in low:
@@ -215,7 +220,7 @@ class EngineProfile:
     # Seconds before a failed track's second and third try. The last one of a
     # playlist used to have all its tries within seconds of each other (#81).
     retry_waits: tuple[float, ...] = (30, 120)
-    cookies: str = ""                   # a signed-in session, as the text of a cookies.txt
+    account: Account | None = None      # the sign-in YouTube gets, and when (src/youtube_account.py)
     own_opts: dict[str, Any] = field(default_factory=dict)      # the owner's, from *_YTDLP_OPTS
     # For a source yt-dlp can't download from: this reads the playlist instead of
     # yt-dlp, and every song is searched for on YouTube.
@@ -378,6 +383,7 @@ class _Track:
     ready: _Ready | None = None     # downloaded and finished: only its place is still taken
     offline: bool = False   # the YouTube fallback couldn't be reached: no connection
     recheck: bool = False   # unavailable for RECHECK_DAYS: one request, to see if it still is
+    signed_in: bool = False     # YouTube refused a guest: the linked account asks (src/youtube_account.py)
 
 
 STAGE_FIELD = "multimp3_stage"      # our own field in yt-dlp's file name template
@@ -531,14 +537,23 @@ class YtDlpEngine:
                        "postprocessors": [], "progress_hooks": []})
         return params
 
-    def _ydl(self) -> yt_dlp.YoutubeDL:
+    def _cookies(self, signed_in: bool = False) -> str:
+        return self.p.account.cookies(signed_in) if self.p.account else ""
+
+    def _signs_in(self, f: Failure, used: str) -> bool:
+        """Is there an account to ask with now, after a refusal with the cookies `used` (#367)?"""
+        return self.p.account is not None and self.p.account.again(f.message, used)
+
+    def _ydl(self, cookies: str = "") -> yt_dlp.YoutubeDL:
         """This thread's YoutubeDL. Instances aren't thread-safe, so one each;
-        rebuilt after an auth refresh so no extractor keeps a stale client id."""
+        rebuilt after an auth refresh so no extractor keeps a stale client id,
+        and when it is somebody else who asks."""
         tls = self._tls
-        if getattr(tls, "generation", None) != self._generation:
+        generation = self._generation
+        if getattr(tls, "made_for", None) != (generation, cookies):
             self._close_ydl()
-            tls.ydl = open_ydl(with_cookies(self._download_params(), self.p.cookies))
-            tls.generation = self._generation
+            tls.ydl = open_ydl(with_cookies(self._download_params(), cookies))
+            tls.made_for = (generation, cookies)
         ydl: yt_dlp.YoutubeDL = tls.ydl
         return ydl
 
@@ -679,9 +694,9 @@ class YtDlpEngine:
         while not self._stopping():
             if not self.p.limiter.acquire(self._stop):
                 return None
-            issued = self.p.limiter.stamp()
+            issued, used = self.p.limiter.stamp(), self._cookies()
             try:
-                with yt_dlp.YoutubeDL(with_cookies(self._resolve_params(), self.p.cookies)) as ydl:
+                with yt_dlp.YoutubeDL(with_cookies(self._resolve_params(), used)) as ydl:
                     info = (self.p.read_playlist(pl.link) if self.p.read_playlist
                             else self._extract(ydl, pl.link))
                     if not info:
@@ -693,6 +708,8 @@ class YtDlpEngine:
                 f = classify(e)
                 if f.kind == "cancelled":
                     return None
+                if f.kind == "rate_limited" and self._signs_in(f, used):
+                    continue
                 limited = self._as_rate_limit(pl, f, issued)
                 if limited is None:
                     continue
@@ -775,10 +792,10 @@ class YtDlpEngine:
                 raise
             return self._fetch_one(url, name)
 
-    def _fetch_one(self, url: str, name: str) -> tuple[Path, dict[str, Any]]:
+    def _fetch_one(self, url: str, name: str, signed_in: bool = False) -> tuple[Path, dict[str, Any]]:
         if not self.p.limiter.acquire(self.cancel):
             raise DownloadCancelled("Cancelled")
-        issued = self.p.limiter.stamp()
+        issued, used = self.p.limiter.stamp(), self._cookies(signed_in)
         # A short link can still turn out to be a set: then only its first song comes, and goes.
         # Not in self.staging: YouTube's lane empties that when it ends, and Spotify's or somebody
         # on the Live tab (src/in_line.py) can be downloading a song from YouTube right then.
@@ -786,10 +803,12 @@ class YtDlpEngine:
                   "paths": {"home": str(staging(self.output_dir, "chosen"))},
                   "outtmpl": {**self._params["outtmpl"], "default": f"{name.replace('%', '%%')}.%(ext)s"}}
         try:
-            with open_ydl(with_cookies(params, self.p.cookies)) as ydl:
+            with open_ydl(with_cookies(params, used)) as ydl:
                 info: dict[str, Any] = ydl.extract_info(url, download=True) or {}
         except Exception as e:
             f = classify(e)
+            if self._signs_in(f, used):
+                return self._fetch_one(url, name, signed_in=True)
             if f.kind == "rate_limited":
                 self.p.limiter.on_rate_limited(f.retry_after, issued_at=issued, reason=f.message)
             raise
@@ -805,7 +824,8 @@ class YtDlpEngine:
         if self.p.read_playlist:
             return self.p.read_playlist(link)
         first = f"1-{PEEK_MOST}" if is_everything(link) else "1"
-        with yt_dlp.YoutubeDL(with_cookies({**self._resolve_params(), "playlist_items": first}, self.p.cookies)) as ydl:
+        params = {**self._resolve_params(), "playlist_items": first}
+        with yt_dlp.YoutubeDL(with_cookies(params, self._cookies())) as ydl:
             info = self._extract(ydl, link)
         if not info:
             raise RuntimeError("yt-dlp returned nothing for this link")
@@ -1108,12 +1128,12 @@ class YtDlpEngine:
         if not self.p.limiter.acquire(self._stop):
             queue.put(item, front=True)
             return
-        issued = self.p.limiter.stamp()
+        issued, used = self.p.limiter.stamp(), self._cookies(item.signed_in)
         self._start_playlist(pl)
         self._emit(pl, "track", {"current": item.index, "total": pl.total})
         self._tls.playlist = pl
         try:
-            info = self._ydl().process_ie_result(
+            info = self._ydl(used).process_ie_result(
                 dict(item.entry), download=True,
                 # Exactly the context yt-dlp gives each entry when it walks a
                 # playlist itself, so %(playlist)s / %(playlist_index)s in the
@@ -1121,7 +1141,13 @@ class YtDlpEngine:
                 extra_info={**pl.extra, "playlist_index": item.index, "playlist_autonumber": item.index,
                             STAGE_FIELD: pl.state.key[-8:] if pl.state else "x"})
         except Exception as e:
-            self._handle_failure(item, self._failure(e), issued, queue)
+            f = self._failure(e)
+            if self._signs_in(f, used):
+                item.signed_in = True
+                self._log(pl, f"🔑 #{item.index}: YouTube refuses a guest — asking with the linked account")
+                queue.put(item, front=True)
+                return
+            self._handle_failure(item, f, issued, queue)
             return
         finally:
             self._tls.playlist = None
@@ -1134,6 +1160,8 @@ class YtDlpEngine:
         assert pl.state is not None
         pl.state.note(item.key, **self.song_meta(info))
         self.p.limiter.on_success()
+        if self.p.account:
+            self.p.account.worked(used)
         try:
             path = self._land(item, staged)
         except OSError as e:

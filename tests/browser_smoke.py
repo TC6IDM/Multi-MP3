@@ -31,7 +31,7 @@ from pathlib import Path
 from playwright.sync_api import Page, Playwright, Route, sync_playwright
 
 # Some of their answers in here are failures, on purpose
-MADE_UP = re.compile("/api/state/song/(name|link|again)$|/api/live/(matches|retry)$|/api/system/places$")
+MADE_UP = re.compile("/api/state/song/(name|link|again)$|/api/live/(matches|retry)$|/api/system/(places|youtube)$")
 
 
 def _to_check(playlist: str, title: str, artist: str, length: int,
@@ -1043,6 +1043,47 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
         problems.add("the folder can be changed from another device")
     page.unroute("**/api/system/places")
     page.unroute("**/api/system/places/pick")
+    # A YouTube account (#367): what each state shows, and that a wrong file is told
+    account = {"linked": None, "refused": False, "why": "", "window": "", "error": "", "can_open": True, "mac": False}
+
+    def youtube(route):
+        if route.request.method == "POST":
+            return route.fulfill(status=400, json={"detail": "Nobody was signed in to YouTube there."})
+        if route.request.method == "DELETE":
+            account.update(linked=None, refused=False)
+        return route.fulfill(json=account)
+
+    def opened(route):
+        account.update(window="open" if route.request.method == "POST" else "")
+        return route.fulfill(json=account)
+    page.route("**/api/system/youtube", youtube)
+    page.route("**/api/system/youtube/window", opened)
+    visit(page, f"{base}/#system", TABS["system"], problems)
+    page.get_by_text("Use a spare Google account").wait_for()
+    page.locator("#yt-file").set_input_files({"name": "cookies.txt", "mimeType": "text/plain", "buffer": b"x"})
+    page.get_by_text("Nobody was signed in").wait_for()
+    fits(page, problems)
+    page.get_by_role("button", name="Link YouTube").click()
+    page.get_by_text("Waiting for you to close that window…").wait_for()
+    fits(page, problems)
+    account.update(window="", linked=1_790_000_000)
+    page.get_by_text("Used only when YouTube refuses a guest").wait_for()
+    if page.get_by_role("button", name="Link YouTube").is_visible():
+        problems.add("a linked YouTube account can be linked once more")
+    fits(page, problems)
+    account.update(refused=True)
+    visit(page, f"{base}/#system", TABS["system"], problems)
+    page.get_by_text("YouTube no longer accepts this sign-in").wait_for()
+    fits(page, problems)
+    page.get_by_role("button", name="Unlink").click()
+    page.get_by_role("button", name="Link YouTube").wait_for()
+    account.update(why="To link or unlink one, open this page on the computer Multi-MP3 runs on.", can_open=False)
+    visit(page, f"{base}/#system", TABS["system"], problems)
+    page.get_by_text("To link or unlink one").wait_for()
+    if page.get_by_role("button", name="Use a cookies.txt").is_visible():
+        problems.add("a YouTube account can be linked from another device")
+    page.unroute("**/api/system/youtube")
+    page.unroute("**/api/system/youtube/window")
     # Only a Mac has the Music app's block (#338)
     assert page.locator("#music-app").is_hidden() or sys.platform == "darwin"
     told = {"can": True, "on": False, "running": False, "said": "", "error": ""}

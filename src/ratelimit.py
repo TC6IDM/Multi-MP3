@@ -112,6 +112,18 @@ class AdaptiveRateLimiter:
             if self._wait(min(delay, 1.0), cancel):
                 return False
 
+    def wait_out(self, cancel: CancelToken | None = None) -> bool:
+        """Block until no cooldown is on, without taking a turn. False if cancelled."""
+        while True:
+            with self._lock:
+                delay = self._paused_until - self._clock()
+            if cancel is not None and cancel.is_set():
+                return False
+            if delay <= 0:
+                return True
+            if self._wait(min(delay, 1.0), cancel):
+                return False
+
     def on_success(self) -> None:
         changed = False
         with self._lock:

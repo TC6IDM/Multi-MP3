@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Picks</title>
+<meta name="claude:search" content="Design options to choose from.">
+<!-- The pick page (references/pick-page.md): a question per choice, today beside each option, a pick and a
+     note per question, and one button that copies every answer as text. Edit data.js, not this file. -->
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141414);--panel:light-dark(#f0efed,#202020);--line:light-dark(#cfcdc8,#3b3b3b);--ink:light-dark(#191919,#f2f2f0);--dim:light-dark(#5a5853,#b4b2ad);--accent:light-dark(#191919,#f2f2f0);--accent-ink:light-dark(#fff,#141414);--body:system-ui,sans-serif;--display:var(--body)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--body);overflow-x:clip;padding-bottom:110px}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1320px;margin:0 auto;padding:0 20px}
+header{background:var(--panel);padding:28px 0 0;border-bottom:1px solid var(--line)}
+h1,h2{font-family:var(--display);line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:27px}
+header p{margin:8px 0 18px;color:var(--dim);max-width:72ch}
+#tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:thin}
+#tabs button{flex:none;background:none;border:0;border-bottom:3px solid transparent;padding:10px 14px;min-height:46px;font-weight:700;color:var(--dim)}
+#tabs button[aria-current=true]{color:var(--ink);border-color:var(--accent)}
+#tabs small{font-weight:600;margin-left:6px;font-variant-numeric:tabular-nums}
+.lead{color:var(--dim);margin:22px 0 4px;max-width:72ch}
+article{padding:30px 0 34px;border-bottom:1px solid var(--line)}
+h2 a{color:inherit;margin-right:10px;text-underline-offset:.15em;text-decoration-thickness:1px}
+.ask{margin:6px 0 14px;max-width:80ch}
+.views{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.views.under{margin:12px 0 0}
+.views button{background:none;border:1px solid var(--line);border-radius:8px;padding:6px 12px;min-height:40px;font-weight:600;font-size:15px;color:var(--dim)}
+.views button[aria-pressed=true]{background:var(--panel);color:var(--ink);border-color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:16px;align-items:start}
+figure{margin:0}
+.media{display:grid;place-items:center;background:var(--panel);border-radius:8px;overflow:hidden;width:100%;padding:0;border:0;position:relative}
+.media img,.media video{display:block;max-width:100%;height:auto;max-height:min(72vh,640px)}
+.media video{width:100%}button.media{cursor:zoom-in}
+.sound{padding:14px;gap:10px}.sound audio{width:100%}
+.live{display:block}.live iframe{position:absolute;left:0;top:0;border:0;display:block;transform-origin:0 0}
+figcaption{padding:10px 2px 0}figcaption b{display:block;font-size:17px;line-height:1.3}figcaption span{color:var(--dim);font-size:15px}figcaption a{font-size:15px;color:inherit;margin-left:8px}
+figcaption .rec{display:block;color:var(--ink);font-weight:700;font-size:14px}
+.pick{margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pick label{position:relative;display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:10px;font-weight:700;cursor:pointer;background:var(--panel)}
+/* Only the radios: without the type, the note field became an invisible layer over the whole page. */
+.pick input[type=radio]{position:absolute;opacity:0;inset:0;cursor:pointer}
+.pick label:has(input:checked){background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.pick label:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:2px}
+.pick .lab{color:var(--dim);font-weight:600;margin-right:4px}
+.note{flex:1 1 220px;min-height:44px;background:var(--bg);border:1px solid var(--line);border-radius:10px;color:var(--ink);font:inherit;padding:8px 12px}
+.note::placeholder{color:var(--dim)}
+.why{margin:14px 0 0;max-width:84ch;font-size:15px;color:var(--dim)}.why strong{color:var(--ink)}
+.bar{position:fixed;inset:auto 0 0;background:var(--panel);border-top:1px solid var(--line);z-index:5}
+.bar .wrap{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding-block:10px}
+.bar output{font-weight:700;margin-right:auto;font-variant-numeric:tabular-nums}
+.btn{min-height:44px;padding:8px 18px;border-radius:10px;border:1px solid var(--line);background:none;font-weight:700}
+.btn.main,.btn[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+dialog{border:0;padding:0;background:var(--bg);color:var(--ink);width:100vw;height:100dvh;max-width:none;max-height:none}
+.box{display:grid;grid-template-rows:1fr auto;height:100%}
+.see{display:grid;place-items:center;overflow:auto;padding:10px}
+.see img{max-width:100%;max-height:calc(100dvh - 90px);object-fit:contain}.see img.up{width:min(100%,1200px)}
+.box nav{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:10px;background:var(--panel)}
+textarea{width:100%;min-height:240px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;font:15px/1.5 ui-monospace,monospace}
+@media (max-width:820px){.grid{grid-template-columns:1fr}.grid.tall{grid-template-columns:repeat(2,minmax(0,1fr))}h2{font-size:24px}.bar output{flex-basis:100%;line-height:1.2}.bar .wrap{gap:6px 8px;padding-block:8px}.bar .btn{padding:6px 11px;font-size:15px}.far{display:none}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1 id="h"></h1><p id="intro"></p><nav id="tabs" aria-label="Areas"></nav></div></header>
+<main class="wrap" id="main"></main>
+<div class="bar"><div class="wrap"><output id="count"></output><button class="btn" id="fill"></button><button class="btn main" id="copy">Copy my picks</button></div></div>
+<dialog id="big" aria-label="Large picture"><div class="box"><div class="see"><img id="bigimg" alt=""></div><nav id="bignav" aria-label="Options"></nav></div></dialog>
+<dialog id="outd" aria-label="Your picks"><div class="wrap" style="padding-block:24px"><h2>Your picks</h2><p class="ask" id="outmsg"></p><textarea id="outt" readonly aria-label="Your picks as text"></textarea><p><button class="btn main" id="outc">Close</button></p></div></dialog>
+<script src="data.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s), esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const WHO = PAGE.who || 'Claude', L = k => k.toUpperCase(), all = TABS.flatMap(t => t.items);
+document.title = PAGE.title; $('#h').textContent = PAGE.title; $('#intro').textContent = PAGE.intro;
+$('#fill').innerHTML = `Take ${esc(WHO)}'s pick<span class="far"> for the rest</span>`;
+for (const [k, v] of Object.entries(PAGE.theme || {})) document.documentElement.style.setProperty('--' + k, v);
+if (PAGE.scheme) document.documentElement.style.colorScheme = PAGE.scheme;
+if (PAGE.fonts) document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: PAGE.fonts }));
+// Answers stay in this browser: p<id> the pick, x<id> the extra question, n<id> the note.
+let P = {}; try { P = JSON.parse(localStorage.getItem(PAGE.key)) || {}; } catch {}
+const keep = () => { try { localStorage.setItem(PAGE.key, JSON.stringify(P)); } catch {} tally(); };
+const recOf = i => (i.options.find(o => o.pick) || { key: 'today' }).key;
+const TALL = /(^|-)(phone\w*|full)$/;
+// A published copy has its stills packed into one script per tab (picks.mjs pack).
+const PIX = window.PIX = {}, GOT = {}, pic = f => PIX[f] || f;
+function cells(i, view) {
+  if (i.cells) return i.cells.map(c => ({ ...c }));
+  const r = []; if (i.today) r.push({ key: 'today', name: 'Today', text: i.today, rec: recOf(i) === 'today', file: i.todayFile });
+  for (const o of i.options) r.push({ ...o, name: o.ref ? o.name : `${L(o.key)}. ${o.name}`, rec: o.pick });
+  return i.only?.[view] ? r.filter(c => i.only[view].includes(c.key)) : r;
+}
+function media(i, c, v) {
+  const kind = c.kind || v.kind || 'image', f = `kit/${i.id}-${c.key}${v.key ? '-' + v.key : ''}`;
+  if (kind === 'live') return `<div class="media live" data-w="${v.w || 1200}" data-h="${v.h || 675}"><iframe title="${esc(c.name)}" loading="lazy" src="${esc(c.file || `${i.id}-${c.key}.html`)}" width="${v.w || 1200}" height="${v.h || 675}"></iframe></div>`;
+  if (kind === 'sound') return `<div class="media sound"><img src="${pic(f + '-wave.webp')}" alt="The loudness of this sound over time"><audio controls preload="none" src="${f}.mp3"></audio></div>`;
+  if (kind === 'video') return `<div class="media"><video controls loop playsinline preload="metadata" poster="${pic(f + '-still.webp')}" src="${f}.mp4"></video></div>`;
+  return `<button class="media" data-k="${esc(c.key)}" data-v="${esc(v.key || '')}" aria-label="See ${esc(c.name)} large"><img loading="lazy" src="${pic(f + '.webp')}" alt="${esc(c.name)}: ${esc(c.text)}"></button>`;
+}
+function grid(i, v) {
+  const cs = cells(i, v.key), kinds = cs.map(c => c.kind || v.kind), moves = kinds.includes('video'), live = kinds.includes('live');
+  return `<div class="grid${TALL.test(v.key || '') ? ' tall' : ''}" style="--n:${i.across || cs.length}">${cs.map(c => `<figure>${media(i, c, v)}<figcaption><b>${esc(c.name)}</b>${c.rec ? `<span class="rec">${esc(WHO)}'s pick</span>` : ''}<span>${esc(c.text)}</span>${(c.kind || v.kind) === 'live' ? `<a href="${esc(c.file || `${i.id}-${c.key}.html`)}" target="_blank" rel="noopener">Open full size</a>` : ''}</figcaption></figure>`).join('')}</div>` +
+    (moves ? '<div class="views under"><button data-slow aria-pressed="false">Half speed</button><button data-sync>Play together, no sound</button></div>' : '') + (live ? '<div class="views under"><button data-replay>Replay all</button></div>' : '');
+}
+function choices(i) {
+  const one = (name, list) => list.map(([k, l]) => `<label><input type="radio" name="${esc(name)}" value="${esc(k)}"${P[name] === k ? ' checked' : ''}>${esc(l)}</label>`).join('');
+  const opts = [...i.options.filter(o => !o.ref).map(o => [o.key, L(o.key)]), ['today', i.skip ? 'Skip it' : 'Keep today']];
+  return `<div class="pick" role="radiogroup" aria-label="Your pick for ${esc(i.name)}"><span class="lab">Your pick</span>${one('p' + i.id, opts)}<input class="note" data-note="${esc(i.id)}" placeholder="A note, if you want a change" aria-label="Note for ${esc(i.name)}" value="${esc(P['n' + i.id])}"></div>` +
+    (i.extra ? `<div class="pick" role="radiogroup" aria-label="${esc(i.extra.name)}"><span class="lab">${esc(i.extra.name)}</span>${one('x' + i.id, i.extra.options.map(t => [t, t]))}</div>` : '');
+}
+const numbered = i => /^\d+$/.test(i.id), label = i => (numbered(i) ? '#' : '') + i.id;
+function article(i) {
+  const vs = i.views || [{}], r = recOf(i);
+  return `<article id="i${esc(i.id)}"><h2>${numbered(i) && PAGE.issues ? `<a href="${esc(PAGE.issues + i.id)}" target="_blank" rel="noopener">#${esc(i.id)}</a>` : esc(label(i)) + ' '}${esc(i.name)}</h2><p class="ask">${esc(i.ask)}</p>` +
+    (vs.length > 1 ? `<div class="views">${vs.map((v, x) => `<button data-view="${x}" aria-pressed="${!x}">${esc(v.name)}</button>`).join('')}</div>` : '') +
+    `<div class="slot">${grid(i, vs[0])}</div>${choices(i)}<p class="why"><strong>${r === 'today' ? (i.skip ? 'I would skip it.' : 'I would keep today.') : `I would take ${L(r)}.`}</strong> ${esc(i.why)}</p>${i.risk ? `<p class="why"><strong>Worth knowing.</strong> ${esc(i.risk)}</p>` : ''}</article>`;
+}
+const fit = () => { for (const m of document.querySelectorAll('.live')) { const s = m.clientWidth / m.dataset.w; m.firstElementChild.style.transform = `scale(${s})`; m.style.height = m.dataset.h * s + 'px'; } };
+addEventListener('resize', fit);
+let cur, HASH = location.hash.slice(1);
+function show(id) {
+  cur = id; const t = TABS.find(t => t.id === id); tally();
+  if (PAGE.packed && !GOT[id]) {
+    $('#main').innerHTML = '<p class="lead">Loading the pictures…</p>'; const s = document.createElement('script'); s.src = `pack-${id}.js`;
+    s.onload = () => { GOT[id] = 1; if (cur === id) show(id); }; s.onerror = () => { s.remove(); if (cur === id) $('#main').innerHTML = '<p class="lead">The pictures did not load. Open this tab again to retry.</p>'; };
+    document.head.append(s); return;
+  }
+  $('#main').innerHTML = (t.lead ? `<p class="lead">${esc(t.lead)}</p>` : '') + t.items.map(article).join(''); fit();
+  if (HASH) { document.getElementById(HASH)?.scrollIntoView(); HASH = ''; }
+}
+function tally() {
+  const done = i => P['p' + i.id] !== undefined;
+  $('#count').textContent = `${all.filter(done).length} of ${all.length} picked`;
+  $('#tabs').innerHTML = TABS.map(t => `<button aria-current="${t.id === cur}" data-tab="${esc(t.id)}">${esc(t.name)}<small>${t.items.filter(done).length}/${t.items.length}</small></button>`).join('');
+}
+$('#tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { show(b.dataset.tab); scrollTo(0, 0); $(`[data-tab="${b.dataset.tab}"]`).focus({ preventScroll: true }); } };
+$('#main').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; const art = b.closest('article'), i = all.find(x => 'i' + x.id === art.id), d = b.dataset;
+  if ('view' in d) { for (const s of art.querySelectorAll('[data-view]')) s.setAttribute('aria-pressed', s === b); art.querySelector('.slot').innerHTML = grid(i, i.views[+d.view]); fit(); }
+  const vids = [...art.querySelectorAll('video')];
+  if ('slow' in d) { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); for (const v of vids) v.playbackRate = on ? .5 : 1; }
+  if ('sync' in d) for (const v of vids) { v.muted = true; v.currentTime = 0; v.play(); }
+  if ('replay' in d) for (const f of art.querySelectorAll('iframe')) f.src = f.src;
+  if ('k' in d) { big = { i, v: d.v, list: cells(i, d.v).filter(c => !c.kind), at: 0 }; big.at = big.list.findIndex(c => c.key === d.k); draw(); $('#big').showModal(); }
+});
+// One sound at a time.
+$('#main').addEventListener('play', e => { if (!e.target.muted) for (const m of document.querySelectorAll('video,audio')) if (m !== e.target) m.pause(); }, true);
+$('#main').addEventListener('change', e => { if (e.target.type === 'radio') { P[e.target.name] = e.target.value; keep(); } });
+$('#main').addEventListener('input', e => { if (e.target.dataset.note) { P['n' + e.target.dataset.note] = e.target.value; keep(); } });
+let big = null;
+function draw() {
+  const c = big.list[big.at], im = $('#bigimg'); im.src = pic(`kit/${big.i.id}-${c.key}${big.v ? '-' + big.v : ''}.webp`); im.alt = c.name; im.className = TALL.test(big.v) ? '' : 'up';
+  $('#bignav').innerHTML = big.list.map((x, j) => `<button class="btn" data-at="${j}" aria-pressed="${j === big.at}">${esc(x.name)}</button>`).join('') + '<button class="btn" data-at="x">Close</button>';
+}
+const go = n => { big.at = (n + big.list.length) % big.list.length; draw(); $(`#bignav [data-at="${big.at}"]`).focus(); };
+$('#bignav').onclick = e => { const b = e.target.closest('[data-at]'); if (b) b.dataset.at === 'x' ? $('#big').close() : go(+b.dataset.at); };
+$('#big').addEventListener('keydown', e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); go(big.at + d); } });
+$('.see').onclick = e => { if (e.target.id !== 'bigimg') $('#big').close(); };
+$('#fill').onclick = () => { for (const i of all) { P['p' + i.id] ??= recOf(i); if (i.extra) P['x' + i.id] ??= i.extra.pick; } keep(); show(cur); };
+// The text picks.mjs record reads back: "#12 B; extra: answer (note)".
+$('#copy').onclick = async () => {
+  const lines = all.filter(i => P['p' + i.id] !== undefined || P['n' + i.id]).map(i => { const p = P['p' + i.id], x = P['x' + i.id], n = (P['n' + i.id] || '').trim(); return `${label(i)} ${p === undefined ? '(no pick)' : p === 'today' ? (i.skip ? 'skip' : 'keep today') : L(p)}${x ? `; ${i.extra.name}: ${x}` : ''}${n ? ` (${n})` : ''}`; });
+  const left = all.filter(i => P['p' + i.id] === undefined).map(label), text = 'My picks:\n' + (lines.join('\n') || '(none yet)') + (left.length ? `\nNot picked: ${left.join(' ')}` : '');
+  let ok = false; try { await navigator.clipboard.writeText(text); ok = true; } catch {}
+  $('#outt').value = text; $('#outmsg').textContent = ok ? `Copied. Paste them to ${WHO}.` : `Your browser did not allow copying. Select the text below and copy it, then paste it to ${WHO}.`; $('#outd').showModal(); if (!ok) $('#outt').select();
+};
+$('#outc').onclick = () => $('#outd').close();
+show((TABS.find(t => t.items.some(i => 'i' + i.id === HASH)) || TABS[0]).id);
+}
+</script>
+</body>
+</html>
