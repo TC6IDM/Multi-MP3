@@ -57,6 +57,8 @@ from src import (
     space,
     spreadsheet,
     to_check,
+    try_again,
+    youtube_account,
 )
 from src import links as links_file
 from src.chosen import LinkError, song_link, what_went_wrong
@@ -85,6 +87,7 @@ from src.utils import get_spotify_creds, provider_for
 from src.web_handler import SSELogHandler
 from src.web_input import (
     BodyLimit,
+    CookieFile,
     EmptyRemoved,
     Group,
     JobRequest,
@@ -105,6 +108,7 @@ from src.web_input import (
     say_what_is_wrong,
 )
 from src.web_progress import WebProgress
+from src.youtube_window import SignInWindow, browser
 
 _told = {name for name in (places.LIBRARY, places.LINKS) if os.getenv(name)}     # outside .env, which comes after it
 load_dotenv()
@@ -136,6 +140,7 @@ def _stop_for_good() -> None:
     had set aside stayed out of their folder until the next one (#167).
     """
     _closing.set()
+    _sign_in.cancel()                       # its profile would stay behind, with the sign-in
     _unleveller.stop(SHUTDOWN_SECONDS)      # never beside a run, so there is only one to wait for
     mgr = JobManager()
     for job in mgr.queued():        # first, or the next one starts when this one ends
@@ -1486,6 +1491,76 @@ def api_pick_place(body: PickPlace, request: Request):
         return {"path": places.pick(body.what, DEFAULT_OUTPUT if body.what == "library" else DEFAULT_LINKS.resolve())}
     except places.PlaceError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
+
+
+def _youtube_linked() -> None:
+    try_again.may_ask("youtube")        # it refused a guest, not this account
+
+
+_sign_in = SignInWindow(_youtube_linked)
+
+
+def _youtube_account(request: Request) -> dict[str, Any]:
+    """Never the cookies: only whether there is an account, and what this browser may do about it."""
+    why = ""
+    if os.getenv("YOUTUBE_COOKIES", "").strip():
+        why = "YOUTUBE_COOKIES is set in .env. The account in that file is used for every song from YouTube."
+    elif maintenance.in_docker():
+        why = "With Docker, put a cookies.txt in the downloads folder and its name in .env, as YOUTUBE_COOKIES."
+    elif not _from_here(request):
+        why = "To link or unlink one, open this page on the computer Multi-MP3 runs on."
+    return {**youtube_account.about(), "why": why, "window": _sign_in.state, "error": _sign_in.error,
+            "can_open": not why and browser() is not None, "mac": sys.platform == "darwin"}
+
+
+def _may_link(request: Request) -> None:
+    # It opens a window on that computer, and somebody else's account would download from then on
+    if why := _youtube_account(request)["why"]:
+        raise HTTPException(status_code=403, detail=why)
+
+
+@app.get("/api/system/youtube")
+def api_youtube_account(request: Request):
+    return _youtube_account(request)
+
+
+@app.post("/api/system/youtube/window", status_code=202)
+def api_open_sign_in(request: Request):
+    """Open a browser window to sign in to YouTube (src/youtube_window.py)."""
+    _may_link(request)
+    try:
+        _sign_in.open()
+    except youtube_account.AccountError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    return _youtube_account(request)
+
+
+@app.delete("/api/system/youtube/window")
+def api_close_sign_in(request: Request):
+    _may_link(request)
+    _sign_in.cancel()
+    return _youtube_account(request)
+
+
+@app.post("/api/system/youtube")
+def api_link_youtube(body: CookieFile, request: Request):
+    _may_link(request)
+    try:
+        youtube_account.link(body.text)
+    except youtube_account.AccountError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    _youtube_linked()
+    return _youtube_account(request)
+
+
+@app.delete("/api/system/youtube")
+def api_unlink_youtube(request: Request):
+    _may_link(request)
+    try:
+        youtube_account.unlink()
+    except OSError as e:
+        raise HTTPException(status_code=503, detail=f"That couldn't be deleted: {e.strerror or e}") from e
+    return _youtube_account(request)
 
 
 def hold_for_update() -> None:

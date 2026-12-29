@@ -53,6 +53,13 @@ def fresh_job_manager():
 
 
 @pytest.fixture(autouse=True)
+def nobodys_youtube_account(tmp_path, monkeypatch):
+    """A test would download with the developer's own linked account, or unlink it (#367)."""
+    from src import youtube_account
+    monkeypatch.setattr(youtube_account, "FILE", tmp_path / "me" / "youtube-account.json")
+
+
+@pytest.fixture(autouse=True)
 def every_track_is_saved_at_once(monkeypatch):
     """Tests look at the record right after a song; tests/test_state.py has the wait."""
     from src import state

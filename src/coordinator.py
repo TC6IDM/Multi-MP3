@@ -13,8 +13,8 @@ from src.downloaders.applemusic import AppleMusicDownloader
 from src.downloaders.soundcloud import SoundCloudDownloader
 from src.downloaders.spotify import SpotifyDownloader
 from src.downloaders.spotify_lane import SpotifyLane
-from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher, youtube_cookies
-from src.downloaders.ytdlp_engine import YtDlpEngine
+from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher
+from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine
 from src.finisher import Finisher
 from src.in_line import InLine, Pick
 from src.in_use import in_use
@@ -32,6 +32,7 @@ from src.tidy import to_its_name
 from src.try_again import asked, look_around, look_for, note_failure
 from src.tui import DownloadProgress
 from src.utils import provider_for
+from src.youtube_account import Account, youtube_cookies
 
 ENGINE_DOWNLOADERS: dict[str, type[AppleMusicDownloader | SoundCloudDownloader | YouTubeDownloader]] = {
     "youtube": YouTubeDownloader, "soundcloud": SoundCloudDownloader, "applemusic": AppleMusicDownloader,
@@ -81,6 +82,7 @@ class Coordinator:
         self._limiters_lock = threading.Lock()
         self._active: set[str] = set()          # providers with a lane in this run
         self._look_again = False                # at a playlist that was gone
+        self.account = Account(self.output_dir, self._youtube_refuses)
         self.chosen = ChosenLinks(self._link_engine, logger)
         self.internet = Internet(logger)
         self.in_line = InLine(self._fetch_pick, self.progress, logger, self.cancel)
@@ -103,6 +105,7 @@ class Coordinator:
         cfg = lane(provider, self.speed, self.max_workers)
         profile = ENGINE_DOWNLOADERS[provider](self.output_dir, self.logger, self.audio).profile(
             cfg, self._limiter(provider))
+        self._sign_in(profile)
         return YtDlpEngine(profile, self.output_dir, self.logger, self.store, self.progress, self.cancel)
 
     def use_link(self, records: list[PlaylistState], key: str, url: str) -> None:
@@ -228,7 +231,19 @@ class Coordinator:
             return self._limiters[provider]
 
     def _matcher(self) -> YouTubeMatcher:
-        return YouTubeMatcher(self.output_dir, self.cancel, self.audio, self._limiter("youtube"))
+        return YouTubeMatcher(self.output_dir, self.cancel, self.audio, self._limiter("youtube"), self.account)
+
+    def _sign_in(self, profile: EngineProfile) -> None:
+        if profile.account is not None:     # YouTube's: one for the whole run
+            profile.account = self.account
+
+    def _youtube_refuses(self, linked: bool) -> None:
+        """Said once in a run (src/youtube_account.py)."""
+        self.logger.warning(
+            "⚠️ YouTube no longer accepts the linked account. Link it again on the page's System tab." if linked else
+            "⚠️ YouTube refuses this connection for now. A linked YouTube account often helps: the page's System "
+            "tab has it, and YOUTUBE_COOKIES does the same.")
+        self.progress.youtube_refused(linked)
 
     def _limiter_news(self, provider: str, kind: str, data: dict[str, Any]) -> None:
         if provider in self._active:
@@ -257,6 +272,7 @@ class Coordinator:
         limiter = self._limiter(provider if cfg.rate else "youtube")
         downloader = ENGINE_DOWNLOADERS[provider](self.output_dir, self.logger, self.audio)
         profile = downloader.profile(cfg, limiter)
+        self._sign_in(profile)
         pace = (f"starting at {limiter.rate:.0f} tracks/min (max {cfg.max_rate:.0f})" if cfg.rate
                 else "at YouTube's pace")
         self.logger.info(f"🎯 {provider}: {links} playlist(s) · {cfg.workers} workers · {pace}")

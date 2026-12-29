@@ -18,6 +18,8 @@ LINK_COMPLETE = "link.complete"
 TRACK_PROGRESS = "track.progress"
 # The rate limiter's news, by its own names for it
 PROVIDER = {"cooldown": "provider.cooldown", "rate": "provider.rate"}
+# YouTube refuses a guest (#367). linked: there is an account, and YouTube no longer accepts it
+YOUTUBE_REFUSED = "youtube.refused"
 
 LOG = "log"
 TRACK_LOG = "track.log"     # one playlist's raw output
@@ -28,5 +30,5 @@ DONE = "done"
 # Losing one of these leaves the page showing a stale state, such as a card
 # stuck on "Downloading" forever.
 STATE_EVENTS = frozenset({JOB_STARTED, *JOB_ENDED.values(), LINK_STARTED, LINK_METADATA, LINK_COMPLETE,
-                          TRACK_PROGRESS, *PROVIDER.values()})
+                          TRACK_PROGRESS, *PROVIDER.values(), YOUTUBE_REFUSED})
 LOG_EVENTS = frozenset({LOG, TRACK_LOG})

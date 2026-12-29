@@ -6,6 +6,7 @@
 async function loadSystem(check) {
   loadApp();
   loadPlaces();
+  loadAccount();
   let v;
   try { v = await api('/api/system' + (check ? '?check=1' : '')); } catch (e) { toast(e.message, 'bad'); return; }
   const dl = $('sys-facts');
@@ -93,6 +94,61 @@ $('places').addEventListener('submit', async (ev) => {
     location.reload();
   } catch (e) { sayPlaces(e.message, 'bad'); }
   finally { $('btn-places').disabled = false; }
+});
+// A YouTube account for when YouTube refuses a guest (#367). The server never sends the sign-in itself
+let _ytTimer = 0;
+function renderAccount(y) {
+  clearTimeout(_ytTimer);
+  const waiting = !!y.window, may = !y.why && !waiting, good = !!y.linked && !y.refused;
+  const state = $('yt-state');
+  state.hidden = !y.linked || waiting;
+  state.classList.toggle('bad', !!y.refused);
+  setText(state.lastElementChild, !y.linked ? '' : y.refused ? 'YouTube no longer accepts this sign-in, so songs download as a guest again.'
+    : `Linked ${fmtWhen(y.linked)}.`);
+  setText($('yt-text'), good ? 'Used only when YouTube refuses a guest. The rest downloads without an account.'
+    : 'YouTube sometimes refuses songs to somebody who isn’t signed in: “confirm you’re not a bot”. With an account linked, those songs download as that account. Videos with an age limit work too.');
+  $('yt-spare').hidden = !may || good;
+  $('yt-steps').hidden = !waiting;
+  setText($('yt-close'), y.mac ? 'When you see YouTube’s home page, press ⌘Q in that window. Closing it isn’t enough on a Mac.'
+    : 'When you see YouTube’s home page, close that window.');
+  setText($('yt-wait'), !waiting ? '' : y.window === 'open' ? `Waiting for you to ${y.mac ? 'quit that browser' : 'close that window'}…` : 'Reading the sign-in…');
+  $('yt-why').hidden = !y.why;
+  setText($('yt-why'), y.why);
+  $('btn-yt-link').hidden = !may || good || !y.can_open;
+  setText($('btn-yt-link'), y.linked ? 'Link again' : 'Link YouTube');
+  $('btn-yt-file').hidden = !may || good;
+  $('btn-yt-cancel').hidden = y.window !== 'open' || !!y.why;
+  $('btn-yt-drop').hidden = !may || !y.linked;
+  if (good) showYoutubeRefused(null);
+  if (waiting) _ytTimer = setTimeout(async () => {
+    await loadAccount();
+    if (!$('yt-steps').hidden) return;
+    $('yt-heading').focus();          // Cancel, which had the focus, is gone
+  }, 1500);
+  else if (y.error) sayAccount(y.error, 'bad');
+}
+function sayAccount(text, how) {
+  $('yt-result').className = 'result' + (how ? ' ' + how : '');
+  setText($('yt-result'), text);
+}
+async function loadAccount() {
+  try { renderAccount(await api('/api/system/youtube')); } catch (e) { sayAccount(e.message, 'bad'); }
+}
+async function changeAccount(path, opts) {
+  sayAccount('');
+  try { renderAccount(await api('/api/system/youtube' + path, opts)); $('yt-heading').focus(); }
+  catch (e) { sayAccount(e.message, 'bad'); }
+}
+$('btn-yt-link').addEventListener('click', () => changeAccount('/window', { method: 'POST' }));
+$('btn-yt-cancel').addEventListener('click', () => changeAccount('/window', { method: 'DELETE' }));
+$('btn-yt-drop').addEventListener('click', () => changeAccount('', { method: 'DELETE' }));
+$('btn-yt-file').addEventListener('click', () => $('yt-file').click());
+$('yt-file').addEventListener('change', async () => {
+  const file = $('yt-file').files[0];
+  $('yt-file').value = '';            // or choosing the same file again does nothing
+  if (!file) return;
+  if (file.size > 900000) { sayAccount('That file is too big to be a cookies.txt.', 'bad'); return; }
+  changeAccount('', { method: 'POST', body: { text: await file.text() } });
 });
 // The key for a Shortcut on the iPhone (#309). The server keeps only its fingerprint
 let hasKey = false;

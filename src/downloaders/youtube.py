@@ -1,8 +1,6 @@
 import logging
-import os
-import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -13,44 +11,12 @@ from yt_dlp.utils import DownloadCancelled
 from src.downloaders import sponsorblock
 from src.downloaders.sponsorblock import open_ydl
 from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine, classify, with_cookies
-from src.layout import real_place, ytdlp_cache
+from src.layout import ytdlp_cache
 from src.match import Candidate, Scored, Want, best
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import Audio, Lane, read_env
 from src.tools import deno_path
-
-# One cookie in a cookies.txt: domain, subdomains, path, https, expiry, name, value.
-_COOKIE = re.compile(r"(?:#HttpOnly_)?\.?(?:[\w-]+\.)*youtube\.com(?:\t[^\t]*){3}\t\d*(?:\.\d+)?(?:\t[^\t]*){2}", re.I)
-
-
-def youtube_cookies(output_dir: Path, logger: logging.Logger | None = None) -> str:
-    """The YouTube cookies in the file YOUTUBE_COOKIES names, for videos that
-    want a signed-in, grown-up viewer. "" when there are none.
-
-    Only YouTube's lines: an export often has every site's, and yt-dlp prints a
-    line it can't read, value and all. A relative path is looked for in the
-    downloads folder too, the one place both Docker containers can see.
-    """
-    wanted = os.getenv("YOUTUBE_COOKIES", "").strip()
-    if not wanted:
-        return ""
-    why = "there is no such file"
-    for path in (Path(wanted).expanduser(), real_place(output_dir) / wanted):
-        try:
-            text = path.read_text(encoding="utf-8-sig")
-        except FileNotFoundError:
-            continue
-        except (OSError, UnicodeDecodeError) as e:
-            why = f"it can't be read ({type(e).__name__})"
-            break
-        lines = [line for line in text.splitlines() if _COOKIE.fullmatch(line)]
-        if lines:
-            return "\n".join(["# Netscape HTTP Cookie File", *lines, ""])
-        why = "it has no YouTube cookies in cookies.txt format"
-        break
-    if logger is not None:
-        logger.warning(f"⚠️ YOUTUBE_COOKIES is set to {wanted}, but {why}. Going on without")
-    return ""
+from src.youtube_account import Account
 
 
 def youtube_args(audio: Audio, logger: logging.Logger | None = None) -> list[str]:
@@ -92,7 +58,7 @@ class YouTubeDownloader:
         return EngineProfile(
             provider="youtube", uses_track_tag=True, ydl_args=youtube_args(self.audio, self.logger),
             outtmpl=self.OUTTMPL, workers=lane.workers, limiter=limiter,
-            max_attempts=read_env("YOUTUBE_MAX_ATTEMPTS"), cookies=youtube_cookies(self.output_dir),
+            max_attempts=read_env("YOUTUBE_MAX_ATTEMPTS"), account=Account(self.output_dir),
             own_opts=read_env("YOUTUBE_YTDLP_OPTS"),
         )
 
@@ -105,6 +71,10 @@ class _Quiet:
         pass
 
     info = warning = error = debug
+
+
+class _SignInError(RuntimeError):
+    """YouTube refused a guest, and there is an account to ask with."""
 
 
 class YouTubeMatcher:
@@ -126,10 +96,11 @@ class YouTubeMatcher:
     GIVE_UP_AFTER = 3
 
     def __init__(self, output_dir: Path, cancel: threading.Event | None = None,
-                 audio: Audio | None = None, limiter: AdaptiveRateLimiter | None = None) -> None:
+                 audio: Audio | None = None, limiter: AdaptiveRateLimiter | None = None,
+                 account: Account | None = None) -> None:
         self.cancel = cancel or threading.Event()
         self.limiter = limiter
-        self._cookies = youtube_cookies(output_dir)
+        self.account = account or Account(output_dir)
         args = youtube_args(audio or Audio()) + ["--no-playlist"]
         self._params: dict[str, Any] = {**yt_dlp.parse_options(args).ydl_opts, **read_env("YOUTUBE_YTDLP_OPTS")}
         self._params.update({
@@ -144,24 +115,39 @@ class YouTubeMatcher:
             raise DownloadCancelled("Cancelled")
 
     @contextmanager
-    def turn(self) -> Iterator[None]:
-        """Around one request: waits for its turn, and tells the limiter how it went."""
-        if self.limiter is None:
-            yield
-            return
-        if self.limiter.consecutive_hits >= self.GIVE_UP_AFTER:
-            raise RuntimeError("YouTube keeps refusing — the next run tries again")
-        if not self.limiter.acquire(self.cancel):
-            raise DownloadCancelled("Cancelled")
-        issued = self.limiter.stamp()
+    def turn(self, used: str = "") -> Iterator[None]:
+        """Around one request with the cookies `used`: waits for its turn, and tells the limiter how it went."""
+        issued = 0.0
+        if self.limiter is not None:
+            if self.limiter.consecutive_hits >= self.GIVE_UP_AFTER:
+                raise RuntimeError("YouTube keeps refusing — the next run tries again")
+            if not self.limiter.acquire(self.cancel):
+                raise DownloadCancelled("Cancelled")
+            issued = self.limiter.stamp()
         try:
             yield
         except Exception as e:
             f = classify(e)
-            if f.kind == "rate_limited":
+            if self.account.again(f.message, used):
+                raise _SignInError(f.message) from e        # no pause: the account isn't who was refused
+            if f.kind == "rate_limited" and self.limiter is not None:
                 self.limiter.on_rate_limited(f.retry_after, issued_at=issued, reason=f.message)
             raise
-        self.limiter.on_success()
+        self.account.worked(used)
+        if self.limiter is not None:
+            self.limiter.on_success()
+
+    def _ask(self, opened: Callable[[dict[str, Any]], Any], params: dict[str, Any], what: str,
+             download: bool) -> dict[str, Any]:
+        """One question for YouTube, asked again with the linked account when a guest is refused (#367)."""
+        signed_in = False
+        while True:
+            used = self.account.cookies(signed_in)
+            try:
+                with self.turn(used), opened(with_cookies(params, used)) as ydl:
+                    return ydl.extract_info(what, download=download) or {}
+            except _SignInError:
+                signed_in = True
 
     def find(self, want: Want, exclude: set[str] | None = None) -> tuple[Scored | None, Scored | None]:
         """(the match to download or None, the closest candidate). One search
@@ -175,8 +161,7 @@ class YouTubeMatcher:
         candidates: dict[str, Candidate] = {}
         found, closest = None, None
         for query in want.queries:
-            with self.turn(), yt_dlp.YoutubeDL(with_cookies(params, self._cookies)) as ydl:
-                info = ydl.extract_info(f"ytsearch{self.RESULTS}:{query}", download=False) or {}
+            info = self._ask(yt_dlp.YoutubeDL, params, f"ytsearch{self.RESULTS}:{query}", download=False)
             for e in info.get("entries") or []:
                 c = Candidate.from_entry(e) if e else None
                 if c is not None and c.id not in (exclude or set()):
@@ -192,7 +177,6 @@ class YouTubeMatcher:
         folder.mkdir(parents=True, exist_ok=True)
         params = {**self._params, "paths": {"home": str(folder)},
                   "outtmpl": {"default": f"{stem.replace('%', '%%')}.%(ext)s"}}    # a song can be "100%"
-        with self.turn(), open_ydl(with_cookies(params, self._cookies)) as ydl:
-            info = ydl.extract_info(url, download=True)
+        info = self._ask(open_ydl, params, url, download=True)
         path = YtDlpEngine._final_path(info)
         return path if path is not None and path.is_file() else None

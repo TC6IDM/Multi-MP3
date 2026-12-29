@@ -16,7 +16,7 @@ from yt_dlp.utils import DownloadCancelled
 from src import tidy
 from src.downloaders.base import BaseDownloader
 from src.downloaders.spotdl_output import read_errors
-from src.downloaders.youtube import YouTubeMatcher, youtube_cookies
+from src.downloaders.youtube import YouTubeMatcher
 from src.downloaders.ytdlp_engine import classify
 from src.folders import usable_folder
 from src.layout import set_aside
@@ -49,10 +49,9 @@ _LEADING_NUMBER = re.compile(r"^\s*\(?\d+\)?\s+")
 
 
 @contextmanager
-def _signed_in(output_dir: Path) -> Iterator[list[str]]:
-    """spotdl's arguments for YOUTUBE_COOKIES (#365): the name of a copy of its own, gone when
+def _signed_in(cookies: str) -> Iterator[list[str]]:
+    """spotdl's arguments for a YouTube sign-in (#365): the name of a copy of its own, gone when
     spotdl has ended. yt-dlp may rewrite the file it is given, and the owner's holds every site's."""
-    cookies = youtube_cookies(output_dir)
     if not cookies:
         yield []
         return
@@ -170,7 +169,8 @@ class SpotifyDownloader(BaseDownloader):
             self.logger.warning("⚠️ spotdl isn't in a virtualenv of its own, so this run can't keep "
                                 "a per-track record (set SPOTDL_PYTHON to its interpreter)."
                                 + (" CLIENTID and CLIENTSECRET aren't used either." if own_app else ""))
-        with _signed_in(self.output_dir) as session:
+        # The linked account only once YouTube has refused a guest in this run (#367)
+        with _signed_in(self.matcher.account.cookies()) as session:
             return self._download("SpotDL", link, head + session + args, _errors_file=errors_file,
                                   on_progress=on_progress, on_songs=on_songs if python else None,
                                   env=own_app if python else None)

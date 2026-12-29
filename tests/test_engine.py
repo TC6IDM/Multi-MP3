@@ -119,7 +119,7 @@ def make_engine(tmp_path, fake, n=5, cancel=None, workers=2):
     engine = YtDlpEngine(profile, tmp_path, _quiet_logger(), store, DownloadProgress(enabled=False),
                          cancel or threading.Event())
     engine._resolve = lambda pl: (playlist_info(n), "Test Set")  # type: ignore[method-assign]
-    engine._ydl = lambda: fake                                    # type: ignore[method-assign]
+    engine._ydl = lambda cookies="": fake                                    # type: ignore[method-assign]
     fake.root = engine.staging     # like the real one: workers download into staging
     return engine, store
 

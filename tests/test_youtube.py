@@ -12,13 +12,14 @@ from yt_dlp.utils import DownloadCancelled
 from src.coordinator import Coordinator
 from src.downloaders import sponsorblock, spotify
 from src.downloaders.soundcloud import SoundCloudDownloader
-from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher, youtube_args, youtube_cookies
+from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher, youtube_args
 from src.downloaders.ytdlp_engine import YtDlpEngine
 from src.match import Want
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import Audio, lane
 from src.state import StateStore
 from src.tui import DownloadProgress
+from src.youtube_account import youtube_cookies
 
 
 def limiter(**kw):
@@ -117,7 +118,7 @@ def test_every_yt_dlp_is_signed_in_and_none_writes_the_file(tmp_path, monkeypatc
         lane("youtube", "balanced"), AdaptiveRateLimiter("youtube", rate=6000, min_rate=1, max_rate=6000))
     engine = YtDlpEngine(profile, tmp_path, log, StateStore(tmp_path), DownloadProgress(enabled=False))
     engine.run(["https://www.youtube.com/playlist?list=PL1"])
-    engine._ydl().extract_info("https://youtu.be/x")
+    engine._ydl(engine._cookies()).extract_info("https://youtu.be/x")
     engine._close_ydl()
     assert len(seen) >= 4
     assert all(jar == {"SID": (".youtube.com", "secret-1"), "HSID": (".youtube.com", "secret-2")} for jar in seen)
@@ -165,7 +166,7 @@ def test_spotdl_gets_a_copy_that_is_gone_after_it(tmp_path, monkeypatch, cookies
     assert not copies[0].exists() and copies[0] != cookies_file and cookies_file.read_bytes() == COOKIES
     assert "secret" not in caplog.text
     monkeypatch.delenv("YOUTUBE_COOKIES")
-    downloader.download(link)
+    spotify.SpotifyDownloader(tmp_path, logging.getLogger("t")).download(link)
     assert copies[1] is None
 
 
@@ -173,7 +174,7 @@ def test_soundcloud_never_gets_the_youtube_session(tmp_path, cookies_file):
     assert youtube_cookies(tmp_path)
     profile = SoundCloudDownloader(tmp_path, logging.getLogger("t")).profile(
         lane("soundcloud", "balanced"), AdaptiveRateLimiter("soundcloud", rate=60, min_rate=1, max_rate=60))
-    assert profile.cookies == ""
+    assert profile.account is None
 
 
 # ── SponsorBlock ──────────────────────────────────────────────────────

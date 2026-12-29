@@ -167,6 +167,10 @@
       <button id="btn-retry-run" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Retry failed</button>
     </div>
   </div>
+  <div id="yt-refused" class="notice notice-do" role="status" hidden>
+    <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span id="yt-refused-text"></span>
+    <button id="btn-yt-refused" class="btn btn-sm" type="button">Link YouTube</button>
+  </div>
   <div id="run-advice"></div>
   <div id="provider-accordion"><p class="empty">Nothing running. Start a download from Links.</p></div>
   <details class="run-log">
@@ -258,6 +262,30 @@
       <p id="places-why" hidden></p>
       <div class="sys-actions"><button id="btn-places" class="btn" type="submit" hidden>Use these</button><span id="places-result" class="result" role="status"></span></div>
     </form>
+  </div>
+
+  <div class="sys-block" id="yt-account">
+    <h2 id="yt-heading" tabindex="-1">YouTube account</h2>
+    <p id="yt-state" class="yt-state" role="status" hidden><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span></span></p>
+    <p id="yt-text">Loading…</p>
+    <p id="yt-spare" class="notice" hidden><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span>Use a spare Google account. YouTube can block an account that downloads a lot, and your own also has your mail and photos.</span></p>
+    <div id="yt-steps" hidden>
+      <ol class="yt-steps">
+        <li>A browser window has opened, separate from your own browser. Sign in to YouTube there.</li>
+        <li id="yt-close"></li>
+        <li>The app keeps the YouTube sign-in on this computer and deletes everything else from that window.</li>
+      </ol>
+      <p class="yt-wait" role="status"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span id="yt-wait"></span></p>
+    </div>
+    <p id="yt-why" hidden></p>
+    <div class="sys-actions">
+      <button id="btn-yt-link" class="btn" type="button" hidden>Link YouTube</button>
+      <button id="btn-yt-file" class="btn btn-ghost" type="button" hidden>Use a cookies.txt</button>
+      <input id="yt-file" type="file" accept=".txt" aria-label="The cookies.txt with your YouTube sign-in" hidden>
+      <button id="btn-yt-cancel" class="btn btn-ghost" type="button" hidden>Cancel</button>
+      <button id="btn-yt-drop" class="btn btn-ghost-danger" type="button" hidden>Unlink</button>
+      <span id="yt-result" class="result" role="status"></span>
+    </div>
   </div>
 
   <div class="sys-block">

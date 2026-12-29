@@ -175,6 +175,8 @@ The key can only do these two things. The page keeps a fingerprint of it, never 
 | `GET` | `/api/system`, `/api/system/levelling` | Versions and tools / how far "Remove levelling" is |
 | `GET` / `POST` | `/api/system/places` | Where the songs and the links file are kept, and other places for them. Changing them only works from the same computer |
 | `POST` | `/api/system/places/pick` | Opens the computer's own dialog to choose one in |
+| `GET` / `POST` / `DELETE` | `/api/system/youtube` | Is a YouTube account linked (never the sign-in itself), link one with a `cookies.txt` as `{"text"}`, and unlink it. Changing it only works from the same computer |
+| `POST` / `DELETE` | `/api/system/youtube/window` | Opens a browser window to sign in to YouTube, and closes it |
 | `GET` | `/api/system/app` | Whether a newer Multi-MP3 is out, what is new in it, and how this copy is updated. `?check=true` asks GitHub now |
 | `POST` | `/api/system/update-app` | Get it now: the Windows and the Mac app only. The app closes and opens again |
 | `GET` / `POST` | `/api/system/music-app` | Do new songs go into Apple's Music app on this Mac / switch it: `{on: true}` |
@@ -375,10 +377,14 @@ A song that comes from a music video is saved without its skit or spoken credits
 
 ### Age-restricted YouTube videos
 
-YouTube only gives these to someone who is signed in. The same helps when it asks you to "confirm you're not a bot": it then gives a guest hardly any video, and allows more to an account. To download them, export your YouTube cookies to a `cookies.txt` ([how, by yt-dlp](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies)), save it as `downloads/.cache/youtube-cookies.txt` and set `YOUTUBE_COOKIES=.cache/youtube-cookies.txt` in `.env`. A full path works too, except in Docker.
+YouTube only gives these to someone who is signed in. The same helps when it asks you to "confirm you're not a bot": it then gives a guest hardly any video, and allows more to an account.
+
+**Link an account** on the **System** tab, under "YouTube account", on the computer the app runs on. Press **Link YouTube**, sign in in the window that opens, and close it (on a Mac, press ⌘Q in it). That needs Chrome or Edge. Or press **Use a cookies.txt** and choose a file you exported ([how, by yt-dlp](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies)). The account is used only when YouTube refuses a guest or a video has an age limit. The sign-in is kept in your own user folder on this computer, not with your songs, and **Unlink** deletes it. Do that before you uninstall the app.
+
+**With Docker, or to use an account for every song,** export your YouTube cookies to a `cookies.txt` ([how, by yt-dlp](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies)), save it as `downloads/.cache/youtube-cookies.txt` and set `YOUTUBE_COOKIES=.cache/youtube-cookies.txt` in `.env`. A full path works too, except in Docker.
 
 - **Use a spare account.** YouTube can block an account that downloads a lot.
-- **The file is a login.** Anyone who has it can use that account, so don't share it.
+- **A cookies.txt is a login.** Anyone who has it can use that account, so don't share it.
 - Songs already marked unavailable are tried again after **Retry failed** in the Library.
 - It covers YouTube playlists, Spotify's songs, and the YouTube search for songs from the other services.
 
