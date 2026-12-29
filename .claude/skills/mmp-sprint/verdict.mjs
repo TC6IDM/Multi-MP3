@@ -844,6 +844,22 @@ export function ciResult(runs = []) {
   return { state: 'passed', line: `CI: ${passed} check(s) passed${passed < all.length ? `, ${all.length - passed} cancelled or neutral` : ''}` };
 }
 
+/**
+ * Why the sprint's own PR can't be merged at `commit` yet, or null. Stricter than ciResult: no checks at all, or
+ * one that was cancelled, has shown nothing.
+ */
+export function ownMergeBlock(commit, head, runs = []) {
+  if (commit !== head) return `its newest commit is ${String(head).slice(0, 7) || 'unknown'}, not ${commit.slice(0, 7)}`;
+  const r = ciResult(runs);
+  if (r.state === 'none') return 'no check has run on that commit';
+  if (r.state !== 'passed') return r.line;
+  // Each job by its newest run, as ciResult counts them
+  const newest = new Map();
+  for (const c of runs) { const was = newest.get(c.name); if (!was || String(c.started_at || '') >= String(was.started_at || '')) newest.set(c.name, c); }
+  const odd = [...newest.values()].filter(c => !['success', 'neutral', 'skipped'].includes(c.conclusion));
+  return odd.length ? `${odd.map(c => `${c.name} was ${c.conclusion}`).join(', ')}` : null;
+}
+
 // ---------- fewer writes to GitHub (claude-workflow#13) ----------
 export const BODY_EVERY_MS = 3 * 60000;
 

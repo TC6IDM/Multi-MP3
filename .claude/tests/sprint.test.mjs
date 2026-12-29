@@ -785,7 +785,7 @@ test("work.mjs's GraphQL queries close every brace they open (a missing one fail
   }
 });
 
-import { closedSettles, answerPrs, ciResult, bodyDue, labelChanges, sameBody, owedReviews, checksFor, dryWake, DRY_AFTER, clarifyComment, CLARIFY_MARK, needsClarify, newerLock, conflictPlan, LOCK_FILE } from '../skills/mmp-sprint/verdict.mjs';
+import { closedSettles, answerPrs, ciResult, ownMergeBlock, bodyDue, labelChanges, sameBody, owedReviews, checksFor, dryWake, DRY_AFTER, clarifyComment, CLARIFY_MARK, needsClarify, newerLock, conflictPlan, LOCK_FILE } from '../skills/mmp-sprint/verdict.mjs';
 
 test('answers that name several questions at once are read (claude-workflow#10)', () => {
   const listed = new Map(Array.from({ length: 12 }, (_, i) => [i + 1, `Question ${i + 1}?`]));
@@ -823,6 +823,16 @@ test("the checkpoint's CI result: failed with its link, pending, passed, or noth
   assert.equal(ciResult([run('web', 'failure'), run('web', 'success', '2026-01-01T01:00:00Z')]).state, 'passed', 'run again and green');
   assert.equal(ciResult([run('web', 'success'), run('android', null)]).state, 'pending');
   assert.match(ciResult([run('web', 'success'), run('old', 'cancelled')]).line, /1 check\(s\) passed, 1 cancelled/);
+  // The sprint's own PR is merged on nothing less than every check green, at its newest commit
+  const a = 'a'.repeat(40), b = 'b'.repeat(40), ok = run('web', 'success');
+  assert.equal(ownMergeBlock(a, a, [ok, run('docs', 'skipped')]), null);
+  assert.equal(ownMergeBlock(a, a, [run('web', 'failure'), run('web', 'success', '2026-01-01T01:00:00Z')]), null, 'run again and green');
+  assert.match(ownMergeBlock(a, b, [ok]), /newest commit is bbbbbbb, not aaaaaaa/);
+  assert.match(ownMergeBlock(a, a, []), /no check has run/);
+  assert.match(ownMergeBlock(a, a, [run('web', 'skipped')]), /no check has run/);
+  assert.match(ownMergeBlock(a, a, [ok, run('mac', null)]), /still running/);
+  assert.match(ownMergeBlock(a, a, [ok, run('mac', 'failure')]), /CI FAILED: mac/);
+  assert.match(ownMergeBlock(a, a, [ok, run('mac', 'cancelled')]), /mac was cancelled/);
 });
 
 test('GitHub is written to only when something changes (claude-workflow#13)', () => {
