@@ -10,11 +10,15 @@ Starts the web page without Docker, and opens it in your browser. Ctrl-C stops i
 
 .EXAMPLE
 ./web.ps1 -NoBrowser    # only the server
+
+.EXAMPLE
+./web.ps1 -Restart      # if it is already on: close that one and start again, with the files as they are now
 #>
 param(
     [int]$Port = 8080,
     [switch]$Lan,
-    [switch]$NoBrowser
+    [switch]$NoBrowser,
+    [switch]$Restart
 )
 
 $ErrorActionPreference = "Stop"
@@ -35,6 +39,32 @@ if (-not (Test-Path (Join-Path $PSScriptRoot ".venv-spotdl"))) {
 # Already on, in another window: a second one could only fail
 $busy = New-Object Net.Sockets.TcpClient
 try { $busy.Connect("127.0.0.1", $Port) } catch { } # nobody there: good
+# A running one keeps the code it started with. The owner opened it again after a change and got the old page (#370)
+if ($busy.Connected -and $Restart) {
+    $why = "it isn't this copy of the app"
+    $listens = (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1).OwningProcess
+    $app = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$listens)"
+    if ($app -and $app.CommandLine -like "*$python*web_app:app*") {
+        $why = "it is busy, or asks for a login"
+        try {
+            $now = Invoke-RestMethod "http://127.0.0.1:$Port/api/status" -TimeoutSec 10
+            if (-not $now.running -and -not @($now.queue).Count) {
+                Stop-Process -Id $app.ProcessId -Force
+                $why = ""
+            }
+        }
+        catch { }       # then it stays on
+    }
+    if ($why) { Write-Host "Not started again: $why." -ForegroundColor Yellow }
+    else {
+        $busy.Close()
+        $busy = New-Object Net.Sockets.TcpClient
+        foreach ($try in 1..40) {
+            if (-not (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)) { break }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+}
 if ($busy.Connected) {
     $busy.Close()
     Write-Host "Something already uses port $Port, most likely this app. Opening $page"

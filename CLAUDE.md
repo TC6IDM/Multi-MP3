@@ -47,7 +47,7 @@ own save path (`src/links.py`, which preserves comments and blank lines).
 uv sync --extra web --extra dev                 # app env → .venv (pinned by uv.lock)
 uv venv .venv-spotdl
 uv pip install --python .venv-spotdl -r requirements-spotdl.txt
-.\web.ps1                                       # the web UI: checks the set-up, opens the browser; -Lan, -Port, -NoBrowser
+.\web.ps1                                       # the web UI: checks the set-up, opens the browser; -Lan, -Port, -NoBrowser, -Restart
 .\Multi-MP3.cmd                                  # the same as an app: tray.ps1, an icon by the clock
 .venv\Scripts\python main.py links.txt downloads --speed balanced
 
