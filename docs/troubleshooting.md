@@ -54,6 +54,13 @@ Add the name to `ALLOWED_HOSTS` in `.env`. This keeps other websites from using 
 
 ## Downloading
 
+**"YouTube refuses this connection for now"**
+YouTube has decided that your internet connection asks for too many videos, or shares its address with somebody who does (a VPN, for one). It then wants a sign-in, to "confirm you're not a bot", for nearly every video. Nothing is wrong with the song.
+
+1. Wait. It often passes by itself, though it can take many hours, and the next run looks for those songs again. Trying again and again makes it last longer. **Careful** speed on the next run helps too.
+2. Turn off a VPN, if you use one.
+3. If it stays, let the app download with a YouTube account: see [Age-restricted YouTube videos](../README.md#age-restricted-youtube-videos). Use a spare one, because YouTube can block an account that downloads a lot.
+
 **SoundCloud keeps cooling down**
 SoundCloud refused, so the app waits: carrying on would only make the block longer. Leave it, or use **Careful**. Nothing is lost: a later run continues where this one stopped. `SOUNDCLOUD_AUTH_TOKEN` gives a signed-in session with much higher limits.
 

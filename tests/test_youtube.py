@@ -2,13 +2,15 @@
 
 import logging
 import threading
+from contextlib import nullcontext
+from pathlib import Path
 
 import pytest
 import yt_dlp
 from yt_dlp.utils import DownloadCancelled
 
 from src.coordinator import Coordinator
-from src.downloaders import sponsorblock
+from src.downloaders import sponsorblock, spotify
 from src.downloaders.soundcloud import SoundCloudDownloader
 from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher, youtube_args, youtube_cookies
 from src.downloaders.ytdlp_engine import YtDlpEngine
@@ -136,6 +138,35 @@ def test_a_cookies_file_that_is_no_use_is_said_and_left_out(tmp_path, cookies_fi
         cookies_file.write_bytes(content)
     assert youtube_cookies(tmp_path, logging.getLogger("t")) == ""
     assert why in caplog.text and "Going on without" in caplog.text
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_spotdl_gets_a_copy_that_is_gone_after_it(tmp_path, monkeypatch, cookies_file, caplog, fails):
+    monkeypatch.setattr(spotify, "spotdl_command", lambda: "spotdl")
+    monkeypatch.setattr(spotify, "spotdl_python", lambda: "py")
+    copies = []
+
+    def run(self, name, link, cmd, **kw):
+        if "--cookie-file" not in cmd:
+            return copies.append(None) or (0, None)
+        copy = Path(cmd[cmd.index("--cookie-file") + 1])
+        copies.append(copy)
+        assert copy.read_text(encoding="utf-8") == youtube_cookies(tmp_path) and "secret" not in " ".join(cmd)
+        copy.write_text("as yt-dlp may do")
+        if fails:
+            raise RuntimeError("boom")
+        return 0, None
+
+    monkeypatch.setattr(spotify.SpotifyDownloader, "_download", run)
+    downloader = spotify.SpotifyDownloader(tmp_path, logging.getLogger("t"))
+    link = "https://open.spotify.com/playlist/x"
+    with pytest.raises(RuntimeError) if fails else nullcontext():
+        downloader.download(link, on_songs=lambda songs: {"skip": []})
+    assert not copies[0].exists() and copies[0] != cookies_file and cookies_file.read_bytes() == COOKIES
+    assert "secret" not in caplog.text
+    monkeypatch.delenv("YOUTUBE_COOKIES")
+    downloader.download(link)
+    assert copies[1] is None
 
 
 def test_soundcloud_never_gets_the_youtube_session(tmp_path, cookies_file):

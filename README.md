@@ -375,12 +375,12 @@ A song that comes from a music video is saved without its skit or spoken credits
 
 ### Age-restricted YouTube videos
 
-YouTube only gives these to someone who is signed in. To download them, export your YouTube cookies to a `cookies.txt` ([how, by yt-dlp](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies)), save it as `downloads/.cache/youtube-cookies.txt` and set `YOUTUBE_COOKIES=.cache/youtube-cookies.txt` in `.env`. A full path works too, except in Docker.
+YouTube only gives these to someone who is signed in. The same helps when it asks you to "confirm you're not a bot": it then gives a guest hardly any video, and allows more to an account. To download them, export your YouTube cookies to a `cookies.txt` ([how, by yt-dlp](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies)), save it as `downloads/.cache/youtube-cookies.txt` and set `YOUTUBE_COOKIES=.cache/youtube-cookies.txt` in `.env`. A full path works too, except in Docker.
 
 - **Use a spare account.** YouTube can block an account that downloads a lot.
 - **The file is a login.** Anyone who has it can use that account, so don't share it.
 - Songs already marked unavailable are tried again after **Retry failed** in the Library.
-- It covers YouTube playlists and the YouTube search for songs from the other services. spotdl's own downloads don't use it.
+- It covers YouTube playlists, Spotify's songs, and the YouTube search for songs from the other services.
 
 ### Two playlists with the same name
 

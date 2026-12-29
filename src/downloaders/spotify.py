@@ -2,10 +2,11 @@ import json
 import logging
 import os
 import re
+import tempfile
 import threading
 import time
-from collections.abc import Callable, Collection
-from contextlib import suppress
+from collections.abc import Callable, Collection, Iterator
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,7 @@ from yt_dlp.utils import DownloadCancelled
 from src import tidy
 from src.downloaders.base import BaseDownloader
 from src.downloaders.spotdl_output import read_errors
-from src.downloaders.youtube import YouTubeMatcher
+from src.downloaders.youtube import YouTubeMatcher, youtube_cookies
 from src.downloaders.ytdlp_engine import classify
 from src.folders import usable_folder
 from src.layout import set_aside
@@ -45,6 +46,24 @@ OUTPUT_TEMPLATES = {
 }
 _KIND_RE = re.compile(r"/(playlist|album|artist|track)/")
 _LEADING_NUMBER = re.compile(r"^\s*\(?\d+\)?\s+")
+
+
+@contextmanager
+def _signed_in(output_dir: Path) -> Iterator[list[str]]:
+    """spotdl's arguments for YOUTUBE_COOKIES (#365): the name of a copy of its own, gone when
+    spotdl has ended. yt-dlp may rewrite the file it is given, and the owner's holds every site's."""
+    cookies = youtube_cookies(output_dir)
+    if not cookies:
+        yield []
+        return
+    handle, name = tempfile.mkstemp(prefix="multi-mp3-", suffix=".txt")      # readable by this user only
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as f:
+            f.write(cookies)
+        yield ["--cookie-file", name]
+    finally:
+        with suppress(OSError):
+            os.unlink(name)
 
 
 def link_kind(link: str) -> str:
@@ -151,9 +170,10 @@ class SpotifyDownloader(BaseDownloader):
             self.logger.warning("⚠️ spotdl isn't in a virtualenv of its own, so this run can't keep "
                                 "a per-track record (set SPOTDL_PYTHON to its interpreter)."
                                 + (" CLIENTID and CLIENTSECRET aren't used either." if own_app else ""))
-        return self._download("SpotDL", link, head + args, _errors_file=errors_file,
-                              on_progress=on_progress, on_songs=on_songs if python else None,
-                              env=own_app if python else None)
+        with _signed_in(self.output_dir) as session:
+            return self._download("SpotDL", link, head + session + args, _errors_file=errors_file,
+                                  on_progress=on_progress, on_songs=on_songs if python else None,
+                                  env=own_app if python else None)
 
     @staticmethod
     def keeps_a_record() -> bool:
