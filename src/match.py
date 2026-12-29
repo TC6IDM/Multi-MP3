@@ -221,7 +221,7 @@ class Scored:
     score: float
     why: str = ""
     differs: str = ""       # what makes it another song: title, artist or version
-    others: list[Scored] = field(default_factory=list)      # the next best, when even this one isn't sure
+    others: list[Scored] = field(default_factory=list)      # the next best
 
     def describe(self) -> str:
         return f"“{self.candidate.title}” ({round(self.score * 100)}%)"
@@ -391,11 +391,10 @@ def best(want: Want, candidates: list[Candidate]) -> tuple[Scored | None, Scored
     """(the match to use or None, the closest candidate whatever its score)."""
     ranked = sorted((score(want, c) for c in candidates), key=lambda s: s.score, reverse=True)
     top = ranked[0] if ranked else None
-    if top is not None and top.score >= ACCEPT:
-        return top, top
-    if top is not None:
-        top.others = ranked[1:]
-    return None, top
+    if top is None:
+        return None, None
+    top.others = ranked[1:]
+    return (top if top.score >= ACCEPT else None), top
 
 
 def difference(want: Want, cand: Candidate) -> str:

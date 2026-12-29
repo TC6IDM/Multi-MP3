@@ -129,6 +129,23 @@ class SongLink(OneSong):
     url: str = Field(max_length=MAX_LINE)
 
 
+class LiveSong(BaseModel):
+    """One missing song of the Live tab, which knows its playlist by the link (#356)."""
+    provider: str
+    link: str = Field(max_length=MAX_LINE)
+    key: str
+    again: bool = False             # search, also when its record has something to pick from
+
+
+class LivePick(LiveSong):
+    """The video to get it from instead."""
+    url: str = Field(max_length=MAX_LINE)
+    title: str = Field("", max_length=500)      # what the video is called; empty for a pasted link
+    job: str = ""                   # the run the page shows
+    quality: str | None = None      # as for a run
+    format: str | None = None
+
+
 class SongName(OneSong):
     """What a song is called and by whom, as somebody typed it (#295). Empty: as the source says."""
     title: str = Field("", max_length=200)

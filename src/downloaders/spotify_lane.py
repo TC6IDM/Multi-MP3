@@ -115,8 +115,10 @@ class SpotifyLane:
     def __init__(self, downloader: SpotifyDownloader, cfg: Lane, output_dir: Path, logger: logging.Logger,
                  store: StateStore, progress: DownloadProgress, cancel: threading.Event,
                  done_index: DoneIndex, finisher: Finisher, chosen: ChosenLinks | None = None,
-                 internet: Internet | None = None) -> None:
+                 internet: Internet | None = None,
+                 ended: Callable[[str, str], None] | None = None) -> None:
         self.downloader = downloader
+        self.ended = ended              # told of each playlist that is over (src/in_line.py)
         self.chosen = chosen
         self.cfg = cfg
         self.output_dir = output_dir
@@ -193,6 +195,8 @@ class SpotifyLane:
         finally:
             self._put_back(ln)
             self.progress.link_complete(PROVIDER, url, ln.name, code)
+            if self.ended is not None:
+                self.ended(PROVIDER, url)
         return LinkResult(PROVIDER, url, ln.name, code, index, total)
 
     def _cant_read(self, ln: _Link) -> str:

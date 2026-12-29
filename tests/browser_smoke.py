@@ -31,7 +31,7 @@ from pathlib import Path
 from playwright.sync_api import Page, Playwright, Route, sync_playwright
 
 # Some of their answers in here are failures, on purpose
-MADE_UP = re.compile("/api/state/song/(name|link|again)$|/api/system/places$")
+MADE_UP = re.compile("/api/state/song/(name|link|again)$|/api/live/(matches|retry)$|/api/system/places$")
 
 
 def _to_check(playlist: str, title: str, artist: str, length: int,
@@ -308,11 +308,152 @@ def pretend_run(page: Page, base: str, problems: Problems) -> None:
         problems.add(f"a run that was over already is in the tab: {page.title()!r}")
     page.unroute("**/api/status")
     page.unroute("**/api/jobs/demo-over/events*")
+    a_missing_song(page, base, problems)
 
     page.goto("about:blank")                             # and once the server has let go of it
     page.goto(f"{base}/#live")
     page.locator("#last-run", has_text="Last run, ").wait_for()
     fits(page, problems)
+
+
+def a_missing_song(page: Page, base: str, problems: Problems) -> None:
+    """The Live tab: the missing songs come first, open to their matches, and one is retried (#356)."""
+    where, link = problems.where, "https://soundcloud.com/demo-user/sets/gym-rotation"
+    problems.where = where.replace("a run that is over", "a missing song")
+    video = "https://www.youtube.com/watch?v=demo000000"
+    found = {"title": "Golden Motel", "artist": "Mara Ellis", "length": 222, "candidates": [
+        {"url": f"{video}{i}", "title": title, "channel": channel, "length": length, "score": score, "differs": differs}
+        for i, (title, channel, length, score, differs) in enumerate((
+            ("Mara Ellis - Golden Motel (Live at Harbour Hall)", "Harbour Sessions", 271, 0.69, "49 s longer, live"),
+            ("Golden Motel", "Lowtide Covers", 220, 0.61, "Another artist"),
+            ("Mara Ellis - Golden Motel (slowed + reverb)", "nightdrive loops", 268, 0.52, "46 s longer, slowed"),
+            ("Golden Motel (Extended Mix)", "Mara Ellis", 358, 0.48, "2 min longer, extended"),
+            ("Golden Motel (Karaoke Version)", "SingAlong Studio", 223, 0.41, "Karaoke")))]}
+    asked: list[dict[str, object]] = []
+    answers: list[tuple[int, dict[str, object]]] = []
+
+    def answer(route: Route) -> None:
+        asked.append(route.request.post_data_json)
+        status, body = answers.pop(0)
+        route.fulfill(status=status, json=body)
+
+    page.route("**/api/live/*", answer)
+    tell = """([going, link]) => {
+        const provider = 'soundcloud', bad = { 27: 'failed', 63: 'failed', 88: 'unavailable' };
+        resetLiveDOM(); showRunEnd(null);
+        liveState = { providers: {}, currentJobId: 'x' };
+        setRunStatus(going ? 'running' : 'idle');
+        window.tell = e => { handleLiveEvent({ provider, link, ...e }); syncAccordion(); };
+        window.list = () => tell({ type: 'link.metadata', tracks: [...Array(95)].map((_, i) => ({ num: i + 1,
+            id: 'i' + i, key: 'k' + (i + 1), title: 'Song ' + (i + 1), artists: ['Mara Ellis'],
+            status: bad[i + 1] || 'downloaded',
+            error: bad[i + 1] ? 'No YouTube result close enough to this song' : '' })) });
+        tell({ type: 'link.started', name: 'GYM ROTATION', total_tracks: 95 });
+        list();
+        if (going) return;
+        tell({ type: 'link.complete', name: 'GYM ROTATION', code: 2 });
+        tell({ type: 'job.partial', status: 'partial', started_at: 1, finished_at: 2,
+            counts: { done: 92, failed: 2, pending: 0, unavailable: 1, total: 95, new: 5 } });
+    }"""
+    page.goto("about:blank")
+    page.goto(f"{base}/#live")
+    page.wait_for_load_state("networkidle")
+    page.evaluate(tell, [False, link])
+    page.locator("#provider-accordion .pl-toggle").click()
+    first = page.locator(".track-list > *").evaluate_all(
+        "els => els.slice(1, 6).map(e => (e.querySelector('.trk-num') || e).textContent)")
+    if first != ["27", "63", "88", "The other 92", "1"]:
+        problems.add(f"the missing songs aren't the first of the list: {first}")
+
+    song = page.locator(".trk", has_text="Song 27")
+    arrow = page.get_by_role("button", name="Matches for Song 27")
+    answers.append((200, found))
+    arrow.focus()
+    page.keyboard.press("Enter")
+    panel = page.get_by_role("group", name="Matches for Song 27")
+    panel.get_by_role("radio").nth(4).wait_for()
+    if arrow.get_attribute("aria-expanded") != "true" or not panel.get_by_role("radio").first.is_checked():
+        problems.add("an opened song doesn't say it is open, or has nothing picked")
+    said = panel.inner_text()
+    for words in ("You want: Mara Ellis, 3:42", "69% match · Harbour Sessions · 4:31 · 49 s longer, live"):
+        if words not in said:
+            problems.add(f"the matches don't say “{words}”: {said!r}")
+    fits(page, problems)
+    in_sight(page, problems, 20)
+    big_enough(page, ".trk-open, .near :is(button, a, label)", 44, problems)
+    panel.get_by_role("radio").first.focus()
+    page.keyboard.press("ArrowDown")
+    page.evaluate("list()")              # the list is built again: it stays open, and so does the keyboard's place
+    if not page.evaluate("document.activeElement.matches('.near input:checked')"):
+        problems.add("an opened song loses the keyboard when its list is built again")
+    answers.append((502, {"detail": "YouTube refused."}))
+    panel.get_by_role("button", name="Retry with this one").click()
+    panel.locator('[role="alert"]', has_text="YouTube refused").wait_for()
+    if asked[-1]["url"] != f"{video}1" or asked[-1]["key"] != "k27" or song.get_attribute("data-s") != "failed":
+        problems.add(f"a retry that didn't work: {asked[-1]}, and the song is {song.get_attribute('data-s')}")
+    answers.append((200, {"ok": True, "complete": False, "match": {"by_hand": True, "title": "Golden Motel"}}))
+    panel.get_by_role("button", name="Retry with this one").click()
+    page.locator('.trk[data-s="downloaded"]', has_text="You chose “Golden Motel”").wait_for()
+    if panel.count() or arrow.count() or page.locator(".track-list > *").nth(1).get_attribute("data-s") != "downloaded":
+        problems.add("a song that is there now is still open, or not where it was")
+    if "Finished, with 1 song failed" not in (end := page.locator("#run-end").inner_text()) or "93 of 95" not in end:
+        problems.add(f"the run's end doesn't count the song: {end!r}")
+    if (at := page.evaluate("document.activeElement.ariaLabel")) != "Matches for Song 63":
+        problems.add(f"the keyboard is at {at!r} after a retry")
+
+    # Nothing like it: somebody pastes a link
+    answers += [(200, {**found, "candidates": []}), (200, {"ok": True, "complete": True, "match": {
+        "by_hand": True, "title": "Pasted"}})]
+    page.keyboard.press("Enter")
+    field = page.get_by_role("textbox", name="Link to Song 63")
+    field.wait_for()
+    page.get_by_text("YouTube has nothing like this song.").wait_for()
+    fits(page, problems)
+    big_enough(page, ".near :is(button, input)", 44, problems)
+    field.fill(f"{video}9")
+    field.press("Enter")
+    page.locator('.trk[data-s="downloaded"]', has_text="You chose “Pasted”").wait_for()
+    page.locator('.pl-row[data-state="completed"]').wait_for()
+    # YouTube wants to be left alone
+    answers.append((503, {"detail": "YouTube is refusing searches for now. Try again in 4 minutes."}))
+    page.get_by_role("button", name="Matches for Song 88").click()
+    page.locator('.near [role="alert"]', has_text="Try again in 4 minutes").wait_for()
+
+    # While the run goes on it gets in line, and stays there when the list is sent again
+    status = page.evaluate("async () => (await fetch('/api/status')).json()")
+    page.route("**/api/status", lambda r: r.fulfill(json={**status, "running": True, "current_job_id": "x"}))
+    page.evaluate("attachedJobId = 'x'")
+    page.evaluate(tell, [True, link])
+    page.locator("#provider-accordion .pl-toggle").click()
+    if (first := page.locator(".trk .trk-num").first.text_content()) != "1":
+        problems.add(f"the songs move while they are being downloaded: {first}")
+    answers += [(200, found), (200, {"waiting": True})]
+    page.locator(".track-list").evaluate("""e => { const row = [...e.querySelectorAll('.trk')][26];
+        e.scrollTop += row.getBoundingClientRect().bottom - e.getBoundingClientRect().bottom; }""")
+    arrow.click()
+    go = panel.get_by_role("button", name="Retry with this one")
+    go.wait_for()
+    if below := page.evaluate("""() => { const e = document.querySelector('.track-list');
+            const [list, row, near] = [e, e.querySelector('.has-open'), e.querySelector('.near')]
+                .map(x => x.getBoundingClientRect());
+            return near.bottom > list.bottom + 1 && row.top > list.top + 60; }"""):
+        problems.add(f"a song at the end of the list opens out of sight: {below}")
+    go.click()
+    panel.wait_for(state="detached")
+    page.evaluate("tell({ type: 'track.progress', event: 'track_waiting', key: 'k27', title: 'Golden Motel' }); list()")
+    page.locator('.trk[data-s="pending"]', has_text="Next in line: “Golden Motel” downloads when").wait_for()
+    if arrow.get_attribute("aria-expanded") != "false":
+        problems.add("a song in line can't be opened again")
+    fits(page, problems)
+    page.evaluate("""() => { tell({ type: 'link.complete', code: 2 });
+        tell({ type: 'track.progress', event: 'track_picked', key: 'k27', title: 'Golden Motel' }); }""")
+    page.locator('.trk[data-s="downloading"]', has_text="Downloading “Golden Motel”").wait_for()
+    page.evaluate("""() => tell({ type: 'track.progress', event: 'track_complete', key: 'k27',
+        match: { by_hand: true, title: 'Golden Motel' } })""")
+    song.locator("text=You chose “Golden Motel”").wait_for()
+    page.unroute("**/api/status")
+    page.unroute("**/api/live/*")
+    problems.where = where
 
 
 def look_at_links(route: Route) -> None:

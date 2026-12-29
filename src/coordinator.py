@@ -1,4 +1,5 @@
 import logging
+import shutil
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -15,9 +16,10 @@ from src.downloaders.spotify_lane import SpotifyLane
 from src.downloaders.youtube import YouTubeDownloader, YouTubeMatcher, youtube_cookies
 from src.downloaders.ytdlp_engine import YtDlpEngine
 from src.finisher import Finisher
+from src.in_line import InLine, Pick
 from src.in_use import in_use
 from src.lanes import Planned
-from src.layout import cache_file
+from src.layout import cache_file, staging
 from src.links import read_links
 from src.models import CODE_FAILED, CODE_GONE, CODE_OK, ENGINE_PROVIDERS, PROVIDER_LABELS, PROVIDERS, LinkResult
 from src.naming import plan_for_file, source_song
@@ -25,9 +27,9 @@ from src.playlist_file import write_playlist
 from src.ratelimit import AdaptiveRateLimiter
 from src.reach import Internet
 from src.settings import DEFAULT_SPEED, Lane, audio, effective, env_rate_override, lane, problems
-from src.state import DONE, FAILED, PlaylistState, StateStore
+from src.state import DONE, FAILED, IGNORED, PlaylistState, StateStore, playlist_key
 from src.tidy import to_its_name
-from src.try_again import asked, look_for, note_failure
+from src.try_again import asked, look_around, look_for, note_failure
 from src.tui import DownloadProgress
 from src.utils import provider_for
 
@@ -81,6 +83,7 @@ class Coordinator:
         self._look_again = False                # at a playlist that was gone
         self.chosen = ChosenLinks(self._link_engine, logger)
         self.internet = Internet(logger)
+        self.in_line = InLine(self._fetch_pick, self.progress, logger, self.cancel)
         # Suggestions for after the run (e.g. "update yt-dlp"), for the UI.
         self.advice: list[str] = []
 
@@ -93,7 +96,7 @@ class Coordinator:
             threads=cfg.threads, cancel=self.cancel, audio=self.audio, matcher=self._matcher())
         return SpotifyLane(downloader, cfg, self.output_dir, self.logger, self.store, self.progress, self.cancel,
                            done_index=self.done_index, finisher=self.finisher, chosen=self.chosen,
-                           internet=self.internet)
+                           internet=self.internet, ended=self.in_line.ended)
 
     def _link_engine(self, provider: str) -> YtDlpEngine:
         """For the songs a person gave a link for, whichever lane they are in (src/chosen.py)."""
@@ -122,6 +125,43 @@ class Coordinator:
             note_failure(records, key, e)
             raise
         self._settle(records, key, path)
+
+    def records_of(self, provider: str, link: str) -> list[PlaylistState]:
+        """The records of a playlist on the Live tab: this run's own copy of it first, and then the
+        other one, when it is saved under two links. None: there is no record (any more)."""
+        own = {(st.provider, st.key): st for st in self.store.opened()}
+        key = playlist_key(provider, link)
+        first = own.get((provider, key)) or self.store.load(provider, key)
+        if first is None:
+            return []
+        same = [s["key"] for s in self.store.summaries() if first.folder and s["provider"] == provider
+                and s["key"] != key and s["folder"].casefold() == first.folder.casefold()]
+        return [first, *filter(None, (own.get((provider, k)) or self.store.load(provider, k) for k in same))]
+
+    @staticmethod
+    def is_missing(st: PlaylistState, key: str) -> bool:
+        t = st.track(key)
+        if t is None or t.get("status") == IGNORED:
+            return False
+        path = st.file_path(t) if t.get("status") == DONE else None
+        return path is None or not path.is_file()
+
+    def look_around(self, st: PlaylistState, key: str) -> list[dict[str, Any]]:
+        """The videos closest to one missing song, for the Live tab (#356)."""
+        return look_around(st, key, self._matcher())
+
+    def pick(self, pick: Pick) -> bool:
+        """Download this video for a missing song, once its playlist's own songs are done (#356).
+        False when the run is over."""
+        pick.records = [st for st in pick.records if st.track(pick.key) is not None]
+        return bool(pick.records) and self.in_line.add(pick)
+
+    def _fetch_pick(self, pick: Pick) -> None:
+        first, *others = pick.records
+        path = self.chosen.put(self.store, first, pick.key, pick.url)
+        self._in_the_others(first, others, pick.key, path)
+        self.finisher.submit(first, pick.key)       # its lyrics
+        write_playlist(first, self.logger)
 
     def rename_song(self, records: list[PlaylistState], key: str, title: str, artist: str) -> bool:
         """Call one song what somebody typed on its row (#295), its file's name and tags at once.
@@ -166,14 +206,19 @@ class Coordinator:
         self.finisher.submit(first, key)
         self.finisher.close()       # its lyrics
         aac.close_helpers()
+        self._in_the_others(first, others, key, path)
+        write_playlist(first, self.logger)      # its file can have another name now
+
+    @staticmethod
+    def _in_the_others(first: PlaylistState, others: list[PlaylistState], key: str, path: Path) -> None:
+        """One playlist saved under two links: what the first record says of the song, in each."""
         t = first.track(key) or {}
         same = {k: t[k] for k in ("match", "chosen", "drm", "title", "track_title", "track_artist",
                                 "tagged", "gain", "target", "lyrics") if k in t}
-        for st in others:           # one playlist saved under two links
+        for st in others:
             st.mark(key, DONE, file=path, **same)
-        for st in records:
+        for st in [first, *others]:
             st.save()
-        write_playlist(first, self.logger)      # its file can have another name now
 
     def _limiter(self, provider: str) -> AdaptiveRateLimiter:
         """The provider's one limiter, shared by everything that asks it for songs."""
@@ -219,7 +264,8 @@ class Coordinator:
                                                     "workers": cfg.workers})
         return YtDlpEngine(profile, self.output_dir, self.logger, self.store, self.progress, self.cancel,
                            done_index=self.done_index, finisher=self.finisher,
-                           matcher=self._matcher(), chosen=self.chosen.download, internet=self.internet)
+                           matcher=self._matcher(), chosen=self.chosen.download, internet=self.internet,
+                           ended=self.in_line.ended)
 
     # ── Cross-provider orchestration ─────────────────────────────────
 
@@ -294,7 +340,11 @@ class Coordinator:
         lanes = " · ".join(f"{name}: {text}" for name, text in effective(self.speed, self.max_workers).items())
         self.logger.info(f"⚙️ {lanes} · New songs: .{self.audio.format}, volume {volume}")
         exit_code = 0
+        ended: list[LinkResult] = []
+        for provider, links in active:
+            self.in_line.expect(provider, links)
         with in_use(self.output_dir), self.progress:
+            shutil.rmtree(staging(self.output_dir, "chosen"), ignore_errors=True)       # of a run that was cut off
             with ThreadPoolExecutor(max_workers=len(active), thread_name_prefix="lane") as executor:
                 futures = {executor.submit(self._run_lane, p, links): p for p, links in active}
                 pending = set(futures)
@@ -306,8 +356,7 @@ class Coordinator:
                             pending.discard(future)
                             provider = futures[future]
                             try:
-                                results = future.result()
-                                exit_code = max([exit_code] + [r.code for r in results if r.code != CODE_GONE])
+                                ended += future.result()
                             except Exception as e:
                                 self.logger.error(f"💥 {provider} lane crashed: {e}")
                                 exit_code = max(exit_code, 1)
@@ -318,6 +367,13 @@ class Coordinator:
                         # is recorded and everything else stays "to do".
                         self.logger.warning("⏹️ Stopping — finishing up and saving progress...")
                         self.cancel.set()
+                # Songs somebody picked another video for, on the Live tab.
+                while True:
+                    try:
+                        self.in_line.close()
+                        break
+                    except KeyboardInterrupt:
+                        self.cancel.set()
                 # Tags and volume still being written for earlier files.
                 while True:
                     try:
@@ -325,6 +381,11 @@ class Coordinator:
                         break
                     except KeyboardInterrupt:
                         self.cancel.set()
+        # A pick can have been all that was missing
+        filled = self.in_line.completed
+        exit_code = max([exit_code, *(r.code for r in ended if r.code != CODE_GONE
+                                      and (r.provider, playlist_key(r.provider, r.link)) not in filled)])
+        shutil.rmtree(staging(self.output_dir, "chosen"), ignore_errors=True)
         aac.close_helpers()
         for st in self.store.opened():
             st.save()

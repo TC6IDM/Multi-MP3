@@ -61,12 +61,14 @@ from src import (
 from src import links as links_file
 from src.chosen import LinkError, song_link, what_went_wrong
 from src.coordinator import Coordinator
+from src.downloaders.ytdlp_engine import classify
 from src.event_bus import EventBus
+from src.in_line import Pick
 from src.in_use import in_use, is_in_use
-from src.job_manager import QUEUE_LIMIT, Job, JobManager, job_status
+from src.job_manager import COMPLETED, PARTIAL, QUEUE_LIMIT, Job, JobManager, job_status
 from src.layout import ICONS_DIR, REMOVED_DIR, WEB_DIR, web_file
 from src.match import Want
-from src.models import CODE_FAILED, PROVIDERS
+from src.models import CODE_FAILED, CODE_OK, PROVIDERS
 from src.music_app import MusicApp
 from src.notify import configured, notify, ping, run_end, run_summary
 from src.page_files import PageFiles
@@ -88,6 +90,8 @@ from src.web_input import (
     JobRequest,
     LinksSave,
     LinksText,
+    LivePick,
+    LiveSong,
     OneSong,
     PickPlace,
     Pin,
@@ -121,7 +125,7 @@ updater = Updater()                 # the Windows and the Mac app only: src/desk
 on_move: Callable[[], None] | None = None   # the songs are in another folder now: src/desktop.py's log goes along
 _fetching = threading.Event()       # one song by itself, from its row (#41, #293)
 _closing = threading.Event()
-_totals_now: Callable[[], dict[str, int]] | None = None        # the running job's songs, counted
+_run_now: Coordinator | None = None        # the running job's: its songs, counted, and what is picked for it (#356)
 
 
 def _stop_for_good() -> None:
@@ -376,7 +380,7 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
     its first download: the job stayed "running" until a restart, with every
     later run queued behind it (#148).
     """
-    global _totals_now
+    global _run_now
     mgr = JobManager()
     job_id = job.job_id
 
@@ -404,11 +408,11 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
         coord = Coordinator(output_dir, logger, client_id, client_secret, speed=job.speed,
                             quality=job.quality, format=job.format, progress=WebProgress(bus),
                             cancel_event=mgr.cancel_event)
-        _totals_now = coord.totals
+        _run_now = coord
         try:
             exit_code = coord.process_all(input_file, job.providers)
         finally:
-            _totals_now = None
+            _run_now = None
             totals, advice, changes = coord.totals(), coord.advice, coord.changes()
     except Exception as e:
         exit_code = CODE_FAILED
@@ -738,7 +742,7 @@ def _how_it_goes() -> str:
     """The run that is going, or the last one, in a sentence. Counts only, never a name."""
     mgr = JobManager()
     if mgr.is_running():
-        counts = _totals_now() if _totals_now is not None else {}
+        counts = run.totals() if (run := _run_now) is not None else {}
         failed = f", {counts['failed']:,} failed" if counts.get("failed") else ""
         return (f"Downloading: {counts['done']:,} of {counts['total']:,} songs{failed}." if counts.get("total")
                 else "Downloading: reading the playlists.")
@@ -1141,6 +1145,76 @@ def _download_one(data: OneSong, url: str = "") -> dict[str, bool]:
     finally:
         _fetching.clear()
     return {"ok": True}
+
+
+# ── A missing song on the Live tab (#356) ────────────────────────────
+
+def _missing_song(run: Coordinator, data: LiveSong) -> list[PlaylistState]:
+    """The records of its playlist."""
+    found = run.records_of(data.provider, data.link)
+    if not found or not run.is_missing(found[0], data.key):
+        raise HTTPException(status_code=404, detail="That song isn’t missing any more. Reload the page.")
+    return found
+
+
+@app.post("/api/live/matches")
+def api_live_matches(data: LiveSong):
+    """What YouTube has that is closest to it: from its record, or else from one search."""
+    log = logging.getLogger("multi-mp3")
+    run = _run_now or Coordinator(DEFAULT_OUTPUT, log, cancel_event=_closing)
+    st = _missing_song(run, data)[0]
+    close = [] if data.again else (st.track(data.key) or {}).get("close") or []
+    if not close:
+        try:
+            close = run.look_around(st, data.key)
+        except RefusedError as e:
+            raise HTTPException(status_code=503, detail=f"YouTube is refusing searches for now. {e.when}")
+        except Exception as e:
+            log.warning(f"⚠️ Couldn't search YouTube for a song: {e}")
+            f = classify(e)
+            raise HTTPException(status_code=502, detail=(
+                "The run is being stopped. Try again when it is over." if f.kind == "cancelled"
+                else f"YouTube couldn’t be searched: {f.message[:200]}"))
+    return to_check.to_pick_from(st.provider, st.track(data.key) or {}, close)
+
+
+@app.post("/api/live/retry")
+def api_live_retry(data: LivePick):
+    """Get it from this video. While its run is going it waits its turn there (src/in_line.py), and the
+    run's events say how it went. Otherwise it is downloaded now, and the answer comes when it is done."""
+    try:
+        url = song_link(data.url)
+    except LinkError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if (run := _run_now) is not None and run.pick(
+            Pick(_missing_song(run, data), data.key, url, data.title, data.link)):
+        return {"waiting": True}
+    st = _missing_song(Coordinator(DEFAULT_OUTPUT, logging.getLogger("multi-mp3")), data)[0]
+    was = (st.track(data.key) or {}).get("status")
+    _download_one(SongLink(folder=st.folder, provider=data.provider, key=data.key, url=url,
+                           quality=data.quality, format=data.format), url)
+    now = StateStore(DEFAULT_OUTPUT).load(st.provider, st.key) or st
+    match = (now.track(data.key) or {}).get("match")
+    complete = now.summary()["left"] == 0
+    if bus := _buses.get(data.job):
+        about: dict[str, Any] = {"ts": time.time(), "provider": data.provider, "link": data.link}
+        bus.add_before_end(events.TRACK_PROGRESS, functools.partial(_one_more, str(was)),
+                           **about, event="track_complete", key=data.key, match=match)
+        if complete:
+            bus.add_before_end(events.LINK_COMPLETE, **about, name=now.summary()["name"], code=CODE_OK)
+    return {"ok": True, "match": match, "complete": complete}
+
+
+def _one_more(was: str, end: dict[str, Any]) -> None:
+    """How a run ended, now that one song which was `was` then is there."""
+    counts = end.get("counts") or {}
+    if was not in (FAILED, UNAVAILABLE, PENDING) or not counts.get(was):
+        return
+    counts[was] -= 1
+    for more in ("done", "new"):
+        counts[more] = counts.get(more, 0) + 1
+    if end.get("status") == PARTIAL and not counts.get(FAILED) and not counts.get(PENDING):
+        end["status"] = COMPLETED
 
 
 def _report_track(t: dict[str, Any]) -> dict[str, Any]:
