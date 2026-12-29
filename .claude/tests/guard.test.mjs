@@ -94,11 +94,25 @@ test('a sprint may merge only the outside PR, at the commit, that the owner said
     `gh pr merge 51 --merge --match-head-commit ${sha.slice(0, 7)}`,
     `gh pr merge 52 --merge --match-head-commit ${sha}`,            // a yes to work on it, not to merge it
     `gh pr merge 53 --merge --match-head-commit ${sha}`,
-    `gh pr merge 70 --merge --match-head-commit ${sha}`,            // the sprint's own PR
+    `gh pr merge 70 --merge --match-head-commit ${sha}`,            // the sprint's own PR, its checks never asked about
     `${good} --admin`, `${good} && gh pr merge 70 --merge`, `${good}\ngh pr merge 70`, `${good}; true`,
     `cd . && ${good}`, good.replace('--merge ', '--squash '), good.replace('--merge ', '--merge --auto '),
   ]) assert.equal(on(cmd), 'deny', cmd);
   assert.equal(d(good, { branch: state.branch, state: sprint() }), 'deny', 'nobody said yes');
+});
+
+test('the sprint\'s own PR, only with the owner\'s yes and its checks passed (the owner, 2026-12-28)', () => {
+  const sha = 'a'.repeat(40), good = `gh pr merge 70 --merge --match-head-commit ${sha}`;
+  const state = sprint({ pr: 70, outsideOk: [{ n: 70, merge: sha, own: true }] });
+  const on = (cmd, s = state) => d(cmd, { branch: s.branch, state: s });
+  assert.equal(on(good), null, 'left to the normal permission rules');
+  for (const cmd of [
+    'gh pr merge 70 --merge', `gh pr merge 70 --merge --match-head-commit ${'b'.repeat(40)}`,
+    `${good} --admin`, good.replace('--merge ', '--merge --auto '), good.replace('--merge ', '--squash '), `${good} && git push`,
+    `gh pr merge 71 --merge --match-head-commit ${sha}`,
+  ]) assert.equal(on(cmd), 'deny', cmd);
+  assert.equal(on(good, sprint({ pr: 70 })), 'deny', 'nobody said yes');
+  assert.equal(on(good, sprint({ pr: 70, outsideOk: [{ n: 70, own: true }] })), 'deny', 'a yes to working on it');
 });
 
 test('a yes for another repo\'s PR is good for that repo only (the owner, 2026-12-27)', () => {
