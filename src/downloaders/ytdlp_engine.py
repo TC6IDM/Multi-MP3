@@ -145,7 +145,9 @@ def _retry_after(headers: Any) -> float | None:
 
 def classify(exc: BaseException) -> Failure:
     """Decide what a yt-dlp failure means for the run."""
-    message = re.sub(r"^ERROR:\s*", "", str(exc)).strip() or exc.__class__.__name__
+    # Without the colours yt-dlp gives its errors in a terminal: "[0;31mERROR:" was in a song's reason (#366)
+    message = re.sub(r"\x1b\[[\d;]*m", "", str(exc))
+    message = re.sub(r"^ERROR:\s*", "", message).strip() or exc.__class__.__name__
     # yt-dlp's bug-report boilerplate filled the 300 characters a record keeps
     # for the reason, and pushed what the YouTube fallback found off the end.
     message = re.sub(r";?\s*please report this issue on\b.*$", "", message, flags=re.I | re.S).strip() or message
@@ -173,6 +175,8 @@ def classify(exc: BaseException) -> Failure:
             stack.append(exc_info[1])
 
     low = message.lower()
+    if "not a bot" in low:                          # what it advises is for a command line
+        message = "YouTube refuses this connection for now: it asks to confirm that you’re not a bot"
     if status == 429 or any(m in low for m in _RATE_MARKERS):
         return Failure("rate_limited", message, _retry_after(headers))
     if status in (401, 403) or "http error 403" in low or "http error 401" in low:

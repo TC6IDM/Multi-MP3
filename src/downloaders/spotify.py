@@ -16,6 +16,7 @@ from src import tidy
 from src.downloaders.base import BaseDownloader
 from src.downloaders.spotdl_output import read_errors
 from src.downloaders.youtube import YouTubeMatcher
+from src.downloaders.ytdlp_engine import classify
 from src.folders import usable_folder
 from src.layout import set_aside
 from src.match import Scored, Want
@@ -552,8 +553,9 @@ class SpotifyDownloader(BaseDownloader):
         except DownloadCancelled:
             return None, "the run was stopped"
         except Exception as e:
-            say(f"❌ YouTube search failed for {query}: {str(e)[:150]}", warn=True)
-            raise SearchError(f"the YouTube search failed ({str(e)[:150]})") from e
+            why = classify(e).message[:150]
+            say(f"❌ YouTube search failed for {query}: {why}", warn=True)
+            raise SearchError(f"the YouTube search failed ({why})") from e
         if found is None:
             if on_close:
                 on_close(closest)
@@ -574,8 +576,9 @@ class SpotifyDownloader(BaseDownloader):
             self._remove_temp(out_dir, temp_stem)
             if disk_is_full(e):
                 raise DiskFullError(str(e)[:150]) from e
-            say(f"❌ The YouTube match for {query} didn't download: {str(e)[:150]}", warn=True)
-            return None, f"the YouTube match didn't download ({str(e)[:150]})"
+            why = classify(e).message[:150]
+            say(f"❌ The YouTube match for {query} didn't download: {why}", warn=True)
+            return None, f"the YouTube match didn't download ({why})"
 
         try:
             temp.replace(out_dir / f"{stem}{temp.suffix}")
