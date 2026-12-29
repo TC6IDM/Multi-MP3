@@ -553,6 +553,34 @@ details[open] > .preview-row > .icon:last-child { transform: rotate(180deg); }
 .trk[data-s="failed"] .icon, .trk[data-s="failed"] .trk-note { color: var(--bad); }
 .trk:is([data-s="unavailable"], [data-s="ignored"]) .trk-title { color: var(--text-3); text-decoration: line-through; text-decoration-color: var(--line-strong); }
 
+/* A missing song's matches, under its row (#356) */
+.track-list.has-panel { max-height: max(380px, 80vh); }
+.trk.has-open { grid-template-columns: 18px 40px minmax(0, 26rem) minmax(0, 1fr) auto; }
+.trk.has-open .trk-note { grid-column: 3 / 5; }
+.trk-open { grid-column: 5; grid-row: 1 / span 2; align-self: center; width: 32px; height: 32px; }
+.trk .trk-open .icon { width: 18px; height: 18px; color: var(--text-2); animation: none; }
+.trk-open[aria-expanded="true"] .icon { transform: rotate(180deg); }
+.trk-rest { margin: 8px 0 0; padding: 12px 4px 4px; border-top: 1px solid var(--line); font: 600 0.82rem var(--font-ui); color: var(--text-2); }
+.near { margin: 2px 4px 12px 72px; padding: 10px 12px 12px; background: var(--surface); border-radius: var(--r); font-size: 0.9rem; }
+.near-list { min-width: 0; margin: 0; padding: 0; border: 0; }
+.near-say { margin: 0 0 6px; padding: 0; color: var(--text-2); font-size: 0.85rem; }
+.near-one { display: flex; align-items: center; gap: 12px; padding-right: 8px; border-radius: var(--r-sm); }
+.near-one.on { background: var(--accent-soft); }
+.near-one label { flex: 1; min-width: 0; display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 12px; align-items: center; padding: 7px 8px; cursor: pointer; }
+.near-one input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.near-one a { font-size: 0.85rem; }
+.near-title { display: block; overflow-wrap: anywhere; }
+.near-one.on .near-title { font-weight: 600; }
+.near-about { display: block; color: var(--text-3); font-size: 0.82rem; overflow-wrap: anywhere; }
+.near-one.on .near-about { color: var(--text-2); }
+.near-wrong { margin: 8px 0 0; color: var(--bad); font-size: 0.85rem; overflow-wrap: anywhere; }
+.near-wrong:empty { display: none; }
+.near-do { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 10px; }
+.near-do .as-link { font-size: 0.85rem; }
+.near button[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+.near-link { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.near-link input { flex: 1 1 14rem; min-width: 0; }
+
 .run-log { margin-top: 32px; }
 .run-log summary { cursor: pointer; font: 600 0.9rem var(--font-ui); color: var(--text-2); padding: 6px 0; }
 .run-log pre { margin-left: 0; max-height: 320px; }
@@ -988,6 +1016,12 @@ html:has(.full[open]) { overflow: hidden; }
   .pl-state { white-space: normal; }       /* or it runs under the log button at 320px */
   .trk { grid-template-columns: 18px 32px minmax(0, 1fr); }
   .trk-artist { display: none; }
+  .trk.has-open { grid-template-columns: 18px 32px minmax(0, 1fr) 44px; }
+  .trk.has-open .trk-note { grid-column: 3 / 4; }
+  .trk-open { grid-column: 4; width: 44px; height: 44px; }
+  .near { margin: 2px 0 12px; }
+  .near-one a { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .near-do .btn-primary { flex: 1 0 100%; }
   #panel-library .panel-head { grid-template-columns: minmax(0, 1fr); }
   #panel-library .lib-tools { grid-column: 1; grid-row: auto; margin-top: 8px; }
   .lib-row { grid-template-columns: 40px minmax(0, 1fr); gap: 6px 12px; padding: 10px 0; }
@@ -1071,6 +1105,8 @@ html:has(.full[open]) { overflow: hidden; }
   .add-link textarea { padding-block: 11px; }
   .run-old button { min-height: 44px; margin-block: -10px; }
   .icon-btn { width: 44px; height: 44px; }
+  .near-do .as-link, .near-one label { min-height: 44px; }
+  .near-one a { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
   .lib-pin { margin: -10px 0; }
   .group-playlists label { min-height: 44px; }
   .chip, .segmented span { min-height: 40px; display: inline-flex; align-items: center; }

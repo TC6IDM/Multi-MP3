@@ -2,6 +2,7 @@
 
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -39,14 +40,14 @@ def test_the_key_starts_a_run_and_asks_how_it_goes(client, key, monkeypatch):  #
     assert r.headers["content-type"].startswith("text/plain")
     assert JobManager().get_job(JobManager().current_job_id).links == [LINK]        # not the one that is off
     assert client.get(AT, headers=_with(key["key"])).text == "Downloading: reading the playlists."
-    monkeypatch.setattr(web_app, "_totals_now", lambda: {"done": 1034, "total": 1200, "failed": 2})
+    monkeypatch.setattr(web_app, "_run_now", SimpleNamespace(totals=lambda: {"done": 1034, "total": 1200, "failed": 2}))
     # "Bearer" is easily forgotten in a Shortcut
     assert client.get(AT, headers={"Authorization": key["key"]}).text == "Downloading: 1,034 of 1,200 songs, 2 failed."
     again = client.post(AT, headers=_with(key["key"]))
     assert again.text == "Already running. Downloading: 1,034 of 1,200 songs, 2 failed."
     assert not JobManager().queued() and key["waited"] == []
 
-    monkeypatch.setattr(web_app, "_totals_now", None)
+    monkeypatch.setattr(web_app, "_run_now", None)
     JobManager().complete_job(JobManager().current_job_id, 2, {"done": 1100, "total": 1200, "failed": 100})
     said = client.get(AT, headers=_with(key["key"])).text
     assert said.startswith("Last run, 20") and "Finished, with tracks to do. 1100/1200 tracks" in said

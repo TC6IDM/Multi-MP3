@@ -143,7 +143,8 @@ main.py / web_app.py
 | `src/liked.py` | Spotify's Liked Songs (#314) from a file: Spotify's own data or an Exportify CSV. The list we keep stands in for the playlist's page: the lane gives it to spotdl as a `.spotdl` file, and to the YouTube search without spotdl. Numbers are the place in it, so new songs go last; songs a newer file hasn't got leave only when the person says so. |
 | `src/chosen.py` | "Use another source" (#41): one song from a link a person gave, downloaded at once by `Coordinator.use_link`, no run. Kept as `chosen` on the track, so after a reset both lanes take it from there (`YtDlpEngine.fetch_one`), and from nowhere else when that fails. |
 | `src/try_again.py` | "Try again" (#293): one missing song, looked for at once by `Coordinator.try_again`, no run: its own service, then YouTube. A service that refuses isn't asked again until its cooldown is over (`_until`, for the whole server: each press is a new Coordinator), and the record stays as it was. |
-| `src/to_check.py` | The Library's "Check matches" (#42): a search that isn't sure keeps its best three on the track (`close`, from a score of 0.5 up). "Use this" is `chosen`; "None of these" adds them to `not_these`, which `find` leaves out from then on. |
+| `src/in_line.py` | A match picked on Live for a missing song (#356). While a run is going, `InLine` keeps it until the songs of its playlist are done, then fetches just that one, before the Finisher closes; after Stop it is `chosen` on the track for the next run. With no run it is `Coordinator.use_link`, and `EventBus.add_before_end` puts it in the log of the run that is over, so a refreshed page has it. The matches are on record or cost one search a press (`try_again.look_around`), never while YouTube refuses. |
+| `src/to_check.py` | The Library's "Check matches" (#42): a search that isn't sure keeps its best five on the track (`close`, from a score of 0.5 up); three are shown there, all five on Live (#356). "Use this" is `chosen`; "None of these" adds them to `not_these`, which `find` leaves out from then on. |
 | `src/playlist_page.py` | The rows of a playlist's page (#206): the files in its folder, with the names and places its record has for them. |
 | `src/listening.py` | Every playlist with the songs that are there (#327), for the page that plays them: the playlist page's own rows, no song file read. |
 | `src/groups.py` | Groups of playlists (#292), in `.web/groups.json`. The page does the rest: Links shows one and its run bar sends that group's links. Links forgets which one was shown on a reload, so a forgotten group never leaves playlists out. |
@@ -185,7 +186,7 @@ main.py / web_app.py
 | `main.py` | The command line: a run, `--status` and `--reset`. |
 | `web_app.py` | REST + SSE + pages. User paths go through `_safe_path()`. Optional `BasicAuth` (pure ASGI). |
 | `templates/index.html` / `static/style.css` | The SPA's page and its single token-based stylesheet. |
-| `static/js/` | The page's scripts (vanilla JS, no build step), one per tab (#312): `helpers.js` (what Listen uses too), `common.js` (the tabs, the status at the top), `links.js`, `live.js` (`handleLiveEvent`), `library.js`, `history.js`, `system.js`, and `start.js`, which opens the page. Plain scripts that share their names and load in that order: at the top level a script can only use what an earlier one has. `playlist.js` is the playlist page's, and `listen.js` that of `/listen` (#328, `templates/listen.html`): one page whose views are hashes, so the music goes on; the drawings are in `design-archive/2026-12-27-listen/`. |
+| `static/js/` | The page's scripts (vanilla JS, no build step), one per tab (#312): `helpers.js` (what Listen uses too), `common.js` (the tabs, the status at the top), `links.js`, `live.js` (`handleLiveEvent`), `pick.js` (Live's missing songs: first in the list, open to their matches), `library.js`, `history.js`, `system.js`, and `start.js`, which opens the page. Plain scripts that share their names and load in that order: at the top level a script can only use what an earlier one has. `playlist.js` is the playlist page's, and `listen.js` that of `/listen` (#328, `templates/listen.html`): one page whose views are hashes, so the music goes on; the drawings are in `design-archive/2026-12-27-listen/`. |
 | `src/page_files.py` | Serves those and the stylesheet from memory, as they were at the start, under an address with their fingerprint (`{{ own('js/links.js') }}`): a page never runs with a script of another version. So a change to them needs a restart, like one to a template. |
 | `templates/iphone.html` | `/iphone` (#343): the guide's steps from the songs to the phone, for Windows and for a Mac, without a script. A test compares what it says to press with `docs/getting-started.md`: change both. |
 | `templates/_*.html` | What the pages share: the start of the head, the icon sprite, the brand mark. |
@@ -201,7 +202,7 @@ A browser has six connections for all its tabs, and a stream keeps one: hidden t
 - `job.started {links: {provider: [urls]}, speed}` — lays out every playlist.
 - `link.started {provider, link, name, total_tracks, queued}` — `queued: true`
   when resolved, again without it when the first track starts.
-- `link.metadata {provider, link, tracks:[{num,title,placeholder,artists,id,status,error}]}`
+- `link.metadata {provider, link, tracks:[{num,key,title,placeholder,artists,id,status,error}]}`
   — full list with saved statuses; Spotify re-sends it after reconciling.
 - `link.complete {provider, link, name, code}` — 0 done, 1 failed, 2 partial,
   3 cancelled, 4 gone at the source (`src/models.py`).
@@ -209,7 +210,8 @@ A browser has six connections for all its tabs, and a stream keeps one: hidden t
   `track_complete` (engine: exact `index`; may carry `copied`/`recovered`, and
   `match {url,title,channel,score}` when the file came from a YouTube search),
   `track_failed` (`unavailable: true` for gone-at-source), `track_retry`,
-  `searching`, `tally`, `error`.
+  `searching`, `tally`, `error`. A song picked by hand (#356) is named by its `key` in the record: `track_waiting`
+  (in line, with the match's `title`), `track_picked` (downloading), then `track_complete` or `track_failed`.
 - `track.log {provider, link, line}` — per-playlist output. Sheddable.
 - `provider.cooldown {provider, seconds, rate, reason}` / `provider.rate`.
 - `log {message}` — global log.
@@ -263,7 +265,7 @@ downloads/
 ├── .state/<provider>/<slug>-<hash>.json  progress records (.bak: before the last save; .corrupt-<time>: a damaged one, kept)
 ├── .archive/      legacy SoundCloud archives — imported into .state once
 ├── .cache/        soundcloud-client-id.txt, ratelimit-<provider>[-careful].json, yt-dlp/
-├── .partial/      engine staging (<provider>/) + spotify-set-aside/<key>/
+├── .partial/      engine staging (<provider>/, chosen/ for a song from a link) + spotify-set-aside/<key>/
 ├── .metadata/     playlist JSON
 ├── .icons/        cover art (Spotify: first song's art; engine: playlist thumbnail)
 ├── .errors/       spotdl --save-errors files

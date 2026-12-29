@@ -192,6 +192,7 @@ function changeTrack(info, track, fields) {
 function initTrackIndex(info) {
   info._titleIndex = new Map();
   info._idIndex = new Map();
+  info._keyIndex = new Map();
   info._dirty = new Set();
   info._counts = { downloaded: 0, archived: 0, copied: 0, recovered: 0 };
   info._pendingCursor = 0;
@@ -199,6 +200,7 @@ function initTrackIndex(info) {
   info.tracks.forEach((t, i) => {
     addTrackKeys(info, t, i);
     if (t.id) info._idIndex.set(t.id, i);
+    if (t.key) info._keyIndex.set(t.key, i);
     tallyTrack(info._counts, t, 1);
   });
   info.tracks_done = info._counts.downloaded;
@@ -297,6 +299,7 @@ function handleLiveEvent(d) {
       info.tracks = d.tracks.map((tr, i) => ({ ...tr, num: i + 1, status: tr.status || 'pending' }));
       info.tracks_total = d.tracks.length;
       initTrackIndex(info);
+      keepInLine(info);
       info._trackSigSalt = (info._trackSigSalt || 0) + 1;
     }
     syncAccordion();
@@ -334,7 +337,8 @@ function handleLiveEvent(d) {
 }
 
 function applyTrackEvent(info, d) {
-  if (d.event === 'track') {
+  if (d.key) applyPickEvent(info, d);
+  else if (d.event === 'track') {
     // "Downloading item X of Y" — the authoritative position.
     info.tracks_total = d.total;
     info._currentItem = d.current;
@@ -399,6 +403,7 @@ function applyTrackEvent(info, d) {
       if (info._dirty) info._dirty.add(tr.num);
       setTrackStatus(info, tr, d.unavailable ? 'unavailable' : 'failed');
       if (tr.status === 'failed' && !tr.gaveUp) { tr.gaveUp = true; info._gaveUp += 1; }
+      if (info._inLine && info._inLine.has(tr.key)) waitInLine(info, tr);
     }
   } else if (d.event === 'tally') {
     if (d.total) info.tracks_total = d.total;
@@ -420,6 +425,7 @@ function finishLive(d) {
       if (info.status === 'running' || info.status === 'pending') {
         info.status = ['completed', 'partial', 'cancelled'].includes(cut) ? cut : 'failed';
       }
+      leaveForNextRun(info);
       finalizeTrackStates(prov, lk, info);
     }
   }
@@ -570,6 +576,8 @@ function reason(t) {
   return t.status === 'failed' ? 'It failed without giving a reason' : 'Not available at the source';
 }
 function trackNote(t) {
+  if (t.status === 'pending' && t.waiting) return t.waiting;
+  if (t.status === 'downloading' && t.picked) return t.picked;
   if (t.status === 'failed' || t.status === 'unavailable') return reason(t);
   if (t.match && t.match.by_hand) return `You chose “${t.match.title}”`;
   if (t.recovered && t.match) {
@@ -582,8 +590,8 @@ function trackNote(t) {
   return '';
 }
 
-function buildTrackList(info, id) {
-  const tracks = info.tracks || [];
+function buildTrackList(at, id) {
+  const info = at.info, tracks = info.tracks || [];
   const el = mk('div', 'track-list');
   el.id = id;
   el.tabIndex = 0;                // it scrolls, so the keyboard has to be able to get to it
@@ -605,10 +613,12 @@ function buildTrackList(info, id) {
     note.hidden = !note.textContent;
     row.append(ic, sr, num, title, artist, note);
     frag.appendChild(row);
-    rows[t.num] = { row, ic, sr, title, note };
+    rows[t.num] = { row, ic, sr, title, note, arrow: null };
+    fitArrow(at, rows[t.num], t);
   }
   el.appendChild(frag);
-  return { el, header, rows };
+  el.classList.toggle('has-panel', panelsOf(info).size > 0);
+  return { at, el, header, rows };
 }
 
 function getTrackList(provider, linkId, info, id) {
@@ -616,11 +626,14 @@ function getTrackList(provider, linkId, info, id) {
   const sig = (info.tracks || []).length + ':' + (info._trackSigSalt || 0);
   let entry = trackListCache[key];
   if (!entry || entry.sig !== sig) {
-    const fresh = buildTrackList(info, id);
+    const had = document.activeElement;
+    const fresh = buildTrackList({ provider, link: linkId, info }, id);
     fresh.sig = sig;
     if (entry && entry.el.parentNode) entry.el.parentNode.replaceChild(fresh.el, entry.el);
     trackListCache[key] = entry = fresh;
+    if (had !== document.activeElement && fresh.el.contains(had)) had.focus();      // in a panel that went along
     renderTrackHeader(entry, info);
+    missingFirst(entry, info);
   }
   return entry.el;
 }
@@ -654,10 +667,12 @@ function updateTrackStatusDOM(provider, linkId, info) {
       const note = trackNote(t);
       setText(ref.note, note);
       ref.note.hidden = !note;
+      fitArrow(entry.at, ref, t);
     }
     dirty.clear();
   }
   renderTrackHeader(entry, info);
+  missingFirst(entry, info);
 }
 
 function ensureProviderSection(p) {

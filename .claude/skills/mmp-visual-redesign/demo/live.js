@@ -26,7 +26,7 @@ window.mmpDemoLive = function mmpDemoLive() {
     'Lucky Shadows', 'Slow Parade', 'Wild Window', 'Distant Weather', 'Burning Static',
     'Midnight Satellites (Live)', 'Broken Avenue - Remastered', 'Static Hearts (feat. Juniper Kay)'];
   const tracks = (n, statusOf) => Array.from({ length: n }, (_, i) => ({
-    num: i + 1, id: 'demo' + i, title: words[i % words.length] + (i >= words.length ? ' ' + (i + 1) : ''),
+    num: i + 1, id: 'demo' + i, key: 'demo' + i, title: words[i % words.length] + (i >= words.length ? ' ' + (i + 1) : ''),
     artists: ['Mara Ellis'], status: statusOf(i), error: '',
   }));
 

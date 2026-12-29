@@ -435,8 +435,10 @@ class YtDlpEngine:
                  finisher: Finisher | None = None,
                  matcher: YouTubeMatcher | None = None,
                  chosen: Callable[[str, str], tuple[Path, dict[str, Any]]] | None = None,
-                 internet: Internet | None = None) -> None:
+                 internet: Internet | None = None,
+                 ended: Callable[[str, str], None] | None = None) -> None:
         self.p = profile
+        self.ended = ended              # told of each playlist that is over (src/in_line.py)
         self.internet = internet or Internet(logger)
         self.look_again = False         # ask for playlists that were gone, too
         # Tracks already downloaded for another playlist are copied, not fetched.
@@ -777,9 +779,11 @@ class YtDlpEngine:
         if not self.p.limiter.acquire(self.cancel):
             raise DownloadCancelled("Cancelled")
         issued = self.p.limiter.stamp()
-        # A short link can still turn out to be a set: then only its first song comes, and goes
+        # A short link can still turn out to be a set: then only its first song comes, and goes.
+        # Not in self.staging: YouTube's lane empties that when it ends, and Spotify's or somebody
+        # on the Live tab (src/in_line.py) can be downloading a song from YouTube right then.
         params = {**self._params, "noplaylist": True, "playlist_items": "1",
-                  "paths": {"home": str(self.staging / "chosen")},
+                  "paths": {"home": str(staging(self.output_dir, "chosen"))},
                   "outtmpl": {**self._params["outtmpl"], "default": f"{name.replace('%', '%%')}.%(ext)s"}}
         try:
             with open_ydl(with_cookies(params, self.p.cookies)) as ydl:
@@ -1524,6 +1528,8 @@ class YtDlpEngine:
             self.logger.error(f"💥 {self.p.label}: couldn't finish {pl.name or pl.link}: {e}")
         # Always: without it the page shows the playlist as downloading for good.
         self.progress.link_complete(self.provider, pl.link, pl.name or pl.link, pl.code)
+        if self.ended is not None:
+            self.ended(self.provider, pl.link)
         if self._task:
             self.progress.advance(self._task)
 
