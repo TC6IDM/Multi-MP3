@@ -146,8 +146,9 @@ class Account:
         # Read each time: somebody can link an account while the run is going
         return _usable() if signed_in or self._guest_refused else ""
 
-    def again(self, message: str, used: str) -> bool:
-        """After a failure with the cookies `used`: is there a sign-in to try the same song with?"""
+    def again(self, message: str, used: str, songs: int = 1) -> bool:
+        """After a failure with the cookies `used`: is there a sign-in to try the same song with?
+        `songs`: how many in a row failed that way."""
         bot = _BOT in message.lower()
         if self._own or not (bot or _AGE in message.lower()):
             return False
@@ -160,7 +161,7 @@ class Account:
             if not bot:
                 return False
             if used and usable:
-                self._refusals += 1
+                self._refusals += songs
                 if self._refusals < TOO_MANY:
                     return False
                 with suppress(OSError):

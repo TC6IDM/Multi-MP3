@@ -251,7 +251,7 @@ class Coordinator:
         elif kind == "cooldown":
             # Only the YouTube searches use it: the page has no YouTube part to show this in
             self.logger.warning(f"⏳ {PROVIDER_LABELS[provider]} is rate-limiting — "
-                                f"searches there wait {data['seconds']}s")
+                                f"searches and Spotify's songs wait {data['seconds']}s")
 
     def _new_limiter(self, provider: str, cfg: Lane) -> AdaptiveRateLimiter:
         # Careful remembers its own rate. It never goes near the real limit, so

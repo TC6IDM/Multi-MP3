@@ -10,9 +10,10 @@ from pathlib import Path
 import pytest
 from yt_dlp.utils import DownloadCancelled, DownloadError
 
+from src import youtube_account
 from src.coordinator import Coordinator
 from src.downloaders import base, spotify, spotify_lane, youtube
-from src.downloaders.spotdl_output import SONGS_MARKER, read_errors
+from src.downloaders.spotdl_output import SONGS_MARKER, SpotdlOutput, read_errors
 from src.downloaders.spotify import SpotifyDownloader, link_kind, spotdl_folder_name
 from src.finisher import Finisher
 from src.lanes import ui_tracks
@@ -825,3 +826,152 @@ def test_spotdl_is_told_to_leave_an_ignored_song(tmp_path):
     s = coord.store.open("spotify", LINK).summary()
     assert result.code == CODE_OK and not fake.downloaded
     assert (s["done"], s["total"], s["ignored"]) == (2, 2, 1)
+
+
+# ── YouTube refuses spotdl's songs (#369) ─────────────────────────────
+
+# As spotdl printed it on 2026-12-29, broken at 80 characters
+REFUSED_LINES = ["AudioProviderError: ERROR: ERROR: ERROR: [youtube] zpIpspIEaNc: Sign in to     ",
+                 "confirm you’re not a bot. This helps protect our community. Use                ",
+                 "--cookies-from-browser or --cookies for the authentication. See                "]
+
+
+def test_three_refusals_in_a_row_are_noticed_and_a_song_in_between_starts_over():
+    out = SpotdlOutput()
+    for line in [*REFUSED_LINES * 2, 'Downloaded "A - B": https://youtu.be/x', *REFUSED_LINES * 2]:
+        out.watch(line)
+    assert not out.turned_away
+    for line in ["A - I'm Not a Bot: Searching for song", "A - I'm Not a Bot: Downloading"] * 3:
+        out.watch(line)
+    assert not out.turned_away
+    out.watch(" ".join(REFUSED_LINES))          # on one line, should spotdl stop breaking them
+    assert out.turned_away
+
+
+def test_spotdl_is_stopped_when_youtube_refuses(tmp_path):
+    code = (f"import sys, time; print({SONGS_MARKER!r} + ' []', flush=True); sys.stdin.readline(); "
+            f"print({chr(10).join(REFUSED_LINES * 3)!a}, flush=True); time.sleep(120)")
+    began = time.monotonic()
+    done, _ = SpotifyDownloader(tmp_path, LOG)._download(
+        "spotdl", LINK, [sys.executable, "-X", "utf8", "-c", code], on_songs=lambda songs: {"skip": []})
+    assert done == base.REFUSED and time.monotonic() - began < 60
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_the_limiter_or_the_account_hears_of_it(tmp_path, monkeypatch, linked):
+    coord = make_coord(tmp_path)
+    if linked:
+        monkeypatch.setattr(youtube_account, "_usable", lambda: "the sign-in")
+    downloader = coord._spotify_lane().downloader
+    asked_with = []
+
+    def spotdl(name, link, cmd, **kwargs):
+        asked_with.append("--cookie-file" in cmd)
+        return base.REFUSED, tmp_path / "none.txt"
+
+    monkeypatch.setattr(downloader, "_download", spotdl)
+    monkeypatch.setattr(spotify, "spotdl_command", lambda: "spotdl")
+    assert downloader.download(LINK)[0] == (base.SIGN_IN if linked else base.REFUSED)
+    assert (coord._limiter("youtube").snapshot()["paused_for"] > 0) is not linked
+    # A second time: with the account now, and when that is refused too, everything waits
+    assert downloader.download(LINK)[0] == base.REFUSED
+    assert asked_with == [False, linked] and coord._limiter("youtube").snapshot()["paused_for"] > 0
+
+
+class RefusedSpotdl(FakeSpotdl):
+    """YouTube gives it one song and refuses the next ones, as often as `codes` says. It is
+    stopped while it writes another one."""
+
+    def __init__(self, folder, listing, *codes):
+        super().__init__(folder, listing)
+        self.codes, self.asked_for, self.aborted = list(codes), [], 0
+
+    def __call__(self, link, on_progress=None, on_songs=None):
+        code = self.codes.pop(0) if self.codes else 0
+        whole = self.listing
+
+        def answer(listing):
+            reply = on_songs(listing)
+            if reply.get("abort"):
+                self.aborted += 1
+                return {"skip": range(len(listing))}
+            left = [i for i in range(len(listing)) if i not in reply["skip"]]
+            self.asked_for.append([whole[i]["song_id"] for i in left])
+            return {**reply, "skip": {*reply["skip"], *(left[1:] if code else [])}}
+
+        _, errors = super().__call__(link, on_progress, answer)
+        if code:
+            (self.folder / "2 Song 2 - A.mp3").write_bytes(b"half")
+        return (3 if self.aborted else code), errors
+
+
+@pytest.fixture
+def half_is_cut_off(monkeypatch):
+    monkeypatch.setattr(SpotifyDownloader, "_looks_truncated",
+                        staticmethod(lambda path, duration_ms: path.read_bytes() == b"half"))
+
+
+def _after_a_reset(tmp_path):
+    run_spotify(tmp_path, FakeSpotdl(tmp_path / "PL", songs()))
+    for p in (tmp_path / "PL").glob("*.mp3"):
+        os.utime(p, (time.time() - 3600,) * 2)
+    StateStore(tmp_path).reset()
+
+
+def test_what_youtube_refused_stays_to_do_and_no_old_copy_is_lost(tmp_path, caplog, half_is_cut_off):
+    _after_a_reset(tmp_path)
+    caplog.set_level(logging.INFO)
+    result, coord = run_spotify(tmp_path, RefusedSpotdl(tmp_path / "PL", songs(), base.REFUSED))
+    assert result.code == CODE_PARTIAL
+    assert [t["status"] for t in coord.store.open("spotify", LINK).ordered()] == [DONE, PENDING, PENDING]
+    assert sorted(p.name for p in (tmp_path / "PL").glob("*.mp3")) == [
+        "(0001) Song 1.mp3", "(0002) Song 2.mp3", "(0003) Song 3.mp3"]
+    assert b"half" not in {p.read_bytes() for p in (tmp_path / "PL").glob("*.mp3")}
+    assert caplog.text.count("so 2 song(s) stay to do") == 1
+
+
+def test_with_a_linked_account_spotdl_goes_on_with_the_rest(tmp_path, half_is_cut_off):
+    _after_a_reset(tmp_path)
+    fake = RefusedSpotdl(tmp_path / "PL", songs(), base.SIGN_IN)
+    result, coord = run_spotify(tmp_path, fake)
+    assert result.code == CODE_OK and fake.asked_for == [["id1", "id2", "id3"], ["id2", "id3"]]
+    assert coord.store.open("spotify", LINK).summary()["done"] == 3
+    assert not list((tmp_path / ".partial").rglob("*.mp3"))
+
+
+@pytest.mark.parametrize("refusals", [1, 3])
+def test_the_next_playlist_waits_for_youtubes_pause_before_a_file_moves(tmp_path, refusals):
+    _after_a_reset(tmp_path)
+    coord, now, there = make_coord(tmp_path), [0.0], []
+    limiter = coord._limiter("youtube")
+    limiter._clock = lambda: now[0]
+
+    def wait(seconds, cancel):
+        there.append(len(list((tmp_path / "PL").glob("*.mp3"))))
+        now[0] += seconds
+        return False
+
+    limiter._wait = wait
+    for _ in range(refusals):
+        now[0] += 1000
+        limiter.on_rate_limited()
+    fake, lane = RefusedSpotdl(tmp_path / "PL", songs()), coord._spotify_lane()
+    lane.downloader.download = fake
+    result = lane.run_link(LINK, 1, 1)
+    coord.finisher.close()
+    if refusals == 1:
+        assert len(there) == 60 and set(there) == {3} and result.code == CODE_OK
+    else:                               # it keeps refusing: the next run, and nothing was touched
+        assert not there and fake.aborted == 1 and result.code == CODE_PARTIAL
+        assert len(list((tmp_path / "PL").glob("*.mp3"))) == 3
+
+
+def test_a_playlist_that_has_everything_waits_for_nothing(tmp_path):
+    run_spotify(tmp_path, FakeSpotdl(tmp_path / "PL", songs()))
+    coord = make_coord(tmp_path)
+    coord._limiter("youtube").on_rate_limited()
+    lane = coord._spotify_lane()
+    lane.downloader.download = FakeSpotdl(tmp_path / "PL", songs())
+    began = time.monotonic()
+    assert lane.run_link(LINK, 1, 1).code == CODE_OK and time.monotonic() - began < 30
+    coord.finisher.close()

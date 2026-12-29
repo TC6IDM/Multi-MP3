@@ -55,7 +55,7 @@ Add the name to `ALLOWED_HOSTS` in `.env`. This keeps other websites from using 
 ## Downloading
 
 **"YouTube refuses this connection for now"**
-YouTube has decided that your internet connection asks for too many videos, or shares its address with somebody who does (a VPN, for one). It then wants a sign-in, to "confirm you're not a bot", for nearly every video. Nothing is wrong with the song.
+YouTube has decided that your internet connection asks for too many videos, or shares its address with somebody who does (a VPN, for one). It then wants a sign-in, to "confirm you're not a bot", for nearly every video. Nothing is wrong with the song. The app stops asking for a while, and songs it didn't get to stay to do.
 
 1. Wait. It often passes by itself, though it can take many hours, and the next run looks for those songs again. Trying again and again makes it last longer. **Careful** speed on the next run helps too.
 2. Turn off a VPN, if you use one.

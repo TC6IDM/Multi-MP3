@@ -431,6 +431,9 @@ until its replacement is complete. This bit us once:
 - **spotdl gets a second try** when it ends before listing the songs (#285): one timeout sent a 67-song playlist to the
   YouTube search. **Without spotdl** (#48) the list is Spotify's embed page: the first 100 songs, and nothing says there are
   more. Never take a song that isn't on it for one that left the playlist (`with_known`).
+- **spotdl doesn't pace itself** (#369): six threads a playlist, and after a refusal it asks for every other song too.
+  Three "confirm you're not a bot" in a row stop it (`SpotdlOutput.watch`). With a linked account it starts again;
+  without one YouTube's limiter pauses, the songs stay to do, and the next playlist waits before any file is set aside.
 - The track list comes from `spotdl_runner.py`'s handshake inside the same
   spotdl run. A separate `spotdl save` took 25+ min for 137 songs — never add a
   second metadata pass.

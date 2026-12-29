@@ -27,6 +27,12 @@ _NOISE = re.compile(
 # What a line about one song has in it. Its title can look like any of the above.
 _ABOUT_A_SONG = ('Downloaded "', "open.spotify.com/track/", "No results found for song:")
 
+# YouTube refusing whoever asks (#369). spotdl breaks its lines at 80 characters, and
+# in the first real one "Sign in to" was on one and the rest on the next. The whole
+# sentence, or a song called "Not a Bot" would count.
+_REFUSED = re.compile(r"confirm you.{1,8}re not a bot", re.I)
+REFUSALS = 3        # songs in a row, and spotdl is stopped: it would ask for every other one too
+
 # How spotdl reports a failed song, in its output and in its --save-errors file:
 #   https://open.spotify.com/track/<id> - AudioProviderError: ...
 # The link is the only reliable way to tell which song it was. The " - " has to
@@ -64,6 +70,21 @@ class SpotdlOutput:
     def __init__(self) -> None:
         self.errors = 0
         self.last_error = ""
+        self.turned_away = False        # YouTube refused REFUSALS songs in a row
+        self._refused = 0
+        self._line_before = ""
+
+    def watch(self, line: str) -> None:
+        """Does YouTube still give it songs? A search that works says nothing: those go on
+        while every video is refused."""
+        line = line.strip()
+        if _REFUSED.search(f"{self._line_before} {line}"):
+            self._refused += 1
+            self.turned_away = self.turned_away or self._refused >= REFUSALS
+            line = ""                   # or it counts again with the next one
+        elif _DONE.search(line):
+            self._refused = 0
+        self._line_before = line
 
     @staticmethod
     def is_noise(line: str) -> bool:

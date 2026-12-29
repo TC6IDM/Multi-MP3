@@ -137,6 +137,25 @@ class YouTubeMatcher:
         if self.limiter is not None:
             self.limiter.on_success()
 
+    def turned_away(self, message: str, used: str, songs: int) -> bool:
+        """spotdl was refused this many songs in a row, with the cookies `used` (#369). True: there is
+        an account to try with. Otherwise everything that asks YouTube pauses, as after a refusal here."""
+        if self.account.again(message, used, songs):
+            return True
+        if self.limiter is not None:
+            self.limiter.on_rate_limited(reason=message)
+        return False
+
+    def paused_for(self) -> float:
+        return float(self.limiter.snapshot()["paused_for"]) if self.limiter is not None else 0.0
+
+    def ready(self) -> bool:
+        """Waits until YouTube may be asked again. False: it keeps refusing, or the run was stopped."""
+        if self.limiter is None:
+            return True
+        return (self.limiter.consecutive_hits < self.GIVE_UP_AFTER and self.limiter.wait_out(self.cancel)
+                and self.limiter.consecutive_hits < self.GIVE_UP_AFTER)
+
     def _ask(self, opened: Callable[[dict[str, Any]], Any], params: dict[str, Any], what: str,
              download: bool) -> dict[str, Any]:
         """One question for YouTube, asked again with the linked account when a guest is refused (#367)."""

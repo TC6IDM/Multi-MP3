@@ -14,8 +14,8 @@ from typing import Any
 from yt_dlp.utils import DownloadCancelled
 
 from src import tidy
-from src.downloaders.base import BaseDownloader
-from src.downloaders.spotdl_output import read_errors
+from src.downloaders.base import REFUSED, SIGN_IN, BaseDownloader
+from src.downloaders.spotdl_output import REFUSALS, read_errors
 from src.downloaders.youtube import YouTubeMatcher
 from src.downloaders.ytdlp_engine import classify
 from src.folders import usable_folder
@@ -170,10 +170,15 @@ class SpotifyDownloader(BaseDownloader):
                                 "a per-track record (set SPOTDL_PYTHON to its interpreter)."
                                 + (" CLIENTID and CLIENTSECRET aren't used either." if own_app else ""))
         # The linked account only once YouTube has refused a guest in this run (#367)
-        with _signed_in(self.matcher.account.cookies()) as session:
-            return self._download("SpotDL", link, head + session + args, _errors_file=errors_file,
-                                  on_progress=on_progress, on_songs=on_songs if python else None,
-                                  env=own_app if python else None)
+        cookies = self.matcher.account.cookies()
+        with _signed_in(cookies) as session:
+            code, errors_file = self._download("SpotDL", link, head + session + args, _errors_file=errors_file,
+                                               on_progress=on_progress, on_songs=on_songs if python else None,
+                                               env=own_app if python else None)
+        if code == REFUSED and self.matcher.turned_away("YouTube refuses spotdl's songs: confirm you're not a bot",
+                                                        cookies, REFUSALS):
+            code = SIGN_IN
+        return code, errors_file
 
     @staticmethod
     def keeps_a_record() -> bool:
