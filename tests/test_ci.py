@@ -81,6 +81,13 @@ def test_only_a_release_can_write_and_it_runs_nothing_of_the_repo():
     assert re.findall(r"^on:\n  (\w+):\n(?=    )", publish, re.M) == ["workflow_call"]
 
 
+def test_what_makes_the_mac_app_on_linux_is_pinned():
+    script = (WORKFLOWS[0].parents[2] / "mac" / "build-linux.sh").read_text(encoding="utf-8")
+    assert re.search(r"^SIGN_SHA256=[0-9a-f]{64}$", script, re.M) and "sha256sum --check" in script
+    assert re.search(r"^DMG_COMMIT=[0-9a-f]{40}$", script, re.M) and '"$DMG_REPO" "$DMG_COMMIT"' in script
+    assert "eval \"$(grep '^FILES=(' mac/build.sh)\"" in script          # one list of files for both
+
+
 def test_it_goes_out_before_the_macs_tried_it_only_when_somebody_chose_that():
     # GitHub had no Mac for hours, and a release was put up by hand (#337)
     text, jobs = _workflow("installer.yml"), _releases()
@@ -90,6 +97,14 @@ def test_it_goes_out_before_the_macs_tried_it_only_when_somebody_chose_that():
     assert "needs: [build, plain, mac-build]\n" in jobs["release-now"] and "'push'" not in jobs["release-now"]
     assert f"inputs.publish == '{now}'" in jobs["release-now"] and "      also: " in jobs["release-now"]
     assert f"          - {now}\n" in text and "        default: Only try it\n" in text
+    # Linux puts that Mac app together (#354), but only around a compiled program that is still the same, and
+    # only then: after a merge a Mac makes it. A Mac tries the file either way
+    maker = text.split("- name: Who makes the Mac app\n")[1].split("\n  plain:")[0]
+    assert f"NOW: ${{{{ inputs.publish == '{now}' }}}}" in maker and "on=macos-15-intel\n" in maker
+    same = r"mac/main\.swift mac/build\.sh static/icons/icon-512\.png; then on=ubuntu-latest; fi\n +fi\n"
+    assert re.search(r'if \[ "\$NOW" = true \]; then\n.+?git diff --quiet "\$last" HEAD -- ' + same, maker, re.S)
+    assert "runs-on: ${{ needs.build.outputs.mac }}\n" in text
+    assert "    needs: mac-build\n    runs-on: macos-15-intel\n" in text
     # It has to get past the run that waits, which then finds its version out already
     assert "group: installer-${{ github.ref }}-${{ inputs.publish || 'merge' }}" in text
     assert "exit 0" in _workflow("publish.yml")

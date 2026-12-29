@@ -25,7 +25,8 @@ own save path (`src/links.py`, which preserves comments and blank lines).
   before it publishes, and publishes everything or nothing: never skip or loosen one to get a release out.
   A release waits for an Intel Mac. One with Apple's chip tries it right after (`after-release.yml`), because GitHub
   is short of those (the owner, 2026-12-28, #350): when that is red, people already have it, so fix it first.
-  Only the owner may let one go out before any Mac has tried it, each time by hand ("Publish it now", #337).
+  Only the owner may let one go out before any Mac has tried it, each time ("Publish it now", #337), when they say
+  they are short on time: `mac/build-linux.sh` then puts the Mac app together without a Mac (#354). Not said: the regular way.
   A feature that touches the system (icon, set-up, paths, scheduling) is built for all of them, or the PR
   says what one of them lacks.
 - Comments explain *why*, usually with the incident that forced the code
