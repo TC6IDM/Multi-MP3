@@ -772,6 +772,15 @@ export function sprintRecord(s) {
   const r = {};
   for (const k of RECORD_KEYS) if (s?.[k] != null) r[k] = s[k];
   r.readings = keptReadings(s?.readings);
+  // Only what a restart needs: gh pr create refuses a body over 65,536 characters, and a long
+  // sprint's second PR could not be opened (0.42.1). What an earlier, merged PR held is merged.
+  if (r.done) r.done = r.done.filter(d => d.repo || d.pr == null || d.pr === r.pr);
+  // A whole request is long: only the newest unanswered ones keep theirs, for a late allow. Without
+  // it nothing matches, and the request is asked again.
+  if (r.permissionAsks) {
+    const open = new Set(r.permissionAsks.filter(a => a.status === 'no-answer').slice(-5).map(a => a.id));
+    r.permissionAsks = r.permissionAsks.map(({ key, ...a }) => (key != null && open.has(a.id) ? { ...a, key } : a));
+  }
   return `<!-- sprint-record ${Buffer.from(JSON.stringify(r), 'utf8').toString('base64')} -->`;
 }
 
