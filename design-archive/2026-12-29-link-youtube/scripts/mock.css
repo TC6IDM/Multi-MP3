@@ -1,0 +1,18 @@
+/* The "YouTube account" block, drawn over the real System and Live tabs. Only the app's own tokens. */
+.yt .notice { max-width: 64ch; margin: 0 0 14px; }
+.yt .fx-ok { display: flex; gap: 8px; align-items: center; color: var(--ok); }
+.yt .fx-ok .icon, .yt .fx-wait .icon { flex: none; width: 16px; height: 16px; }
+.yt .fx-bad { color: var(--bad); }
+.fx-steps { max-width: 60ch; margin: 0 0 14px; padding-left: 1.4em; }
+.fx-steps li { padding: 4px 0; }
+.fx-steps li::marker { color: var(--text-2); font-weight: 600; }
+.yt .fx-wait { display: flex; gap: 8px; align-items: center; color: var(--text); }
+.yt .fx-wait .icon { color: var(--accent); }
+.fx-live { align-items: center; flex-wrap: wrap; margin: 0 0 20px; }
+.fx-live > span { flex: 1 1 30ch; }
+.fx-live .icon { margin-top: 0; }
+.fx-end { margin: 6px 0 0; }
+dialog.yt { width: min(560px, calc(100vw - 32px)); }
+dialog.yt .fx-steps { margin-top: 12px; }
+dialog.yt p { margin: 10px 0 14px; }
+dialog.yt .dialog-actions { flex-wrap: wrap; }
