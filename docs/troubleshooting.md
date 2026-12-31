@@ -8,7 +8,7 @@ The **System** tab shows which tools the app found and their versions. **Failed 
 Something couldn't be downloaded. Open Multi-MP3 from the Start menu: it offers to try again, and says in its window what went wrong.
 
 **Mac: "Apple could not verify Multi-MP3", or "Multi-MP3 Not Opened"**
-Press **Done**. Then **System Settings → Privacy & Security**, scroll down, **Open Anyway**. The app isn't registered with Apple, which costs a yearly fee.
+Press **Done**. Then **System Settings → Privacy & Security**, scroll down, **Open Anyway**. The app isn't registered with Apple, which costs a yearly fee. [With pictures, and what to do when the button isn't there](getting-started.md#the-easy-way-on-a-mac).
 
 **Mac: "Multi-MP3 isn't complete yet"**
 Something couldn't be downloaded. **Try Again** carries on where it stopped. The whole story is in `setup.log`, in `~/Library/Application Support/Multi-MP3`.
@@ -54,6 +54,13 @@ Add the name to `ALLOWED_HOSTS` in `.env`. This keeps other websites from using 
 
 ## Downloading
 
+**"YouTube refuses this connection for now"**
+YouTube has decided that your internet connection asks for too many videos, or shares its address with somebody who does (a VPN, for one). It then wants a sign-in, to "confirm you're not a bot", for nearly every video. Nothing is wrong with the song. The app stops asking for a while, and songs it didn't get to stay to do.
+
+1. Wait. It often passes by itself, though it can take many hours, and the next run looks for those songs again. Trying again and again makes it last longer. **Careful** speed on the next run helps too.
+2. Turn off a VPN, if you use one.
+3. If it stays, press **Link YouTube** on the **System** tab and sign in with a spare Google account. YouTube can block an account that downloads a lot. More about it, and how it goes with Docker: [Age-restricted YouTube videos](../README.md#age-restricted-youtube-videos).
+
 **SoundCloud keeps cooling down**
 SoundCloud refused, so the app waits: carrying on would only make the block longer. Leave it, or use **Careful**. Nothing is lost: a later run continues where this one stopped. `SOUNDCLOUD_AUTH_TOKEN` gives a signed-in session with much higher limits.
 
@@ -90,7 +97,7 @@ It is on a network or USB drive that isn't connected, or that dropped out during
 Its name ends in a space or a dot, because the playlist's name does. Windows Explorer opens it.
 
 **"This playlist's name is so long that Windows may refuse its songs' files"**
-Put the downloads closer to the start of the drive: `OUTPUT_DIR=C:\Music` in `.env`, and move what is in `downloads` there.
+Put the songs closer to the start of the drive, `C:\Music` for example: quit the app, move what is in the songs' folder there, start the app and choose it under **System → Songs and links file**.
 
 **A progress record is damaged**
 The app uses the copy from before the last save and keeps the damaged file next to it (`.corrupt-…`). Songs whose file is there count as done.

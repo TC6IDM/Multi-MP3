@@ -55,8 +55,9 @@
 //                         owner did not open: `next` names it (OUTSIDE), `begin` refuses it (exit 4). This records
 //                         the owner's own yes to that number, given in this conversation. Never on a comment's word.
 //                         With --merge <commit> (all 40 characters, one PR): their yes to merging that PR at that
-//                         commit, which the guard then lets through (approvedMerge in guard-rules.mjs). Any PR but
-//                         the sprint's own; --repo <owner/name> for another repo's.
+//                         commit, which the guard then lets through (approvedMerge in guard-rules.mjs). The sprint's
+//                         own PR: only at its newest commit, with every check passed (asked of GitHub here).
+//                         --repo <owner/name> for another repo's.
 //   ... take-from LOGIN[,LOGIN] [--undo]  The person said the sprint may also take issues assigned to
 //                         these developers (e.g. "and Andrew's"): they count as the person's own for
 //                         `next`, `begin` and the parent rule. Only on the person's word, never on a guess.
@@ -94,7 +95,7 @@ import { ensureKeepAwake } from './keep-awake.mjs';
 import { otherSprints, heldByOthers, sharedLine, sameWindow } from './others.mjs';
 
 import { REPO, REPO_NAME, OWNER, PROJECT, MILESTONE_ORDER as MILESTONES, LINKED_REPOS, linkedRepoOf, NAME, PREFIX, NEEDS_LIVE_TEXT } from './repo.mjs';
-import { CACHE_WAIT, cacheReturn, cacheLine, windDownLines, STALE_HOURS, LOOP_STALE_HOURS, DEFAULT_SMALL_AT, DEFAULT_NEW_AT, DEFAULT_STOP_AT, DEFAULT_WEEKLY_NEW_AT, DEFAULT_WEEKLY_STOP_AT, FABLE_LINES, LARGE_WEEKLY_UNDER, DEFAULT_ISSUE_COST, defaultLines, largeSessionAt, until, judge, isLarge, largeAllowed, averageCost, finishRefusal, takenAway, USAGE_FIELD, MEASURED_AFTER, issueUsage, usageNote, sizeAverages, expectedCost, misSized, readingLine, usageLines, decisionsComment, ANSWERERS, answersSince, answeredTexts, openQuestions, outsideQuestions, numberQuestions, nowLine, stopReason, wakeAt, pauseLine, withDone, withoutWaiting, findStalls, stallSummary, transcriptSince, takeable, nothingLeft, TIERS, HANDED_OFF, WATCHED, WATCHED_LABEL, watchedLines, sprintRecord, readRecord, resumableSprint, resumeState, closedSettles, answerPrs, ciResult, bodyDue, labelChanges, sameBody, owedReviews, checksFor, dryWake, DRY_AFTER, clarifyComment, needsClarify, LOCK_FILE, conflictPlan } from './verdict.mjs';
+import { CACHE_WAIT, cacheReturn, cacheLine, windDownLines, STALE_HOURS, LOOP_STALE_HOURS, DEFAULT_SMALL_AT, DEFAULT_NEW_AT, DEFAULT_STOP_AT, DEFAULT_WEEKLY_NEW_AT, DEFAULT_WEEKLY_STOP_AT, FABLE_LINES, LARGE_WEEKLY_UNDER, DEFAULT_ISSUE_COST, defaultLines, largeSessionAt, until, judge, isLarge, largeAllowed, averageCost, finishRefusal, takenAway, USAGE_FIELD, MEASURED_AFTER, issueUsage, usageNote, sizeAverages, expectedCost, misSized, readingLine, usageLines, decisionsComment, ANSWERERS, answersSince, answeredTexts, openQuestions, outsideQuestions, numberQuestions, nowLine, stopReason, wakeAt, pauseLine, withDone, withoutWaiting, findStalls, stallSummary, transcriptSince, takeable, nothingLeft, TIERS, HANDED_OFF, WATCHED, WATCHED_LABEL, watchedLines, sprintRecord, readRecord, resumableSprint, resumeState, closedSettles, answerPrs, ciResult, ownMergeBlock, bodyDue, labelChanges, sameBody, owedReviews, checksFor, dryWake, DRY_AFTER, clarifyComment, needsClarify, LOCK_FILE, conflictPlan } from './verdict.mjs';
 // Values a repo may leave out of its config.mjs (DEVICE_LABEL, CHECKS): read by name, so none is an error.
 import * as config from './repo.mjs';
 const DIR = join(tmpdir(), `${PREFIX}-sprint`);
@@ -363,7 +364,7 @@ function prBody(s, pr, running) {
     ? `_The sprint is still running: each issue arrives as its own commit and its card moves to In Review. The "${RUNNING}" label holds CI back until the checkpoint takes it off (CI then runs once; take it off by hand to run CI sooner). It can be merged at any time; a later issue then opens a new PR._`
     : pauseLine(s), '', ATTRIBUTION,
   // The sprint's record (claude-workflow#14): a restart, on any machine, carries on from it.
-  sprintRecord({ ...s, pr: pr ?? s.pr ?? null }));
+  sprintRecord({ ...s, pr: pr ?? null }));
   return lines.join('\n');
 }
 
@@ -1596,11 +1597,21 @@ if (action === 'approve') {
     process.exit(1);
   }
   const other = named && named.toLowerCase() !== REPO.toLowerCase() ? named : '';
-  if (flag('merge') && (!/^[0-9a-f]{40}$/.test(merge) || numbers.length !== 1 || (!other && numbers[0] === Number(s.pr)))) {
-    console.log('--merge takes the full 40-character commit that was reviewed, for one PR, and never the sprint\'s own. Nothing was recorded.');
+  if (flag('merge') && (!/^[0-9a-f]{40}$/.test(merge) || numbers.length !== 1)) {
+    console.log('--merge takes the full 40-character commit that was reviewed, for one PR. Nothing was recorded.');
     process.exit(1);
   }
-  s.outsideOk = [...(s.outsideOk || []).filter(a => !numbers.includes(a.n) || (a.repo || '').toLowerCase() !== other.toLowerCase()), ...numbers.map(n => ({ n, said: said.slice(0, 200), at: new Date().toISOString(), ...(merge ? { merge } : {}), ...(other ? { repo: other } : {}) }))];
+  // The sprint's own PR (the owner, 2026-12-28): nobody but Claude has read it, so the checks have to have passed.
+  const own = Boolean(merge) && !other && numbers[0] === Number(s.pr);
+  if (own) {
+    let why;
+    try {
+      const head = sh('gh', ['api', `repos/${REPO}/pulls/${s.pr}`, '--jq', '.head.sha'], true).trim();
+      why = ownMergeBlock(merge, head, JSON.parse(sh('gh', ['api', `repos/${REPO}/commits/${merge}/check-runs?per_page=100`], true)).check_runs);
+    } catch (e) { why = `GitHub could not be asked (${String(e.message).split('\n')[0]})`; }
+    if (why) { console.log(`PR #${s.pr} is the sprint's own, and can't be merged yet: ${why}. Nothing was recorded.`); process.exit(1); }
+  }
+  s.outsideOk = [...(s.outsideOk || []).filter(a => !numbers.includes(a.n) || (a.repo || '').toLowerCase() !== other.toLowerCase()), ...numbers.map(n => ({ n, said: said.slice(0, 200), at: new Date().toISOString(), ...(merge ? { merge } : {}), ...(own ? { own } : {}), ...(other ? { repo: other } : {}) }))];
   writeState(s);
   console.log(`the owner said yes to ${numbers.map(n => `${other}#${n}`).join(' ')} ("${said.slice(0, 200)}"): this sprint may ${other ? '' : `work on ${numbers.length === 1 ? 'it' : 'them'}`}${merge ? `${other ? '' : ', and '}merge it at ${merge.slice(0, 7)}` : ''}`);
   process.exit(0);

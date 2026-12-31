@@ -48,7 +48,7 @@ def ui_tracks(st: PlaylistState, failed: str = "pending") -> list[dict[str, Any]
         rows.append({
             "num": t.get("index"), "title": t.get("title") or f"Track {t.get('index')}",
             "placeholder": not t.get("title"),  # the page replaces the made-up title when it learns the real one
-            "artists": t.get("artists") or [], "id": t.get("id") or "",
+            "artists": t.get("artists") or [], "id": t.get("id") or "", "key": t["key"],
             "status": shown.get(status, "pending"),
             "error": t.get("error") or "", "archived": status == DONE,
             **(from_youtube(t.get("match")) if status == DONE else {}),

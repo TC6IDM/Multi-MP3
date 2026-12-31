@@ -14,7 +14,7 @@ Two ways to run it:
 | 🌐 **Web UI** | Managing links, watching progress, browsing your library | `docker compose up -d --build web` → <http://localhost:8080> |
 | ⌨️ **CLI** | Scripting, scheduled runs, headless servers | `./run.sh links.txt` |
 
-**New here?** [Getting started](docs/getting-started.md) goes from nothing to songs on your iPhone. Also: [Troubleshooting](docs/troubleshooting.md) · [Upgrading, backups and moving to a new computer](docs/upgrading.md)
+**New here?** [Getting started](docs/getting-started.md) goes step by step from nothing to songs on your iPhone, on a Mac and on Windows. Also: [Troubleshooting](docs/troubleshooting.md) · [Upgrading, backups and moving to a new computer](docs/upgrading.md)
 
 ---
 
@@ -69,7 +69,11 @@ The app finds `.venv-spotdl` by itself; set `SPOTDL_BIN` if spotdl lives elsewhe
 
 ### Updating
 
-*System → This app* says when a newer version is out and what is new in it. It asks GitHub for the list of releases, at most once a day and only when you open System, and sends nothing about you or your music. `UPDATE_CHECK=0` turns it off. Updating is up to you, and keeps your playlists, settings and music:
+*System → This app* says when a newer version is out and what is new in it. It asks GitHub for the list of releases, at most once a day, and sends nothing about you or your music.
+
+**The Windows and the Mac app update themselves**, from version 2.1.2 on: when nothing is running and nobody has used the page for half an hour, or at once with **Update available**, a button at the top right of the page when a newer version is out. **Check for updates**, on System and in the menu of the app's icon, asks GitHub right away. The app closes and opens again, which takes a minute or two. It only takes the file from this repository's releases, and only when it is exactly the one GitHub lists (its SHA-256). `AUTO_UPDATE=0` in `.env` leaves only the button, and `UPDATE_CHECK=0` turns all of it off.
+
+Playlists, settings and music always stay. By hand, for an older version or when that didn't work:
 
 - **Windows installer:** download the new one from the [Releases page](https://github.com/TC6IDM/Multi-MP3/releases) and open it.
 - **Mac app:** quit it, download the new one from the same page and drag it into Applications.
@@ -97,7 +101,7 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 | **Live** | The run in progress: one section per provider with its download rate or rate-limit countdown and, once five songs are through, about how long is left (from how fast this run really goes), one row per playlist, and every track's state (downloaded, downloading, to do, failed with the reason, unavailable). **Refreshing the page mid-run rebuilds all of it**, and other tabs or devices can watch the same run. The browser's own tab shows how far it is (`42% · Multi-MP3`, with a ring for an icon), and how it ended until you look. |
 | **Library** | Every playlist with its cover, progress, size and failures. **Resume**, **Retry failed**, **Reset**, search, sort (name, size, last change, failures), show one service, one group or only those with failures, **pin** the ones that matter most (they stay at the top, and go first among their service's playlists in every run), **Save as spreadsheet** (every song with its artist, playlist, service, status and link, as a CSV for Excel or Numbers), and **Failed tracks**: everything that couldn't be downloaded, why, and YouTube/SoundCloud search links to find it by hand. Click a playlist to play it in the browser. |
 | **History** | Past runs: result, tracks done/failed/left, speed, and how long they took. Open one to see, for each playlist, which songs were new, came from YouTube, failed, or left the playlist, with a **Retry failed** of its own. |
-| **System** | Whether a newer Multi-MP3 is out and what is new in it, versions, a one-click **yt-dlp update**, light or dark (automatic follows the device), notifications, a key to [start a run from your iPhone](#start-a-run-from-your-iphone), how much space everything uses, songs that left their playlists, and leftover cleanup. |
+| **System** | Whether a newer Multi-MP3 is out and what is new in it, where the songs and the links file are kept, versions, a one-click **yt-dlp update**, light or dark (automatic follows the device), notifications, a key to [start a run from your iPhone](#start-a-run-from-your-iphone), how much space everything uses, songs that left their playlists, and leftover cleanup. |
 
 **Starting a run while one is going queues it.** It starts automatically when the current one finishes, and you can drop it from *Up next* on the Live tab. Starting the same run twice gives you the one that is already there. Only one run downloads at a time on purpose: two at once would double the request rate the limiters manage.
 
@@ -135,7 +139,7 @@ The key can only do these two things. The page keeps a fingerprint of it, never 
 
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
-| `GET` | `/`, `/playlist/{name}`, `/listen` | The pages: the app, one playlist, and everything to listen to |
+| `GET` | `/`, `/playlist/{name}`, `/listen`, `/iphone` | The pages: the app, one playlist, everything to listen to, and how the songs get onto an iPhone |
 | `GET` | `/api/status` | Running job, queue, tooling checks |
 | `GET` / `PUT` | `/api/links` | links.txt as text and as entries (with each playlist's sync state). `PUT` takes `{text}` or `{entries}` (`moved: true` on one that was dragged to its place), plus the `version` that `GET` gave: 409 if the file has changed since |
 | `POST` | `/api/links/restore` | Undo a removal: one of the `removed` that `PUT /api/links` answers with goes back to its place in the file |
@@ -158,6 +162,8 @@ The key can only do these two things. The page keeps a fingerprint of it, never 
 | `POST` | `/api/state/song/name` | Give one song another title or artist: `{folder, provider, key, title, artist}`; an empty one goes back to the source's. 502 when its file couldn't be changed |
 | `POST` | `/api/state/song/again` | Look for one missing song now: `{folder, provider, key}`, and `format` and `quality` as for a run. Answers when it is there, or 502 with why not; 503 while its service is refusing downloads |
 | `POST` | `/api/state/song/link` | Download one song now from another YouTube or SoundCloud link: `{folder, provider, key, url}` |
+| `POST` | `/api/live/matches` | The best five videos for one missing song of a playlist: `{provider, link, key}`. From its record, or with one search (always with `again: true`); 503 while YouTube is refusing |
+| `POST` | `/api/live/retry` | Download that song from one of them, or from another link: `{provider, link, key, url, title}`, and `format` and `quality` as for a run. Answers when it is there, or `{waiting: true}` during a run, which then takes it along |
 | `GET` | `/api/matches` | Missing songs YouTube has something close for, with up to three videos each. The answer goes to `/api/state/song/link`, or to `/api/state/song` (`do: none`) |
 | `GET` | `/api/groups` | The groups of playlists |
 | `PUT` | `/api/groups` | Make a group, or change the one called `was`: `{"name": …, "was": …, "playlists": [{"provider": …, "key": …}]}` |
@@ -167,7 +173,13 @@ The key can only do these two things. The page keeps a fingerprint of it, never 
 | `GET` | `/api/listen` | Every playlist with the songs that are there, to play |
 | `GET` | `/api/report/failed`, `/api/report/failed.txt` | Everything that couldn't be downloaded, with search links |
 | `GET` | `/api/system`, `/api/system/levelling` | Versions and tools / how far "Remove levelling" is |
-| `GET` | `/api/system/app` | Whether a newer Multi-MP3 is out, what is new in it, and how this copy is updated |
+| `GET` / `POST` | `/api/system/places` | Where the songs and the links file are kept, and other places for them. Changing them only works from the same computer |
+| `POST` | `/api/system/places/pick` | Opens the computer's own dialog to choose one in |
+| `GET` / `POST` / `DELETE` | `/api/system/youtube` | Is a YouTube account linked (never the sign-in itself), link one with a `cookies.txt` as `{"text"}`, and unlink it. Changing it only works from the same computer |
+| `POST` / `DELETE` | `/api/system/youtube/window` | Opens a browser window to sign in to YouTube, and closes it |
+| `GET` | `/api/system/app` | Whether a newer Multi-MP3 is out, what is new in it, and how this copy is updated. `?check=true` asks GitHub now |
+| `POST` | `/api/system/update-app` | Get it now: the Windows and the Mac app only. The app closes and opens again |
+| `GET` / `POST` | `/api/system/music-app` | Do new songs go into Apple's Music app on this Mac / switch it: `{on: true}` |
 | `GET` | `/api/system/space` | How much space the songs, removed songs, unfinished downloads and the rest use, and what is free. `?again=true` counts anew |
 | `GET` | `/api/system/removed` | What is in `_removed/`, and how much of it left over 30, 90 or 365 days ago |
 | `POST` | `/api/system/empty-removed` | Delete those: `{days: 30, 90 or 365}` |
@@ -239,7 +251,7 @@ Every file is named `(position) Song.m4a`: the playlist position (an album's tra
 
 ## Apple Music (CopyTrans)
 
-The files are made to be copied onto an iPhone and played in Apple Music:
+How to get them there: [from a Mac](docs/getting-started.md#onto-your-iphone-from-a-mac), [from Windows](docs/getting-started.md#onto-your-iphone-from-windows). The files are made to be copied onto an iPhone and played in Apple Music:
 
 - **Title:** just the song's name. No uploader in front, and no `(Official Video)`, `[FREE DL]` or `.wav` left over from the upload. An `Artist - Song` upload title is split, and the artist goes in the artist tag.
 - **Sort title:** `(0001) Song`. Apple Music sorts by this, so a playlist sorted by title plays in playlist order, while the title you see stays clean.
@@ -310,7 +322,8 @@ Everything is optional. Settings go in a file called `.env`: copy `.env-example`
 | `YOUTUBE_SPONSORBLOCK` | 1 | Leave out [what isn't music](#the-parts-of-a-music-video-that-arent-music) in a music video. `0` turns it off |
 | `YOUTUBE_YTDLP_OPTS` / `SOUNDCLOUD_YTDLP_OPTS` | — | Your own yt-dlp options, see [Speed and rate limiting](#speed-and-rate-limiting) |
 | `CLIENTID` / `CLIENTSECRET` | — | Optional Spotify developer app, passed to spotdl (its owner needs Premium) |
-| `UPDATE_CHECK` | 1 | Ask GitHub, at most once a day, whether a newer Multi-MP3 is out. Only System shows it. `0` turns it off |
+| `UPDATE_CHECK` | 1 | Ask GitHub, at most once a day, whether a newer Multi-MP3 is out. System shows it. `0` turns it off, and updating by itself too |
+| `AUTO_UPDATE` | 1 | The Windows and the Mac app [update by themselves](#updating) when nobody uses them. `0` leaves it to the button on System |
 | `SPOTDL_BIN` / `SPOTDL_PYTHON` | found by itself | Where spotdl and its environment's Python are |
 <!-- /settings -->
 
@@ -364,12 +377,16 @@ A song that comes from a music video is saved without its skit or spoken credits
 
 ### Age-restricted YouTube videos
 
-YouTube only gives these to someone who is signed in. To download them, export your YouTube cookies to a `cookies.txt` ([how, by yt-dlp](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies)), save it as `downloads/.cache/youtube-cookies.txt` and set `YOUTUBE_COOKIES=.cache/youtube-cookies.txt` in `.env`. A full path works too, except in Docker.
+YouTube only gives these to someone who is signed in. The same helps when it asks you to "confirm you're not a bot": it then gives a guest hardly any video, and allows more to an account.
+
+**Link an account** on the **System** tab, under "YouTube account", on the computer the app runs on. Press **Link YouTube**, sign in in the window that opens, and close it (on a Mac, press ⌘Q in it). That needs Chrome or Edge. Or press **Use a cookies.txt** and choose a file you exported ([how, by yt-dlp](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies)). The account is used only when YouTube refuses a guest or a video has an age limit. The sign-in is kept in your own user folder on this computer, not with your songs, and **Unlink** deletes it. Do that before you uninstall the app.
+
+**With Docker, or to use an account for every song,** export your YouTube cookies to a `cookies.txt` ([how, by yt-dlp](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies)), save it as `downloads/.cache/youtube-cookies.txt` and set `YOUTUBE_COOKIES=.cache/youtube-cookies.txt` in `.env`. A full path works too, except in Docker.
 
 - **Use a spare account.** YouTube can block an account that downloads a lot.
-- **The file is a login.** Anyone who has it can use that account, so don't share it.
+- **A cookies.txt is a login.** Anyone who has it can use that account, so don't share it.
 - Songs already marked unavailable are tried again after **Retry failed** in the Library.
-- It covers YouTube playlists and the YouTube search for songs from the other services. spotdl's own downloads don't use it.
+- It covers YouTube playlists, Spotify's songs, and the YouTube search for songs from the other services.
 
 ### Two playlists with the same name
 
@@ -398,6 +415,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 - **The same song in two playlists** is downloaded once and copied into the second, re-tagged for that playlist. A song you have from Spotify is also copied into SoundCloud, YouTube and Apple Music playlists, when the title, the artist and the length (within 2 seconds) all fit. To get the upload itself, **Reset** that playlist.
 - **Retry failed** gives failed and unavailable tracks another go. Runs otherwise skip unavailable ones so they don't cost a request every time, and ask for each once more after a week: some are only private for a while.
 - **Try again**, for one song in the failed list or on the playlist's page, looks for just that song at once, without a run: at its own service first, then on YouTube. The row says what came of it. When the service is refusing downloads for now, it says how long to wait, and the try doesn't count.
+- **The arrow beside a missing song on Live** opens the five closest videos YouTube has for it. Pick one, listen to it if you like, and **Retry with this one** downloads just that song. Is none of them right? **Paste a link** takes your own. During a run it gets in line and downloads when the other songs of its playlist are done. When a playlist is done, its missing songs are at the top of its list.
 - **Ignore this song**, under a missing song on the playlist's page, ends that for good: runs leave it out, nothing counts it, and a reset doesn't bring it back. **Stop ignoring** does.
 - **Check matches** in the Library appears when YouTube had something close for a missing song, but not close enough to download without asking: another recording, another length, another artist. **Use this** downloads that one at once. After **None of these**, those videos are never offered or taken for that song again. It fills up as runs search, so songs that failed before this was added show up after their next search (**Retry failed**).
 - **Change title or artist**, in a song's details on the playlist's page, is for a name that came out wrong. The file's name, its tags and its place in the sorting change at once, and later runs, a reset and new copies in other playlists keep yours. Empty a field to go back to what the playlist says.
@@ -467,8 +485,11 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── job_manager.py            # job lifecycle, queue, history
 │   ├── notify.py                 # ntfy / Discord notifications
 │   ├── maintenance.py            # versions, yt-dlp update, cleanup
+│   ├── places.py                 # where the songs and the links file are, chosen on System
 │   ├── new_version.py            # is a newer Multi-MP3 out, and what is new in it
 │   ├── space.py                  # how much space everything uses
+│   ├── music_app.py              # new songs go into Apple's Music app on a Mac
+│   ├── updater.py                # the Windows and the Mac app get a newer version themselves
 │   ├── removed.py                # what is in _removed/, and emptying it
 │   ├── match.py                  # is this YouTube upload the song? (scoring)
 │   └── downloaders/

@@ -129,6 +129,23 @@ class SongLink(OneSong):
     url: str = Field(max_length=MAX_LINE)
 
 
+class LiveSong(BaseModel):
+    """One missing song of the Live tab, which knows its playlist by the link (#356)."""
+    provider: str
+    link: str = Field(max_length=MAX_LINE)
+    key: str
+    again: bool = False             # search, also when its record has something to pick from
+
+
+class LivePick(LiveSong):
+    """The video to get it from instead."""
+    url: str = Field(max_length=MAX_LINE)
+    title: str = Field("", max_length=500)      # what the video is called; empty for a pasted link
+    job: str = ""                   # the run the page shows
+    quality: str | None = None      # as for a run
+    format: str | None = None
+
+
 class SongName(OneSong):
     """What a song is called and by whom, as somebody typed it (#295). Empty: as the source says."""
     title: str = Field("", max_length=200)
@@ -149,6 +166,27 @@ async def say_what_is_wrong(_request: Request, exc: Exception) -> JSONResponse:
     else:
         detail = f"The request isn't right: {where + ': ' if where else ''}{first.get('msg', 'unknown')}"
     return JSONResponse(status_code=422, content={"detail": detail})
+
+
+class Places(BaseModel):
+    """Where the songs and the links file are to be from now on (#348)."""
+    library: str = Field(max_length=1_000)
+    links: str = Field(max_length=1_000)
+    sure: bool = False              # "yes, an empty folder"
+
+
+class CookieFile(BaseModel):
+    """A cookies.txt with a YouTube sign-in (#367)."""
+    text: str = Field(max_length=900_000)
+
+
+class PickPlace(BaseModel):
+    what: Literal["library", "links"]
+
+
+class Switch(BaseModel):
+    """Something on System that is on or off."""
+    on: bool
 
 
 class BodyLimit:

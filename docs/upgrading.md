@@ -4,9 +4,12 @@
 
 Wait for a running download to finish, or press **Stop run**. Nothing you have is downloaded again: the progress records and files stay as they are.
 
-**With the Windows installer:** quit the app (right-click its icon by the clock) and run the new installer.
+**With the Windows installer or the Mac app,** from version 2.1.2 on, there is nothing to do: the app gets a newer version by itself when nobody is using it. When one is out, **Update available** at the top right of the page does it now. **Check for updates** is on the System tab and in the menu of the app's icon.
 
-**With the Mac app:** quit it (from its icon in the menu bar), open the new `Multi-MP3-mac.dmg` and drag Multi-MP3 onto Applications. macOS asks for **Open Anyway** once more.
+By hand, for an older version:
+
+- **Windows:** quit the app (right-click its icon by the clock) and run the new installer.
+- **Mac:** quit it (from its icon in the menu bar), open the new `Multi-MP3-mac.dmg` and drag Multi-MP3 onto Applications. macOS asks for **Open Anyway** once more.
 
 **With Docker:**
 
@@ -56,7 +59,7 @@ A backup folder *inside* `downloads/` shows up in the Library as a playlist. Put
 
 ## A new computer
 
-1. Set the app up there ([Getting started](getting-started.md), steps 1 and 2), and close it again.
+1. Set the app up there ([Getting started](getting-started.md)), and close it again.
 2. Copy `downloads/`, `links.txt` and `.env` into its folder.
 3. Start it. The Library shows everything as it was, and a run only downloads what is new.
 

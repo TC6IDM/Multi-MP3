@@ -14,6 +14,8 @@
   <!-- An icon in the menu bar, none in the Dock -->
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
+  <!-- What macOS says when it asks whether we may (src/music_app.py). Without it, it refuses unasked -->
+  <key>NSAppleEventsUsageDescription</key><string>Multi-MP3 puts the songs it downloads into your playlists in Music.</string>
   <!-- The page has no https on this computer -->
   <key>NSAppTransportSecurity</key>
   <dict><key>NSAllowsLocalNetworking</key><true/></dict>

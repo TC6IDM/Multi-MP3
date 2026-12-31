@@ -11,7 +11,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 VENV = ROOT / ".venv"
-pytestmark = [pytest.mark.slow, pytest.mark.skipif(os.name != "nt", reason="Windows' own scheduler")]
+pytestmark = [pytest.mark.slow, pytest.mark.timeout(300),
+              pytest.mark.skipif(os.name != "nt", reason="Windows' own scheduler")]
 
 
 @pytest.fixture
@@ -26,9 +27,17 @@ def app(tmp_path):
 
 
 def _run(folder, *args):
-    done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                           str(folder / "schedule.ps1"), *args],
-                          stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+    # A second or two, but on GitHub's Windows one never answered, in a minute (#362). A script that
+    # hangs does it twice.
+    for last in (False, True):
+        try:
+            done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                                   str(folder / "schedule.ps1"), *args], timeout=45,
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+            break
+        except subprocess.TimeoutExpired:
+            if last:
+                raise
     return done.returncode, done.stdout + done.stderr
 
 

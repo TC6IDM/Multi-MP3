@@ -23,6 +23,11 @@ own save path (`src/links.py`, which preserves comments and blank lines).
 - **Every release works on Windows, on a Mac and on the web** (the page in a browser, also from Docker; the
   owner, 2026-12-28). `installer.yml` tries both apps on every PR that changes the app, runs `ci.yml`
   before it publishes, and publishes everything or nothing: never skip or loosen one to get a release out.
+  A release waits for an Intel Mac. One with Apple's chip tries it right after (`after-release.yml`), because GitHub
+  is short of those (the owner, 2026-12-28, #350): when that is red, people already have it, so fix it first.
+  `ask-again.yml` asks again for the Macs GitHub dropped (#358): a run it left alone really failed, or was stopped or replaced.
+  Only the owner may let one go out before any Mac has tried it, each time ("Publish it now", #337), when they say
+  they are short on time: `mac/build-linux.sh` then puts the Mac app together without a Mac (#354). Not said: the regular way.
   A feature that touches the system (icon, set-up, paths, scheduling) is built for all of them, or the PR
   says what one of them lacks.
 - Comments explain *why*, usually with the incident that forced the code
@@ -42,7 +47,7 @@ own save path (`src/links.py`, which preserves comments and blank lines).
 uv sync --extra web --extra dev                 # app env → .venv (pinned by uv.lock)
 uv venv .venv-spotdl
 uv pip install --python .venv-spotdl -r requirements-spotdl.txt
-.\web.ps1                                       # the web UI: checks the set-up, opens the browser; -Lan, -Port, -NoBrowser
+.\web.ps1                                       # the web UI: checks the set-up, opens the browser; -Lan, -Port, -NoBrowser, -Restart
 .\Multi-MP3.cmd                                  # the same as an app: tray.ps1, an icon by the clock
 .venv\Scripts\python main.py links.txt downloads --speed balanced
 
@@ -138,7 +143,8 @@ main.py / web_app.py
 | `src/liked.py` | Spotify's Liked Songs (#314) from a file: Spotify's own data or an Exportify CSV. The list we keep stands in for the playlist's page: the lane gives it to spotdl as a `.spotdl` file, and to the YouTube search without spotdl. Numbers are the place in it, so new songs go last; songs a newer file hasn't got leave only when the person says so. |
 | `src/chosen.py` | "Use another source" (#41): one song from a link a person gave, downloaded at once by `Coordinator.use_link`, no run. Kept as `chosen` on the track, so after a reset both lanes take it from there (`YtDlpEngine.fetch_one`), and from nowhere else when that fails. |
 | `src/try_again.py` | "Try again" (#293): one missing song, looked for at once by `Coordinator.try_again`, no run: its own service, then YouTube. A service that refuses isn't asked again until its cooldown is over (`_until`, for the whole server: each press is a new Coordinator), and the record stays as it was. |
-| `src/to_check.py` | The Library's "Check matches" (#42): a search that isn't sure keeps its best three on the track (`close`, from a score of 0.5 up). "Use this" is `chosen`; "None of these" adds them to `not_these`, which `find` leaves out from then on. |
+| `src/in_line.py` | A match picked on Live for a missing song (#356). While a run is going, `InLine` keeps it until the songs of its playlist are done, then fetches just that one, before the Finisher closes; after Stop it is `chosen` on the track for the next run. With no run it is `Coordinator.use_link`, and `EventBus.add_before_end` puts it in the log of the run that is over, so a refreshed page has it. The matches are on record or cost one search a press (`try_again.look_around`), never while YouTube refuses. |
+| `src/to_check.py` | The Library's "Check matches" (#42): a search that isn't sure keeps its best five on the track (`close`, from a score of 0.5 up); three are shown there, all five on Live (#356). "Use this" is `chosen`; "None of these" adds them to `not_these`, which `find` leaves out from then on. |
 | `src/playlist_page.py` | The rows of a playlist's page (#206): the files in its folder, with the names and places its record has for them. |
 | `src/listening.py` | Every playlist with the songs that are there (#327), for the page that plays them: the playlist page's own rows, no song file read. |
 | `src/groups.py` | Groups of playlists (#292), in `.web/groups.json`. The page does the rest: Links shows one and its run bar sends that group's links. Links forgets which one was shown on a reload, so a forgotten group never leaves playlists out. |
@@ -151,14 +157,19 @@ main.py / web_app.py
 | `src/web_progress.py` / `src/tui.py` | What a run reports as it goes (`DownloadProgress`): to the EventBus for the page, or the CLI's `--tui` bars. |
 | `src/web_handler.py` | A run's log lines, to its EventBus. |
 | `src/job_manager.py` | Singleton: current job, FIFO queue, cancel event, history. |
-| `setup.ps1` / `installer/` | Everything the app needs into its own folder (`.tools/`, both environments), and Inno Setup's wrapper around it for people without a terminal (#269). `installer.yml` builds, installs, updates and uninstalls it on a throwaway Windows, and after a merge into `main` its `release` job, the only one in the repo that may write, publishes it (#281). A new top-level file the app needs goes in `multi-mp3.iss` too (a test compares). Both propose `Documents\Multi-MP3` for the songs (`Music` where OneDrive has Documents); a set-up with a `.env` or a `downloads` folder keeps its own (#282). |
+| `setup.ps1` / `installer/` | Everything the app needs into its own folder (`.tools/`, both environments), and Inno Setup's wrapper around it for people without a terminal (#269). `installer.yml` builds, installs, updates and uninstalls it on a throwaway Windows, also as somebody who isn't an administrator (`try-plain.ps1`, #346), and after a merge into `main` it publishes both through `publish.yml`, the only job in the repo that may write to it (#281). The .dmg is made on an Intel Mac (`mac-build`): GitHub runs out of those with Apple's chip (#337). A new top-level file the app needs goes in `multi-mp3.iss` too (a test compares). Both propose `Documents\Multi-MP3` for the songs (`Music` where OneDrive has Documents); a set-up with a `.env` or a `downloads` folder keeps its own (#282). |
 | `setup.sh` / `mac/` | The same for a Mac. `main.swift` is the menu bar app (`tray.ps1` and the installer in one): it copies the code it carries to `~/Library/Application Support/Multi-MP3` and runs `setup.sh` there, because macOS runs a fresh download from a read-only place and an update replaces the app. `.mac-app` there holds the version that is set up. Songs go to `~/Music/Multi-MP3`, not Documents, which iCloud can have. `build.sh` makes the .dmg on macOS only; from Windows, WSL's `swiftc -typecheck` with xtool's macOS SDK checks the Swift. Signed ad hoc, so macOS wants "Open Anyway". A new top-level file goes in `FILES` in `build.sh` too. |
 | `src/desktop.py` | The server behind `tray.ps1`'s icon by the clock (#28) and the Mac's. Stops when its standard input closes: Windows can't send Ctrl-C to a program without a window. That input is kept from the programs it starts, which would hang on it. |
 | `src/site_guard.py` | Refuses requests from other websites (Origin) and under names that aren't ours (Host), and puts the security headers on every answer. A page's own `<script>` needs `nonce="{{ nonce }}"`, and inline `on…=` handlers don't run. |
 | `src/shortcut_key.py` | The key an iPhone Shortcut starts a run with (#309): `/api/shortcut` and nothing else, which `BasicAuth` lets through because it asks for the key itself. Only the key's hash is kept, in `.web/shortcut-key.json`. |
 | `src/web_input.py` | The size of a request (1 MB) and the shape of each JSON body; a wrong one gets a 422 in a sentence. |
 | `src/notify.py` | ntfy / Discord ping on run end (`NOTIFY_URL`). |
-| `src/new_version.py` | System's first block (#308): is a newer release out, and the titles of the PRs in it. Asks GitHub at most once a day. The number only counts in an installed copy, where `installer.yml` writes it; a checkout asks git, Docker and other copies go by the date of their files. |
+| `src/places.py` | System's "Songs and links file" (#348): `OUTPUT_DIR` and `LINKS_FILE`, checked, written to `.env` and used at once (`api_move` in `web_app.py` puts `DEFAULT_OUTPUT` and `DEFAULT_LINKS` somewhere else, so read those when they are needed, never keep a copy). Moves nothing. Only from the same computer: who can change these can have any folder written to. |
+| `src/youtube_account.py` | System's "YouTube account" (#367): the linked sign-in, in the user's own folder (never `downloads/`), and `Account`, one per run, which says who asks YouTube. A guest first; after "not a bot" the account for the rest of the run, after an age limit for that song only (the owner's pick: YouTube can block an account). `YOUTUBE_COOKIES` goes before it, for every song. No cookie in a log, an answer or an error. Only from the same computer. |
+| `src/youtube_window.py` | Its sign-in window: Chrome or Edge with an empty profile, and nothing connected to it while a person signs in, because Google can refuse a window a program is connected to. Read after it is closed, then the profile is deleted. On a Mac closing a window doesn't quit the browser, hence ⌘Q. |
+| `src/new_version.py` | System's first block (#308): is a newer release out, and the titles of the PRs in it. Asks GitHub at most once a day, or when somebody presses "Check for updates" (#342), and a newer one is a button at the top right of every tab (#347, `showNewer` in `system.js`). The number only counts in an installed copy, where `installer.yml` writes it; a checkout asks git, Docker and other copies go by the date of their files. |
+| `src/updater.py` | The Windows and the Mac app update themselves (#336): the file of the newest release, checked against GitHub's SHA-256, when nobody has used the page for half an hour (`LastUse` in `src/desktop.py`) or from System's button. The server then ends with `EXIT_CODE`, and `tray.ps1 -Install` or `main.swift`'s `takeOver` puts it in place. On a Mac only the code in Application Support is replaced, never the app in Applications, which macOS guards: a change to `main.swift` itself reaches people only with a new .dmg by hand. |
+| `src/music_app.py` | On a Mac, new songs go into the playlist of the same name in Apple's Music app (#338), after a run from the page and off until switched on (`.web/music-app.json`). By AppleScript, so macOS asks once. It only adds: `given` holds what went in, and what a person deletes there never comes back. Windows has nothing like it: Apple's app there can't be scripted. |
 | `src/space.py` | System's "Space" (#310): the size of songs, `_removed/`, `.partial/` and the rest. Counted by a thread and kept 10 minutes; the page shows the last count meanwhile. |
 | `src/removed.py` | System's "Removed songs" (#141): what is in `_removed/`, and deleting what left over N days ago. A stray counts from the day it was first seen there (`.cache/removed-seen.json`), never from its file date. |
 | `src/maintenance.py` | Versions, one-click yt-dlp update (pip, or uv in uv-built envs), cleanup. |
@@ -177,8 +188,9 @@ main.py / web_app.py
 | `main.py` | The command line: a run, `--status` and `--reset`. |
 | `web_app.py` | REST + SSE + pages. User paths go through `_safe_path()`. Optional `BasicAuth` (pure ASGI). |
 | `templates/index.html` / `static/style.css` | The SPA's page and its single token-based stylesheet. |
-| `static/js/` | The page's scripts (vanilla JS, no build step), one per tab (#312): `helpers.js` (what Listen uses too), `common.js` (the tabs, the status at the top), `links.js`, `live.js` (`handleLiveEvent`), `library.js`, `history.js`, `system.js`, and `start.js`, which opens the page. Plain scripts that share their names and load in that order: at the top level a script can only use what an earlier one has. `playlist.js` is the playlist page's, and `listen.js` that of `/listen` (#328, `templates/listen.html`): one page whose views are hashes, so the music goes on; the drawings are in `design-archive/2026-12-27-listen/`. |
+| `static/js/` | The page's scripts (vanilla JS, no build step), one per tab (#312): `helpers.js` (what Listen uses too), `common.js` (the tabs, the status at the top), `links.js`, `live.js` (`handleLiveEvent`), `pick.js` (Live's missing songs: first in the list, open to their matches), `library.js`, `history.js`, `system.js`, and `start.js`, which opens the page. Plain scripts that share their names and load in that order: at the top level a script can only use what an earlier one has. `playlist.js` is the playlist page's, and `listen.js` that of `/listen` (#328, `templates/listen.html`): one page whose views are hashes, so the music goes on; the drawings are in `design-archive/2026-12-27-listen/`. |
 | `src/page_files.py` | Serves those and the stylesheet from memory, as they were at the start, under an address with their fingerprint (`{{ own('js/links.js') }}`): a page never runs with a script of another version. So a change to them needs a restart, like one to a template. |
+| `templates/iphone.html` | `/iphone` (#343): the guide's steps from the songs to the phone, for Windows and for a Mac, without a script. A test compares what it says to press with `docs/getting-started.md`: change both. |
 | `templates/_*.html` | What the pages share: the start of the head, the icon sprite, the brand mark. |
 
 ### Event protocol (backend → UI)
@@ -192,7 +204,7 @@ A browser has six connections for all its tabs, and a stream keeps one: hidden t
 - `job.started {links: {provider: [urls]}, speed}` — lays out every playlist.
 - `link.started {provider, link, name, total_tracks, queued}` — `queued: true`
   when resolved, again without it when the first track starts.
-- `link.metadata {provider, link, tracks:[{num,title,placeholder,artists,id,status,error}]}`
+- `link.metadata {provider, link, tracks:[{num,key,title,placeholder,artists,id,status,error}]}`
   — full list with saved statuses; Spotify re-sends it after reconciling.
 - `link.complete {provider, link, name, code}` — 0 done, 1 failed, 2 partial,
   3 cancelled, 4 gone at the source (`src/models.py`).
@@ -200,9 +212,12 @@ A browser has six connections for all its tabs, and a stream keeps one: hidden t
   `track_complete` (engine: exact `index`; may carry `copied`/`recovered`, and
   `match {url,title,channel,score}` when the file came from a YouTube search),
   `track_failed` (`unavailable: true` for gone-at-source), `track_retry`,
-  `searching`, `tally`, `error`.
+  `searching`, `tally`, `error`. A song picked by hand (#356) is named by its `key` in the record: `track_waiting`
+  (in line, with the match's `title`), `track_picked` (downloading), then `track_complete` or `track_failed`.
 - `track.log {provider, link, line}` — per-playlist output. Sheddable.
 - `provider.cooldown {provider, seconds, rate, reason}` / `provider.rate`.
+- `youtube.refused {linked}`: once a run, when YouTube refuses and there is no account to go on with
+  (`linked`: there is one, and YouTube no longer accepts it). Live's "Link YouTube" notice.
 - `log {message}` — global log.
 - `job.completed|partial|failed|cancelled {status, title, summary, counts, started_at, finished_at, advice}`,
   then `done`.
@@ -254,7 +269,7 @@ downloads/
 ├── .state/<provider>/<slug>-<hash>.json  progress records (.bak: before the last save; .corrupt-<time>: a damaged one, kept)
 ├── .archive/      legacy SoundCloud archives — imported into .state once
 ├── .cache/        soundcloud-client-id.txt, ratelimit-<provider>[-careful].json, yt-dlp/
-├── .partial/      engine staging (<provider>/) + spotify-set-aside/<key>/
+├── .partial/      engine staging (<provider>/, chosen/ for a song from a link) + spotify-set-aside/<key>/
 ├── .metadata/     playlist JSON
 ├── .icons/        cover art (Spotify: first song's art; engine: playlist thumbnail)
 ├── .errors/       spotdl --save-errors files
@@ -416,6 +431,9 @@ until its replacement is complete. This bit us once:
 - **spotdl gets a second try** when it ends before listing the songs (#285): one timeout sent a 67-song playlist to the
   YouTube search. **Without spotdl** (#48) the list is Spotify's embed page: the first 100 songs, and nothing says there are
   more. Never take a song that isn't on it for one that left the playlist (`with_known`).
+- **spotdl doesn't pace itself** (#369): six threads a playlist, and after a refusal it asks for every other song too.
+  Three "confirm you're not a bot" in a row stop it (`SpotdlOutput.watch`). With a linked account it starts again;
+  without one YouTube's limiter pauses, the songs stay to do, and the next playlist waits before any file is set aside.
 - The track list comes from `spotdl_runner.py`'s handshake inside the same
   spotdl run. A separate `spotdl save` took 25+ min for 137 songs — never add a
   second metadata pass.
@@ -458,6 +476,7 @@ README's table is written by `scripts/settings_table.py`: a new variable goes th
 | `AUDIO_QUALITY` / `AUDIO_FORMAT` | standard / m4a | `small`, `standard`, `best` (MP3 only); the map is `_QUALITY` in `src/settings.py`. Format: `mp3` or `m4a`, see below |
 | `LYRICS` | 1 | Look up lyrics on/off (`src/lyrics.py`) |
 | `UPDATE_CHECK` | 1 | Ask GitHub for a newer release (`src/new_version.py`) |
+| `AUTO_UPDATE` | 1 | The Windows and the Mac app install it by themselves (`src/updater.py`) |
 | `ACOUSTID_KEY` / `ACOUSTID_USER_KEY` | — | The application's key and the person's (`src/acoustid.py`). From 2027 AcoustID refuses a lookup without the second |
 | `LEVEL_VOLUME` / `LEVEL_TARGET_LUFS` / `LEVEL_WORKERS` | 1 / −14 / half the cores, ≤4 | Lossless volume levelling on/off, target (−30 to −5), parallel ffmpeg (1 to 16) |
 

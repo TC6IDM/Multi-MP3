@@ -19,7 +19,10 @@ from src.layout import ERRORS_DIR
 from src.settings import Audio
 from src.tools import subprocess_env
 
-GONE = 404                              # the "exit code" of a run that ended that way
+# The "exit codes" of a run that ended in a way of its own
+GONE = 404
+REFUSED = 429                           # stopped, because YouTube refuses its songs
+SIGN_IN = 401                           # the same, and there is an account to try them with
 
 # A subprocess that prints nothing for this long is wedged. This replaces a flat
 # one-hour cap on the whole run, which a large Spotify playlist could exceed
@@ -160,6 +163,7 @@ class BaseDownloader(ABC):
                     reply = {"abort": True}
                 finally:
                     stats["preparing"] = False
+                    stats["last_output"] = time.monotonic()     # it was waiting for us
                 if proc.stdin is not None:
                     try:
                         proc.stdin.write(json.dumps(reply) + "\n")
@@ -189,6 +193,7 @@ class BaseDownloader(ABC):
                 # INFO-level SSE handler doesn't duplicate it — the web UI
                 # receives it via cb("log") routed to the owning playlist.
                 log_debug(line)
+                output.watch(line)
                 if not cb:
                     return
                 cb("log", {"line": line[:400]})
@@ -235,7 +240,11 @@ class BaseDownloader(ABC):
                     reader.join(timeout=PREPARE_TIMEOUT if stats.get("preparing") else 5)
                     self.logger.info(f"⏹️ {name} stopped (cancelled)")
                     return 130, errors_file
-                if time.monotonic() - stats["last_output"] > IDLE_TIMEOUT:
+                if output.turned_away:
+                    self._kill_process_tree(proc)
+                    reader.join(timeout=5)
+                    return REFUSED, errors_file
+                if time.monotonic() - stats["last_output"] > IDLE_TIMEOUT and not stats.get("preparing"):
                     self._kill_process_tree(proc)
                     reader.join(timeout=5)
                     self.logger.warning(f"⏰ {name} printed nothing for {IDLE_TIMEOUT // 60} min — stopped")
@@ -262,6 +271,8 @@ class BaseDownloader(ABC):
                 return 1, errors_file
             if stats.get("gone"):
                 return GONE, errors_file
+            if output.turned_away:              # it was at its last songs
+                return REFUSED, errors_file
             rc = proc.returncode
             if output.errors:
                 self.logger.warning(f"⚠️ {name}: {output.errors} track(s) failed — last: {output.last_error}")

@@ -22,7 +22,6 @@ from src import to_check
 from src.downloaders.youtube import YouTubeMatcher
 from src.downloaders.ytdlp_engine import PLACEHOLDER, Failure, YtDlpEngine, classify
 from src.layout import staging
-from src.match import wanted
 from src.models import PROVIDER_LABELS
 from src.naming import plan_for
 from src.ratelimit import AdaptiveRateLimiter
@@ -46,8 +45,9 @@ class RefusedError(RuntimeError):
 
     def __init__(self, provider: str) -> None:
         minutes = max(1, math.ceil((_until.get(provider, 0) - time.monotonic()) / 60))
+        self.when = f"Try again in {minutes} minute{'' if minutes == 1 else 's'}."
         super().__init__(f"{PROVIDER_LABELS[provider]} is refusing downloads for now, so this try doesn’t count. "
-                         f"Try again in {minutes} minute{'' if minutes == 1 else 's'}.")
+                         f"{self.when}")
 
 
 def refused(provider: str, seconds: float) -> RefusedError:
@@ -59,6 +59,11 @@ def ask_first(provider: str) -> None:
     """Raises RefusedError while the service is still to be left alone."""
     if time.monotonic() < _until.get(provider, 0):
         raise RefusedError(provider)
+
+
+def may_ask(provider: str) -> None:
+    """Something changed that the refusal was about, such as who asks (src/youtube_account.py)."""
+    _until.pop(provider, None)
 
 
 def own_link(provider: str, t: dict[str, Any]) -> str | None:
@@ -107,8 +112,7 @@ def _from_youtube(st: PlaylistState, t: dict[str, Any], gone: Failure, matcher: 
         why = {"drm": f"Encrypted on {label} (DRM), and ", "unavailable": f"{gone.message[:150]}, and "}
         return StillMissingError(f"{first}{miss}.", f"{why.get(gone.kind, '')}{miss}", bool(drm))
 
-    ms = t.get("duration_ms")
-    want = wanted(st.provider, t, ms / 1000 if ms else None)
+    want = to_check.song_wanted(st.provider, t)
     if not want.title or PLACEHOLDER.match(want.title) or not plan_for(st, t).name:
         raise missing("no name to search YouTube for")
     exclude = (to_check.refused(t) | {str(t.get("id") or "")}) - {""}
@@ -127,6 +131,24 @@ def _from_youtube(st: PlaylistState, t: dict[str, Any], gone: Failure, matcher: 
     if staged is None:
         raise missing("a match on YouTube that can’t be downloaded")
     return staged, {"match": found.record(), **drm}
+
+
+def look_around(st: PlaylistState, key: str, matcher: YouTubeMatcher) -> list[dict[str, Any]]:
+    """What YouTube has that is closest to a missing song, for a person to pick from on the Live tab
+    (#356): one search, and nothing downloaded or written down. A sure match is among them, because
+    a song can also have failed for another reason."""
+    t = st.track(key) or {}
+    want = to_check.song_wanted(st.provider, t)
+    if not want.title or PLACEHOLDER.match(want.title):
+        return []
+    exclude = to_check.refused(t)
+    if st.provider == "youtube" and t.get("status") == UNAVAILABLE:
+        exclude = exclude | {str(t.get("id") or "")}        # its own video, which is gone
+    paused = matcher.limiter.snapshot()["paused_for"] if matcher.limiter else 0
+    if paused:
+        raise refused("youtube", paused)        # or the page would hang until the run's cooldown is over
+    _, closest = asked("youtube", matcher.limiter, lambda: matcher.find(want, exclude=exclude))
+    return to_check.kept(closest) if closest else []
 
 
 def asked(provider: str, limiter: AdaptiveRateLimiter | None, get: Callable[[], Any]) -> Any:

@@ -5,12 +5,13 @@
 
 async function loadSystem(check) {
   loadApp();
+  loadPlaces();
+  loadAccount();
   let v;
   try { v = await api('/api/system' + (check ? '?check=1' : '')); } catch (e) { toast(e.message, 'bad'); return; }
   const dl = $('sys-facts');
   dl.textContent = '';
   const fact = (k, val) => { dl.appendChild(mk('dt', '', k)); dl.appendChild(mk('dd', 'num', val)); };
-  fact('Songs are saved in', v.songs_folder);
   let yt = v.yt_dlp || '—';
   if (v.restart_required) yt += ` (running ${v.yt_dlp_loaded} until the app restarts)`;
   if (v.ytdlp_days) yt += `, ${v.ytdlp_days} days old`;
@@ -29,8 +30,126 @@ async function loadSystem(check) {
   loadLevelling();
   loadRemoved();
   loadSpace();
+  loadMusicApp();
   loadKey();
 }
+// Where the songs and the links file are (#348). What was typed and not used yet stays when the tab is opened again
+let _places = null;
+const PLACES = ['library', 'links'];
+async function loadPlaces() {
+  let p;
+  try { p = await api('/api/system/places'); } catch (e) { setText($('places-why'), e.message); $('places-why').hidden = false; return; }
+  for (const name of PLACES) {
+    const field = $('place-' + name);
+    if (!_places || field.value === _places[name]) field.value = p[name];
+    field.readOnly = !!p.why;
+    $('btn-pick-' + name).hidden = !p.can_pick;
+  }
+  _places = p;
+  $('btn-places').hidden = !!p.why;
+  $('places-why').hidden = !p.why;
+  setText($('places-why'), p.why);
+  let said = '';
+  try { said = sessionStorage.getItem('mm3-places') || ''; sessionStorage.removeItem('mm3-places'); } catch (_) { /* private mode */ }
+  if (said) sayPlaces(said, 'ok');
+}
+function sayPlaces(text, how) {
+  $('places-result').className = 'result' + (how ? ' ' + how : '');
+  setText($('places-result'), text);
+}
+for (const name of PLACES) {
+  $('btn-pick-' + name).addEventListener('click', async () => {
+    const button = $('btn-pick-' + name);
+    button.disabled = true;
+    sayPlaces('Choose it in the window that opens.');
+    try {
+      const { path } = await api('/api/system/places/pick', { method: 'POST', body: { what: name } });
+      if (path) $('place-' + name).value = path;
+      sayPlaces(path && path !== _places[name] ? 'Press “Use these” to change it.' : '');
+    } catch (e) { sayPlaces(e.message, 'bad'); }
+    button.disabled = false;
+    button.focus();
+  });
+}
+$('places').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const body = { library: $('place-library').value, links: $('place-links').value, sure: false };
+  $('btn-places').disabled = true;
+  sayPlaces('');
+  try {
+    let done = await api('/api/system/places', { method: 'POST', body });
+    if (done.ask) {
+      const sure = await confirmDialog({
+        title: 'Start with an empty folder?',
+        body: `Multi-MP3 has no songs in that folder. Your ${plural(done.ask, 'playlist')} would stay in ${done.library}, and the next run would download everything again into the new folder. To take the songs along, choose Cancel, quit Multi-MP3, move everything in the old folder to the new one, the hidden folders too, and then change it here.`,
+        ok: 'Use the empty folder',
+      });
+      if (!sure) return;
+      done = await api('/api/system/places', { method: 'POST', body: { ...body, sure: true } });
+    }
+    if (!done.changed) { sayPlaces('Those are the ones in use.'); return; }
+    // Every tab shows something from there, so the page starts over
+    const said = `In use now. ${plural(done.playlists, 'playlist')} on record in that folder.${done.copied ? ' The links file is new, so your list was copied into it.' : ''}`;
+    try { sessionStorage.setItem('mm3-places', said); } catch (_) { /* private mode: it just doesn't say so */ }
+    location.reload();
+  } catch (e) { sayPlaces(e.message, 'bad'); }
+  finally { $('btn-places').disabled = false; }
+});
+// A YouTube account for when YouTube refuses a guest (#367). The server never sends the sign-in itself
+let _ytTimer = 0;
+function renderAccount(y) {
+  clearTimeout(_ytTimer);
+  const waiting = !!y.window, may = !y.why && !waiting, good = !!y.linked && !y.refused;
+  const state = $('yt-state');
+  state.hidden = !y.linked || waiting;
+  state.classList.toggle('bad', !!y.refused);
+  setText(state.lastElementChild, !y.linked ? '' : y.refused ? 'YouTube no longer accepts this sign-in, so songs download as a guest again.'
+    : `Linked ${fmtWhen(y.linked)}.`);
+  setText($('yt-text'), good ? 'Used only when YouTube refuses a guest. The rest downloads without an account.'
+    : 'YouTube sometimes refuses songs to somebody who isn’t signed in: “confirm you’re not a bot”. With an account linked, those songs download as that account. Videos with an age limit work too.');
+  $('yt-spare').hidden = !may || good;
+  $('yt-steps').hidden = !waiting;
+  setText($('yt-close'), y.mac ? 'When you see YouTube’s home page, press ⌘Q in that window. Closing it isn’t enough on a Mac.'
+    : 'When you see YouTube’s home page, close that window.');
+  setText($('yt-wait'), !waiting ? '' : y.window === 'open' ? `Waiting for you to ${y.mac ? 'quit that browser' : 'close that window'}…` : 'Reading the sign-in…');
+  $('yt-why').hidden = !y.why;
+  setText($('yt-why'), y.why);
+  $('btn-yt-link').hidden = !may || good || !y.can_open;
+  setText($('btn-yt-link'), y.linked ? 'Link again' : 'Link YouTube');
+  $('btn-yt-file').hidden = !may || good;
+  $('btn-yt-cancel').hidden = y.window !== 'open' || !!y.why;
+  $('btn-yt-drop').hidden = !may || !y.linked;
+  if (good) showYoutubeRefused(null);
+  if (waiting) _ytTimer = setTimeout(async () => {
+    await loadAccount();
+    if (!$('yt-steps').hidden) return;
+    $('yt-heading').focus();          // Cancel, which had the focus, is gone
+  }, 1500);
+  else if (y.error) sayAccount(y.error, 'bad');
+}
+function sayAccount(text, how) {
+  $('yt-result').className = 'result' + (how ? ' ' + how : '');
+  setText($('yt-result'), text);
+}
+async function loadAccount() {
+  try { renderAccount(await api('/api/system/youtube')); } catch (e) { sayAccount(e.message, 'bad'); }
+}
+async function changeAccount(path, opts) {
+  sayAccount('');
+  try { renderAccount(await api('/api/system/youtube' + path, opts)); $('yt-heading').focus(); }
+  catch (e) { sayAccount(e.message, 'bad'); }
+}
+$('btn-yt-link').addEventListener('click', () => changeAccount('/window', { method: 'POST' }));
+$('btn-yt-cancel').addEventListener('click', () => changeAccount('/window', { method: 'DELETE' }));
+$('btn-yt-drop').addEventListener('click', () => changeAccount('', { method: 'DELETE' }));
+$('btn-yt-file').addEventListener('click', () => $('yt-file').click());
+$('yt-file').addEventListener('change', async () => {
+  const file = $('yt-file').files[0];
+  $('yt-file').value = '';            // or choosing the same file again does nothing
+  if (!file) return;
+  if (file.size > 900000) { sayAccount('That file is too big to be a cookies.txt.', 'bad'); return; }
+  changeAccount('', { method: 'POST', body: { text: await file.text() } });
+});
 // The key for a Shortcut on the iPhone (#309). The server keeps only its fingerprint
 let hasKey = false;
 function renderKey(k) {
@@ -84,10 +203,80 @@ $('btn-key-drop').addEventListener('click', async () => {
     $('btn-key-make').focus();          // the button that was pressed is gone
   } catch (e) { toast(e.message, 'bad'); }
 });
-// Is a newer Multi-MP3 out (#308)? It only tells: updating is up to the person
-async function loadApp() {
+// The Windows and the Mac app get a newer version themselves (#336): the app closes, and opens again as the new one
+let _updatingFrom = null;
+let _updateTimer = 0;
+async function followUpdate() {
+  clearTimeout(_updateTimer);
+  let a = null;
+  try { a = await api('/api/system/app'); } catch (e) { if (e.status) { _updatingFrom = null; loadApp(); return; } }   // no answer: it is closed just now
+  if (a && a.version !== _updatingFrom) { location.reload(); return; }
+  if (a && a.update.state === 'idle') { _updatingFrom = null; showUpdate(a); showNewer(a); return; }
+  setText($('app-update-text'), a && a.update.state === 'fetching' ? 'Getting the new version…' : 'Putting it in place. This page comes back by itself, in a minute or two…');
+  _updateTimer = setTimeout(followUpdate, 2000);
+}
+function showUpdate(a) {
+  const { can, auto, error } = a.update;
+  const busy = _updatingFrom !== null;
+  $('btn-app-update').hidden = !can;
+  $('btn-app-update').disabled = busy;
+  setText($('btn-app-update'), `Download and install ${a.newest}`);
+  $('app-get').hidden = can && !error;
+  $('app-update-text').hidden = !can;
+  $('app-update-text').className = 'result' + (error && !busy ? ' bad' : '');
+  if (can && !busy) setText($('app-update-text'), error ? `The update didn’t work. ${error}` : auto ? 'It updates by itself when nothing is running and nobody is using it. Or do it now.' : '');
+}
+async function startUpdate() {
+  $('btn-app-update').disabled = $('btn-newer').disabled = true;
+  try {
+    const a = await api('/api/system/app');
+    await api('/api/system/update-app', { method: 'POST' });
+    _updatingFrom = a.version;
+    showNewer(a);
+    $('app-update-text').className = 'result';
+    announce('Updating');
+    followUpdate();
+  } catch (e) {
+    _updatingFrom = null;
+    $('btn-app-update').disabled = $('btn-newer').disabled = false;
+    toast(e.message, 'bad');
+  }
+}
+$('btn-app-update').addEventListener('click', startUpdate);
+// At the top right of every tab, for as long as a newer one is out (#347). It was a line that "Not now" put away for good
+let _toldOf = '';
+function showNewer(a) {
+  const busy = _updatingFrom !== null;
+  $('btn-newer').hidden = a.state !== 'newer' && !busy;
+  if ($('btn-newer').hidden) return;
+  $('btn-newer').disabled = busy;
+  $('btn-newer').dataset.can = a.update.can && !a.update.error ? '1' : '';
+  setText($('newer-text'), busy ? 'Updating…' : 'Update');
+  $('newer-text').nextElementSibling.hidden = busy;
+  if (!busy && _toldOf !== a.newest) { _toldOf = a.newest; announce(`Multi-MP3 ${a.newest} is out. There is a button for it at the top of the page.`); }
+}
+async function lookForNewer() {
+  try { showNewer(await api('/api/system/app')); } catch (_) { /* System says why */ }
+}
+$('btn-newer').addEventListener('click', () => {
+  selectTab('system', true);
+  // What can't update itself, or just failed to, has its way to get it there
+  if ($('btn-newer').dataset.can) startUpdate();
+});
+async function checkForUpdates() {
+  const button = $('btn-app-check');
+  button.disabled = true;
+  setText($('app-text'), 'Asking GitHub…');
+  await loadApp(true);
+  button.disabled = false;
+}
+$('btn-app-check').addEventListener('click', checkForUpdates);
+// Is a newer Multi-MP3 out (#308)?
+async function loadApp(check) {
   let a;
-  try { a = await api('/api/system/app'); } catch (e) { setText($('app-text'), e.message); return; }
+  try { a = await api('/api/system/app' + (check ? '?check=true' : '')); } catch (e) { setText($('app-text'), e.message); return; }
+  $('btn-app-check').hidden = a.state === 'off';
+  showNewer(a);
   const looked = a.asked ? ` Last looked ${fmtWhen(a.asked)}.` : '';
   // Only the installer and the Mac app have their own number; another copy has the number of the code it is from
   const numbered = a.kind === 'installer' || a.kind === 'mac';
@@ -98,7 +287,7 @@ async function loadApp() {
     none: `${mine}. No version has been released on GitHub yet.${looked}`,
     unknown: `${mine}. GitHub couldn’t be asked if there is a newer one. Is the internet working?`,
     off: `${mine}. It doesn’t look for a newer one, because UPDATE_CHECK=0 is in .env.`,
-  }[a.state]);
+  }[a.state] + (check && a.answered === false && a.state !== 'unknown' ? ' GitHub couldn’t be asked just now. Is the internet working?' : ''));
   $('app-newer').hidden = a.state !== 'newer';
   if (a.state !== 'newer') return;
   $('app-new').hidden = !a.new.length;
@@ -110,10 +299,34 @@ async function loadApp() {
     docker: ['Run these in the app’s folder:', 'git pull', 'docker compose up -d --build web'],
     copy: ['Download the code from its page and put it over this copy.'],
   }[a.kind];
-  $('app-how').replaceChildren(how, ...commands.map(c => mk('code', '', c)));
+  showUpdate(a);
+  $('app-how').replaceChildren(...(a.update.can && !a.update.error ? [] : [how, ...commands.map(c => mk('code', '', c))]));
   $('app-get').href = a.url;
   setText($('app-get').lastElementChild, numbered ? `Get ${a.newest}` : `See ${a.newest} on GitHub`);
 }
+// New songs go into the Music app by themselves (#338). Only a Mac has the block
+let _musicTimer = 0;
+async function loadMusicApp() {
+  clearTimeout(_musicTimer);
+  let m;
+  try { m = await api('/api/system/music-app'); } catch (_) { return; }
+  renderMusicApp(m);
+}
+function renderMusicApp(m) {
+  $('music-app').hidden = !m.can;
+  setText($('btn-music-app'), m.on ? 'Stop doing this' : 'Do this from now on');
+  $('btn-music-app').dataset.on = m.on ? '1' : '';
+  $('music-app-result').className = 'result' + (m.running ? '' : m.error ? ' bad' : m.said && m.on ? ' ok' : '');
+  setText($('music-app-result'), m.running ? 'Putting the songs into Music… If macOS asks whether Multi-MP3 may control Music, allow it.' : m.error || (m.on ? m.said || 'On.' : ''));
+  if (m.running && !$('panel-system').hidden) _musicTimer = setTimeout(loadMusicApp, 2000);
+}
+$('btn-music-app').addEventListener('click', async () => {
+  const on = !$('btn-music-app').dataset.on;
+  try {
+    renderMusicApp(await api('/api/system/music-app', { method: 'POST', body: { on } }));
+    if (on) _musicTimer = setTimeout(loadMusicApp, 500);
+  } catch (e) { toast(e.message, 'bad'); }
+});
 // How much space everything uses (#310). A big library on a slow disk takes a while to count
 let _spaceTimer = 0;
 async function loadSpace(again) {

@@ -11,6 +11,8 @@ examplecmd.py
 # What setup.ps1 and setup.sh fetch, and what is made from installer/ and mac/
 .tools/
 /dist/
+# A newer version on its way in (src/updater.py)
+/update/
 .vscode
 __pycache__/
 *.pyc

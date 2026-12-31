@@ -1,5 +1,4 @@
 - [Ask before commit/push](ask-before-commit-push.md) — never run git commit or push unprompted; summarise and wait for approval.
-- [Sprint handoff, 2026-12-22](sprint-handoff-2026-12-22.md) — read before a sprint's first issue: `awaiting-maintainer-decision` issues are already decided, #222-#226 are done, #165 needs a links.txt warning
 - [AAC .m4a works on the iPhone](aac-m4a-works-on-iphone.md) — 2026-12-19 phone test passed; .m4a is the default since the 2026-12-24 sprint, the app's own files still to try on the phone
 - [Mark the recommended option](questions-mark-recommended.md) — every question to the owner puts "(Recommended)" first
 - [iPhone vs usbipd](iphone-usbipd-conflict.md) — CopyTrans can't see the phone while usbipd force-binds it for WSL
@@ -8,3 +7,4 @@
 - [Check CI after each push](check-ci-after-each-push.md) — CI runs on every sprint push; read the last run before beginning the next issue
 - [iPhone sync research is done](iphone-sync-research.md) — how CopyTrans Manager sends songs and playlists: read #373 to #376 and the private folder, don't record it again
 - [rustunes fork for the iPhone](rustunes-fork-for-iphone.md) — chosen 2026-12-30 (#378): what blocks it, how WSL reaches the phone without usbipd, never `clear` or `sync`
+- [Release: rush or regular](release-rush-or-regular.md) — wait for GitHub's Macs unless the owner says they are short on time; then "Publish it now", built on Linux

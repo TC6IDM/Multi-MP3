@@ -1,0 +1,47 @@
+/* The failed song's matches, drawn over the real Live tab. Only the app's own tokens. */
+.fx-open .track-list { max-height: none; }
+.trk.fx-has { grid-template-columns: 18px 40px minmax(0, 26rem) minmax(0, 1fr) 32px; }
+.trk.fx-has .trk-note { grid-column: 3 / 5; }
+.fx-arrow { grid-column: 5; grid-row: 1 / span 2; align-self: center; width: 32px; height: 32px; }
+.trk .fx-arrow .icon { width: 18px; height: 18px; color: var(--text-2); animation: none; }
+.fx-arrow[aria-expanded="true"] .icon { transform: rotate(180deg); }
+.fx-panel { margin: 2px 4px 12px 72px; padding: 10px 12px 12px; background: var(--surface); border-radius: var(--r); font-size: 0.9rem; }
+.fx-panel > p, .fx-win > p { margin: 0 0 6px; color: var(--text-2); font-size: 0.85rem; }
+.fx-one { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 0 12px; align-items: center; padding: 7px 8px; border-radius: var(--r-sm); cursor: pointer; }
+.fx-one input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.fx-one.on { background: var(--accent-soft); }
+.fx-t { display: block; overflow-wrap: anywhere; }
+.fx-one.on .fx-t { font-weight: 600; }
+.fx-s { display: block; color: var(--text-3); font-size: 0.82rem; }
+.fx-one.on .fx-s { color: var(--text-2); }
+.fx-one a { font-size: 0.85rem; }
+.fx-do { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 10px; }
+.fx-do .as-link { font-size: 0.85rem; }
+.fx-do .fx-said { color: var(--text-2); font-size: 0.85rem; }
+.fx-busy { opacity: 0.6; }
+.fx-link { display: flex; gap: 8px; margin-top: 8px; }
+.fx-link input { flex: 1; min-width: 0; }
+.trk.fx-wait .icon, .trk.fx-wait .trk-note { color: var(--text-2); animation: none; }
+.fx-group { padding: 6px 4px 4px; font: 600 0.82rem var(--font-ui); color: var(--text-2); }
+.fx-group.rest { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.fx-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.fx-shade { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: oklch(0 0 0 / 0.55); }
+.fx-win { width: min(620px, calc(100vw - 32px)); max-height: 88vh; overflow: auto; padding: 18px 20px 20px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow); }
+.fx-top { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; color: var(--text-2); font: 600 0.88rem var(--font-ui); }
+.fx-top span { margin-right: auto; }
+.fx-win h2 { margin: 0; font-size: 1.25rem; }
+.fx-win .fx-want { margin-bottom: 12px; }
+.fx-win .fx-ok { display: flex; gap: 8px; align-items: center; color: var(--ok); }
+.fx-win .fx-ok .icon { width: 16px; height: 16px; }
+.fx-prev .icon { transform: rotate(90deg); } .fx-next .icon { transform: rotate(-90deg); }
+@media (max-width: 760px) {
+  .trk.fx-has { grid-template-columns: 18px 32px minmax(0, 1fr) 44px; }
+  .trk.fx-has .trk-note { grid-column: 3 / 4; }
+  .fx-arrow { grid-column: 4; width: 44px; height: 44px; }
+  .fx-panel { margin: 2px 0 12px; }
+  .fx-one a { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .fx-do .btn { min-height: 44px; }
+  .fx-do .btn-primary { flex: 1 0 100%; }
+  .fx-shade { place-items: end stretch; }
+  .fx-win { width: auto; border-radius: var(--r-lg) var(--r-lg) 0 0; border-width: 1px 0 0; padding: 12px 16px 20px; }
+}

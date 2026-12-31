@@ -22,6 +22,11 @@ spotdl that never got as far as listing the songs (not installed, broken by an
 update) is done without: _without_spotdl reads Spotify's own page and searches
 YouTube for every song still to do, with 1-3 before it and 6-9 after it (#48).
 
+YouTube refusing spotdl's songs one after the other ends spotdl (#369): it doesn't
+pace itself, and would ask for every other song too. It starts again with the linked
+account when there is one. Otherwise the songs stay to do, and the next playlist
+waits in step 3 until YouTube's pause is over.
+
 Whatever happens on the way, the page is told how the link ended.
 """
 
@@ -42,7 +47,7 @@ from src.chosen import ChosenLinks
 from src.covers import save_cover
 from src.dedupe import DoneIndex, copy_duplicate
 from src.downloaders import spotify_page
-from src.downloaders.base import GONE
+from src.downloaders.base import GONE, REFUSED, SIGN_IN
 from src.downloaders.spotdl_output import read_errors
 from src.downloaders.spotify import DiskFullError, SearchError, SpotifyDownloader, link_kind, spotdl_folder_name
 from src.downloaders.ytdlp_engine import classify
@@ -100,6 +105,7 @@ class _Link:
     refused: bool = False           # _prepare failed, so spotdl was stopped
     before: dict[str, tuple[int, int]] | None = None    # the folder just before spotdl
     offline: bool = False           # no internet: what isn't here is still to do
+    turned_away: bool = False       # YouTube refuses: the same
     # Set by spotdl
     exit_code: int = 1
     ended: float = 0
@@ -115,8 +121,10 @@ class SpotifyLane:
     def __init__(self, downloader: SpotifyDownloader, cfg: Lane, output_dir: Path, logger: logging.Logger,
                  store: StateStore, progress: DownloadProgress, cancel: threading.Event,
                  done_index: DoneIndex, finisher: Finisher, chosen: ChosenLinks | None = None,
-                 internet: Internet | None = None) -> None:
+                 internet: Internet | None = None,
+                 ended: Callable[[str, str], None] | None = None) -> None:
         self.downloader = downloader
+        self.ended = ended              # told of each playlist that is over (src/in_line.py)
         self.chosen = chosen
         self.cfg = cfg
         self.output_dir = output_dir
@@ -193,6 +201,8 @@ class SpotifyLane:
         finally:
             self._put_back(ln)
             self.progress.link_complete(PROVIDER, url, ln.name, code)
+            if self.ended is not None:
+                self.ended(PROVIDER, url)
         return LinkResult(PROVIDER, url, ln.name, code, index, total)
 
     def _cant_read(self, ln: _Link) -> str:
@@ -287,7 +297,13 @@ class SpotifyLane:
         songs on disk, so it's logged and the link is settled all the same."""
         try:
             self._ask_spotdl(ln, lambda songs: self._answer(ln, songs))
-            if self.cancel.is_set() or ln.refused or ln.offline:
+            if ln.exit_code == SIGN_IN and not self.cancel.is_set():
+                self.logger.info(f"🔑 {ln.name}: YouTube refuses a guest. spotdl starts again with the linked account")
+                if ln.st is not None:
+                    self._reconcile(ln, killed=True)        # what it did fetch isn't asked for again
+                self._spotdl(ln, lambda songs: self._answer(ln, songs))
+            ln.turned_away = ln.turned_away or ln.exit_code in (REFUSED, SIGN_IN)
+            if self.cancel.is_set() or ln.refused or ln.offline or ln.turned_away:
                 return
             if ln.st is not None:
                 self._recover(ln)
@@ -333,13 +349,13 @@ class SpotifyLane:
             ln.exit_code, ln.errors_file = self.downloader.download(
                 ln.url, on_progress=self._emit(ln), on_songs=answer)
         ln.ended = disk_time(self.output_dir)
-        if ln.exit_code not in (0, 130, GONE):
+        if ln.exit_code not in (0, 130, GONE, REFUSED, SIGN_IN) and not ln.turned_away:
             self.logger.warning(f"spotdl exited with code {ln.exit_code}")
 
     def _never_listed(self, ln: _Link) -> bool:
         """It broke before handing over the songs, so nothing was downloaded either."""
         return (ln.st is None and not ln.refused and not self.cancel.is_set()
-                and ln.exit_code not in (0, 130, GONE) and self.downloader.keeps_a_record())
+                and ln.exit_code not in (0, 130, GONE, REFUSED, SIGN_IN) and self.downloader.keeps_a_record())
 
     def _answer(self, ln: _Link, songs: list[dict[str, Any]]) -> dict[str, Any]:
         try:
@@ -400,6 +416,11 @@ class SpotifyLane:
         copied = self._copy_duplicates(st, ln.folder)
         if self.cancel.is_set():
             return {"abort": True}          # nothing will be downloaded, so nothing has to make room
+        self.progress.link_started(PROVIDER, ln.url, ln.name, len(ln.tracks))
+        self.progress.link_metadata(PROVIDER, ln.url, ui_tracks(st, failed="failed"))
+        if not ln.searched and st.summary()["left"] and not self._youtube_answers(ln):
+            ln.turned_away = not self.cancel.is_set()
+            return {"abort": True}
         moved, ln.stuck = self.downloader.set_aside_stale(st, ln.folder, ln.tracks)
         todo = [t for t in st.ordered() if t.get("status") not in SETTLED and t["key"] not in ln.stuck]
         ln.chosen = [t["key"] for t in todo if t.get("chosen") and self.chosen is not None]
@@ -416,14 +437,21 @@ class SpotifyLane:
         if moved:
             self.logger.info(f"📦 Set aside {moved} old cop{'y' if moved == 1 else 'ies'} "
                              f"until their re-downloads finish")
-        self.progress.link_started(PROVIDER, ln.url, ln.name, len(ln.tracks))
-        self.progress.link_metadata(PROVIDER, ln.url, ui_tracks(st, failed="failed"))
         # Where spotdl would write by itself, unless told otherwise. That isn't
         # always own_folder, which can be an older run's spelling of the name, or
         # another name where spotdl's can't be a folder ("..", "???", "Mix…" with dots).
         spotdls = self.downloader.spotdls_folder(songs) or spotdl_folder_name(ln.name)
         return {"skip": self.downloader.to_skip(st, ln.tracks, ln.stuck.union(ln.chosen)),
                 **({"folder": ln.folder} if ln.folder != spotdls else {})}
+
+    def _youtube_answers(self, ln: _Link) -> bool:
+        """Before spotdl's first download, and before any file moves: is YouTube's pause over?"""
+        matcher = self.downloader.matcher
+        if wait := matcher.paused_for():
+            msg = f"⏳ {ln.name}: YouTube refuses for now, so its songs wait {wait:.0f}s"
+            self.logger.info(msg)
+            self._emit(ln)("log", {"line": msg})
+        return matcher.ready()
 
     def _open_record(self, ln: _Link, own_folder: str) -> tuple[PlaylistState, TidyReport]:
         with self.store.folder_lock:
@@ -566,6 +594,16 @@ class SpotifyLane:
 
     # ── Afterwards ───────────────────────────────────────────────────
 
+    def _reconcile(self, ln: _Link, killed: bool) -> None:
+        """The record against the files. `killed`: spotdl was stopped while it was writing."""
+        assert ln.st is not None
+        there = killed or ln.offline or ln.turned_away      # what isn't on disk is still to do
+        self.downloader.reconcile(ln.st, ln.folder, ln.tracks, ln.started,
+                                  None if ln.offline or ln.turned_away else ln.errors_file,
+                                  completed=not there and ln.exit_code != 130, before=ln.before,
+                                  check_truncation=killed or ln.exit_code != 0, stuck=ln.stuck,
+                                  written_since=ln.ended - 30 if killed else 0, matches=ln.matches, reasons=ln.reasons)
+
     def _settle(self, ln: _Link) -> int:
         """Make the record say what is really on disk. Returns the link's code."""
         stopped = self.cancel.is_set()
@@ -573,7 +611,7 @@ class SpotifyLane:
         if st is None:
             # No songs were listed (or spotdl ran without the handshake): no
             # record to settle, only its exit code to go on.
-            return (CODE_CANCELLED if stopped else CODE_PARTIAL if ln.offline
+            return (CODE_CANCELLED if stopped else CODE_PARTIAL if ln.offline or ln.turned_away
                     else CODE_OK if ln.exit_code == 0 else CODE_FAILED)
         if ln.refused:
             # spotdl fetched nothing, so the record stands as it is; only what
@@ -581,10 +619,11 @@ class SpotifyLane:
             self.downloader.restore_stale(st, ln.folder, ln.tracks)
             return CODE_FAILED
 
-        self.downloader.reconcile(st, ln.folder, ln.tracks, ln.started, None if ln.offline else ln.errors_file,
-                                  completed=not stopped and ln.exit_code != 130 and not ln.offline, before=ln.before,
-                                  check_truncation=stopped or ln.exit_code != 0, stuck=ln.stuck,
-                                  written_since=ln.ended - 30 if stopped else 0, matches=ln.matches, reasons=ln.reasons)
+        self._reconcile(ln, killed=stopped or ln.turned_away)
+        if ln.turned_away and not stopped and (left := st.summary()["left"]):
+            msg = f"🛑 {ln.name}: YouTube refuses for now, so {left} song(s) stay to do. The next run goes on from here"
+            self.logger.warning(msg)
+            self._emit(ln)("log", {"line": msg})
         restored = self.downloader.restore_stale(st, ln.folder, ln.tracks)
         if restored:
             self.logger.info(f"📦 Put back {restored} old cop{'y' if restored == 1 else 'ies'} "

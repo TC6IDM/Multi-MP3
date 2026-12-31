@@ -1,0 +1,53 @@
+# Asks again for the Macs GitHub dropped. It is short of them and gives a job up after about 15 minutes
+# without one: on 2026-12-28 a pull request needed five tries, each asked for by hand (#358, the owner's yes).
+# It reads GitHub's own reason, so a job that failed or was stopped is left alone.
+name: Ask again
+
+on:
+  workflow_run:
+    workflows: [CI, Installer, After a release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ask-again-${{ github.event.workflow_run.id }}
+
+jobs:
+  again:
+    # A run with a dropped job ends as either of the two. Not for somebody else's pull request, and not for ever
+    if: >-
+      contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion)
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && github.event.workflow_run.run_attempt < 20
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write        # to restart a run; the code and the releases stay out of reach
+      checks: read          # the reason is a note on the job
+    steps:
+      - name: Ask again for what GitHub dropped
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          # An older one, started again, would push the newer one aside, or release old code over new
+          newest="$(gh run list --workflow "$WORKFLOW" --branch "$BRANCH" --limit 1 --json databaseId --jq '.[0].databaseId')"
+          if [ "$newest" != "$RUN" ]; then echo "A newer run has taken its place: left alone."; exit 0; fi
+          jobs="$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[] | "\(.conclusion) \(.id) \(.name)"')"
+          if grep -E '^(failure|timed_out) ' <<< "$jobs"; then echo "That really failed: left alone."; exit 0; fi
+          dropped=0
+          while read -r how id name; do
+            if [ "$how" != cancelled ]; then continue; fi
+            why="$(gh api "repos/$GH_REPO/check-runs/$id/annotations" --jq '.[].message')"
+            if ! grep -q 'not acquired by Runner' <<< "$why"; then echo "$name was stopped: left alone."; exit 0; fi
+            echo "GitHub dropped $name."
+            dropped=1
+          done <<< "$jobs"
+          if [ "$dropped" = 0 ]; then echo "Nothing was dropped."; exit 0; fi
+          gh run rerun "$RUN" --failed
+          echo "Asked again."

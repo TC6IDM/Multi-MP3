@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="270" viewBox="0 0 460 270" role="img" aria-label="The first window: “Multi-MP3” Not Opened. Press Done, not Move to Trash." font-family="-apple-system, 'Segoe UI', system-ui, sans-serif">
+<rect x="1" y="1" width="458" height="268" rx="12" fill="#f4f5f6" stroke="#c9ced3"/>
+<rect x="90" y="24" width="280" height="222" rx="10" fill="#ffffff" stroke="#c9ced3"/>
+<text x="230" y="62" font-size="15" font-weight="700" fill="#1f2328" text-anchor="middle">“Multi-MP3” Not Opened</text>
+<text x="230" y="92" font-size="13" font-weight="400" fill="#1f2328" text-anchor="middle">Apple could not verify “Multi-MP3”</text>
+<text x="230" y="111" font-size="13" font-weight="400" fill="#1f2328" text-anchor="middle">is free of malware …</text>
+<rect x="110" y="142" width="240" height="32" rx="7" fill="#0b6e8a"/><text x="230" y="163" font-size="14" font-weight="600" fill="#ffffff" text-anchor="middle">Done</text>
+<rect x="104" y="136" width="252" height="44" rx="11" fill="none" stroke="#c2410c" stroke-width="3"/>
+<rect x="110" y="194" width="240" height="32" rx="7" fill="#e4e7ea"/><text x="230" y="215" font-size="14" font-weight="400" fill="#1f2328" text-anchor="middle">Move to Trash</text>
+</svg>

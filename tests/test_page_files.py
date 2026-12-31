@@ -61,7 +61,7 @@ def test_an_update_under_a_running_server_changes_nothing(tmp_path):
 def test_the_scripts_dont_take_each_others_names():
     # They share them. Two of one name, and the second script doesn't run at all.
     for page, want, many in (
-            ("index", ["helpers", "common", "links", "live", "library", "history", "system", "start"], 200),
+            ("index", ["helpers", "common", "links", "live", "pick", "library", "history", "system", "start"], 200),
             ("listen", ["helpers", "listen"], 60)):
         html = (web_app.templates_dir / f"{page}.html").read_text(encoding="utf-8")
         order = re.findall(r"own\('js/(\w+)\.js'\)", html)

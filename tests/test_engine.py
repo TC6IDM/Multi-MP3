@@ -60,6 +60,14 @@ def test_classify(exc, kind):
     assert classify(exc).kind == kind
 
 
+def test_a_reason_is_for_people():
+    # As a terminal's yt-dlp says it, colours and advice included (#366)
+    said = classify(DownloadError("\x1b[0;31mERROR:\x1b[0m [youtube] x: Sign in to confirm you’re not a bot. "
+                                  "Use --cookies-from-browser or --cookies for the authentication.")).message
+    assert said == "YouTube refuses this connection for now: it asks to confirm that you’re not a bot"
+    assert classify(DownloadError("\x1b[0;31mERROR:\x1b[0m \x1b[1mboom\x1b[0m")).message == "boom"
+
+
 def test_classify_reads_retry_after():
     f = classify(http_error(429, headers={"Retry-After": "42"}))
     assert f.kind == "rate_limited" and f.retry_after == 42
@@ -111,7 +119,7 @@ def make_engine(tmp_path, fake, n=5, cancel=None, workers=2):
     engine = YtDlpEngine(profile, tmp_path, _quiet_logger(), store, DownloadProgress(enabled=False),
                          cancel or threading.Event())
     engine._resolve = lambda pl: (playlist_info(n), "Test Set")  # type: ignore[method-assign]
-    engine._ydl = lambda: fake                                    # type: ignore[method-assign]
+    engine._ydl = lambda cookies="": fake                                    # type: ignore[method-assign]
     fake.root = engine.staging     # like the real one: workers download into staging
     return engine, store
 

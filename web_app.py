@@ -11,17 +11,19 @@ import json
 import logging
 import os
 import secrets
+import sys
 import threading
 import time
 from collections import Counter
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, suppress
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, quote_plus
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import (
@@ -45,24 +47,31 @@ from src import (
     listening,
     loudness,
     maintenance,
+    music_app,
     new_version,
     pins,
+    places,
     playlist_page,
     removed,
     shortcut_key,
     space,
     spreadsheet,
     to_check,
+    try_again,
+    youtube_account,
 )
 from src import links as links_file
 from src.chosen import LinkError, song_link, what_went_wrong
 from src.coordinator import Coordinator
+from src.downloaders.ytdlp_engine import classify
 from src.event_bus import EventBus
+from src.in_line import Pick
 from src.in_use import in_use, is_in_use
-from src.job_manager import QUEUE_LIMIT, Job, JobManager, job_status
+from src.job_manager import COMPLETED, PARTIAL, QUEUE_LIMIT, Job, JobManager, job_status
 from src.layout import ICONS_DIR, REMOVED_DIR, WEB_DIR, web_file
 from src.match import Want
-from src.models import CODE_FAILED, PROVIDERS
+from src.models import CODE_FAILED, CODE_OK, PROVIDERS
+from src.music_app import MusicApp
 from src.notify import configured, notify, ping, run_end, run_summary
 from src.page_files import PageFiles
 from src.preview import Preview
@@ -73,26 +82,35 @@ from src.state import DONE, FAILED, IGNORED, PENDING, UNAVAILABLE, PlaylistState
 from src.tools import deno_path, spotdl_command, use_own_tools
 from src.try_again import RefusedError, StillMissingError
 from src.unlevel import Unleveller, levelled
+from src.updater import Updater
 from src.utils import get_spotify_creds, provider_for
 from src.web_handler import SSELogHandler
 from src.web_input import (
     BodyLimit,
+    CookieFile,
     EmptyRemoved,
     Group,
     JobRequest,
     LinksSave,
     LinksText,
+    LivePick,
+    LiveSong,
     OneSong,
+    PickPlace,
     Pin,
+    Places,
     RemovedLink,
     SongChoice,
     SongLink,
     SongName,
+    Switch,
     Targets,
     say_what_is_wrong,
 )
 from src.web_progress import WebProgress
+from src.youtube_window import SignInWindow, browser
 
+_told = {name for name in (places.LIBRARY, places.LINKS) if os.getenv(name)}     # outside .env, which comes after it
 load_dotenv()
 use_own_tools()
 
@@ -106,9 +124,12 @@ SHUTDOWN_SECONDS = 45
 # The running job's thread, for a server that is closing to wait for.
 _job_thread: threading.Thread | None = None
 _unleveller = Unleveller()
+music = MusicApp()
+updater = Updater()                 # the Windows and the Mac app only: src/desktop.py says so
+on_move: Callable[[], None] | None = None   # the songs are in another folder now: src/desktop.py's log goes along
 _fetching = threading.Event()       # one song by itself, from its row (#41, #293)
 _closing = threading.Event()
-_totals_now: Callable[[], dict[str, int]] | None = None        # the running job's songs, counted
+_run_now: Coordinator | None = None        # the running job's: its songs, counted, and what is picked for it (#356)
 
 
 def _stop_for_good() -> None:
@@ -119,6 +140,7 @@ def _stop_for_good() -> None:
     had set aside stayed out of their folder until the next one (#167).
     """
     _closing.set()
+    _sign_in.cancel()                       # its profile would stay behind, with the sign-in
     _unleveller.stop(SHUTDOWN_SECONDS)      # never beside a run, so there is only one to wait for
     mgr = JobManager()
     for job in mgr.queued():        # first, or the next one starts when this one ends
@@ -363,7 +385,7 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
     its first download: the job stayed "running" until a restart, with every
     later run queued behind it (#148).
     """
-    global _totals_now
+    global _run_now
     mgr = JobManager()
     job_id = job.job_id
 
@@ -391,11 +413,11 @@ def run_download_job(job: Job, output_dir: Path, bus: EventBus) -> None:
         coord = Coordinator(output_dir, logger, client_id, client_secret, speed=job.speed,
                             quality=job.quality, format=job.format, progress=WebProgress(bus),
                             cancel_event=mgr.cancel_event)
-        _totals_now = coord.totals
+        _run_now = coord
         try:
             exit_code = coord.process_all(input_file, job.providers)
         finally:
-            _totals_now = None
+            _run_now = None
             totals, advice, changes = coord.totals(), coord.advice, coord.changes()
     except Exception as e:
         exit_code = CODE_FAILED
@@ -428,6 +450,8 @@ def _end_job(job: Job, exit_code: int, totals: dict[str, int], advice: list[str]
     # Last: it used to come first, and a slow ntfy server kept the page and the
     # next run waiting for it (#136).
     ping(end, logger)
+    if nxt is None:
+        music.start(DEFAULT_OUTPUT)
     # Python keeps every logger it ever made, and through its handler each one
     # kept its run's whole event log, tens of MB, until the server restarted (#149).
     for handler in list(logger.handlers):
@@ -446,6 +470,15 @@ def index():
 def show_listen():
     """Everything that is here, to play on a phone (#328)."""
     return render_template("listen.html", manifest="listen")       # added to a Home Screen, it opens here
+
+
+@app.get("/iphone", response_class=HTMLResponse)
+def show_iphone(request: Request, from_: str = Query("", alias="from")):
+    """How the songs get onto the phone (#343), from the computer they are on. Docker hides which
+    one that is, so there it is the one that looks."""
+    looks = "mac" if "Macintosh" in request.headers.get("user-agent", "") else "windows"
+    here = looks if maintenance.in_docker() else "mac" if sys.platform == "darwin" else "windows"
+    return render_template("iphone.html", mac=(from_ or here) == "mac", folder=_songs_folder())
 
 
 @app.get("/playlist/{name:path}", response_class=HTMLResponse)
@@ -714,7 +747,7 @@ def _how_it_goes() -> str:
     """The run that is going, or the last one, in a sentence. Counts only, never a name."""
     mgr = JobManager()
     if mgr.is_running():
-        counts = _totals_now() if _totals_now is not None else {}
+        counts = run.totals() if (run := _run_now) is not None else {}
         failed = f", {counts['failed']:,} failed" if counts.get("failed") else ""
         return (f"Downloading: {counts['done']:,} of {counts['total']:,} songs{failed}." if counts.get("total")
                 else "Downloading: reading the playlists.")
@@ -950,6 +983,8 @@ def _refuse_beside_another() -> None:
 
 
 def _refuse_while_changing() -> None:
+    if updater.state == "installing":
+        raise HTTPException(status_code=409, detail="Multi-MP3 is being updated. It opens again in a minute or two.")
     if _updating.is_set():
         # A run that starts now would load a half-written yt-dlp
         raise HTTPException(status_code=409, detail="yt-dlp is being updated. Try again in a minute.")
@@ -1115,6 +1150,76 @@ def _download_one(data: OneSong, url: str = "") -> dict[str, bool]:
     finally:
         _fetching.clear()
     return {"ok": True}
+
+
+# ── A missing song on the Live tab (#356) ────────────────────────────
+
+def _missing_song(run: Coordinator, data: LiveSong) -> list[PlaylistState]:
+    """The records of its playlist."""
+    found = run.records_of(data.provider, data.link)
+    if not found or not run.is_missing(found[0], data.key):
+        raise HTTPException(status_code=404, detail="That song isn’t missing any more. Reload the page.")
+    return found
+
+
+@app.post("/api/live/matches")
+def api_live_matches(data: LiveSong):
+    """What YouTube has that is closest to it: from its record, or else from one search."""
+    log = logging.getLogger("multi-mp3")
+    run = _run_now or Coordinator(DEFAULT_OUTPUT, log, cancel_event=_closing)
+    st = _missing_song(run, data)[0]
+    close = [] if data.again else (st.track(data.key) or {}).get("close") or []
+    if not close:
+        try:
+            close = run.look_around(st, data.key)
+        except RefusedError as e:
+            raise HTTPException(status_code=503, detail=f"YouTube is refusing searches for now. {e.when}")
+        except Exception as e:
+            log.warning(f"⚠️ Couldn't search YouTube for a song: {e}")
+            f = classify(e)
+            raise HTTPException(status_code=502, detail=(
+                "The run is being stopped. Try again when it is over." if f.kind == "cancelled"
+                else f"YouTube couldn’t be searched: {f.message[:200]}"))
+    return to_check.to_pick_from(st.provider, st.track(data.key) or {}, close)
+
+
+@app.post("/api/live/retry")
+def api_live_retry(data: LivePick):
+    """Get it from this video. While its run is going it waits its turn there (src/in_line.py), and the
+    run's events say how it went. Otherwise it is downloaded now, and the answer comes when it is done."""
+    try:
+        url = song_link(data.url)
+    except LinkError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if (run := _run_now) is not None and run.pick(
+            Pick(_missing_song(run, data), data.key, url, data.title, data.link)):
+        return {"waiting": True}
+    st = _missing_song(Coordinator(DEFAULT_OUTPUT, logging.getLogger("multi-mp3")), data)[0]
+    was = (st.track(data.key) or {}).get("status")
+    _download_one(SongLink(folder=st.folder, provider=data.provider, key=data.key, url=url,
+                           quality=data.quality, format=data.format), url)
+    now = StateStore(DEFAULT_OUTPUT).load(st.provider, st.key) or st
+    match = (now.track(data.key) or {}).get("match")
+    complete = now.summary()["left"] == 0
+    if bus := _buses.get(data.job):
+        about: dict[str, Any] = {"ts": time.time(), "provider": data.provider, "link": data.link}
+        bus.add_before_end(events.TRACK_PROGRESS, functools.partial(_one_more, str(was)),
+                           **about, event="track_complete", key=data.key, match=match)
+        if complete:
+            bus.add_before_end(events.LINK_COMPLETE, **about, name=now.summary()["name"], code=CODE_OK)
+    return {"ok": True, "match": match, "complete": complete}
+
+
+def _one_more(was: str, end: dict[str, Any]) -> None:
+    """How a run ended, now that one song which was `was` then is there."""
+    counts = end.get("counts") or {}
+    if was not in (FAILED, UNAVAILABLE, PENDING) or not counts.get(was):
+        return
+    counts[was] -= 1
+    for more in ("done", "new"):
+        counts[more] = counts.get(more, 0) + 1
+    if end.get("status") == PARTIAL and not counts.get(FAILED) and not counts.get(PENDING):
+        end["status"] = COMPLETED
 
 
 def _report_track(t: dict[str, Any]) -> dict[str, Any]:
@@ -1288,9 +1393,195 @@ def api_system(check: bool = False):
 
 
 @app.get("/api/system/app")
-def api_app():
-    """Is a newer Multi-MP3 out? Apart from the rest of System, which doesn't wait for GitHub."""
-    return new_version.look(DEFAULT_OUTPUT)
+def api_app(check: bool = False):
+    """Is a newer Multi-MP3 out? Apart from the rest of System, which doesn't wait for GitHub.
+    With `check` GitHub is asked now, and not what it said earlier today."""
+    return {**new_version.look(DEFAULT_OUTPUT, now=check), "update": updater.about()}
+
+
+@app.get("/api/system/music-app")
+def api_music_app():
+    """Does Apple's Music app on this Mac get the new songs (src/music_app.py)?"""
+    return music.about(DEFAULT_OUTPUT)
+
+
+@app.post("/api/system/music-app")
+def api_switch_music_app(body: Switch):
+    if not music_app.can():
+        raise HTTPException(status_code=409, detail="Only on a Mac: Multi-MP3 can't reach the Music app from here.")
+    try:
+        music.switch(DEFAULT_OUTPUT, body.on)
+    except OSError as e:
+        raise HTTPException(status_code=503, detail=f"That couldn't be saved: {e.strerror or e}") from e
+    music.start(DEFAULT_OUTPUT)
+    return music.about(DEFAULT_OUTPUT)
+
+
+def _from_here(request: Request) -> bool:
+    """Is the browser on this same computer?"""
+    try:
+        return request.client is not None and ip_address(request.client.host).is_loopback
+    except ValueError:
+        return False
+
+
+def _places(request: Request) -> dict[str, Any]:
+    why = places.why_not(_told, _from_here(request))
+    return {"library": _songs_folder(), "why": why, "can_pick": not why and places.can_pick(),
+            "links": "links.txt, in the app's folder" if maintenance.in_docker() else str(DEFAULT_LINKS.resolve())}
+
+
+def _may_move(request: Request) -> None:
+    # Whoever may change these has the app write into any folder and shows any .txt on the Links tab.
+    # So nobody on the network, with or without the login
+    if why := places.why_not(_told, _from_here(request)):
+        raise HTTPException(status_code=403, detail=why)
+
+
+@app.get("/api/system/places")
+def api_places(request: Request):
+    """Where the songs and the links file are, and whether this browser may change that (src/places.py)."""
+    return _places(request)
+
+
+@app.post("/api/system/places")
+def api_move(body: Places, request: Request):
+    """Use another folder or links file from now on. Moves and deletes nothing. `ask` in the answer: nothing
+    has changed yet, because that folder is no library and so many playlists would be downloaded again."""
+    global DEFAULT_OUTPUT, DEFAULT_LINKS
+    _may_move(request)
+    try:
+        library, links = places.library(body.library), places.links(body.links)
+        other, others = library.resolve() != DEFAULT_OUTPUT, links.resolve() != DEFAULT_LINKS.resolve()
+        if other and not body.sure and not places.playlists_in(library) and (
+                here := places.playlists_in(DEFAULT_OUTPUT)):
+            return {**_places(request), "ask": here}
+        with _starting:             # so that no run starts meanwhile
+            _refuse_while_running()
+            if JobManager().queued():
+                raise HTTPException(status_code=409, detail="A run is waiting on Live. Resume it or take it off first.")
+            if other:
+                places.make(library)
+                if is_in_use(library):
+                    raise HTTPException(status_code=409, detail="Another run is downloading into that folder. "
+                                                                "Wait for it to finish first.")
+            copied = others and places.bring_links(links, DEFAULT_LINKS)
+            if others:
+                places.remember(places.LINKS, links)
+                DEFAULT_LINKS = links
+            if other:
+                places.remember(places.LIBRARY, library)
+                _stop_preview()
+                DEFAULT_OUTPUT = library.resolve()
+                JobManager.start_over(web_file(DEFAULT_OUTPUT, "jobs.json"))
+                maintenance.cleanup(DEFAULT_OUTPUT)
+                if on_move is not None:
+                    on_move()
+    except places.PlaceError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {**_places(request), "changed": other or others, "copied": copied,
+            "playlists": places.playlists_in(DEFAULT_OUTPUT)}
+
+
+@app.post("/api/system/places/pick")
+def api_pick_place(body: PickPlace, request: Request):
+    """Open this computer's own dialog to choose one in, and wait for it. Changes nothing."""
+    _may_move(request)
+    try:
+        return {"path": places.pick(body.what, DEFAULT_OUTPUT if body.what == "library" else DEFAULT_LINKS.resolve())}
+    except places.PlaceError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+
+
+def _youtube_linked() -> None:
+    try_again.may_ask("youtube")        # it refused a guest, not this account
+
+
+_sign_in = SignInWindow(_youtube_linked)
+
+
+def _youtube_account(request: Request) -> dict[str, Any]:
+    """Never the cookies: only whether there is an account, and what this browser may do about it."""
+    why = ""
+    if os.getenv("YOUTUBE_COOKIES", "").strip():
+        why = "YOUTUBE_COOKIES is set in .env. The account in that file is used for every song from YouTube."
+    elif maintenance.in_docker():
+        why = "With Docker, put a cookies.txt in the downloads folder and its name in .env, as YOUTUBE_COOKIES."
+    elif not _from_here(request):
+        why = "To link or unlink one, open this page on the computer Multi-MP3 runs on."
+    return {**youtube_account.about(), "why": why, "window": _sign_in.state, "error": _sign_in.error,
+            "can_open": not why and browser() is not None, "mac": sys.platform == "darwin"}
+
+
+def _may_link(request: Request) -> None:
+    # It opens a window on that computer, and somebody else's account would download from then on
+    if why := _youtube_account(request)["why"]:
+        raise HTTPException(status_code=403, detail=why)
+
+
+@app.get("/api/system/youtube")
+def api_youtube_account(request: Request):
+    return _youtube_account(request)
+
+
+@app.post("/api/system/youtube/window", status_code=202)
+def api_open_sign_in(request: Request):
+    """Open a browser window to sign in to YouTube (src/youtube_window.py)."""
+    _may_link(request)
+    try:
+        _sign_in.open()
+    except youtube_account.AccountError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    return _youtube_account(request)
+
+
+@app.delete("/api/system/youtube/window")
+def api_close_sign_in(request: Request):
+    _may_link(request)
+    _sign_in.cancel()
+    return _youtube_account(request)
+
+
+@app.post("/api/system/youtube")
+def api_link_youtube(body: CookieFile, request: Request):
+    _may_link(request)
+    try:
+        youtube_account.link(body.text)
+    except youtube_account.AccountError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    _youtube_linked()
+    return _youtube_account(request)
+
+
+@app.delete("/api/system/youtube")
+def api_unlink_youtube(request: Request):
+    _may_link(request)
+    try:
+        youtube_account.unlink()
+    except OSError as e:
+        raise HTTPException(status_code=503, detail=f"That couldn't be deleted: {e.strerror or e}") from e
+    return _youtube_account(request)
+
+
+def hold_for_update() -> None:
+    """Nothing is going on, and from here on nothing starts. Refuses otherwise."""
+    with _starting:
+        _refuse_while_running()
+        updater.state = "installing"
+
+
+def refuse_while_busy() -> None:
+    _refuse_while_running()
+
+
+@app.post("/api/system/update-app", status_code=202)
+def api_update_app():
+    """Get the newer version now (src/updater.py). The app closes and opens again."""
+    if not updater.can():
+        raise HTTPException(status_code=409, detail="This copy of Multi-MP3 doesn't update itself.")
+    _refuse_while_running()
+    threading.Thread(target=updater.run, args=(DEFAULT_OUTPUT, hold_for_update), name="update", daemon=True).start()
+    return updater.about()
 
 
 @app.post("/api/system/update-ytdlp")

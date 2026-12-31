@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="300" viewBox="0 0 620 300" role="img" aria-label="System Settings, Privacy &amp; Security, scrolled down to Security: Multi-MP3 was blocked, with the button Open Anyway." font-family="-apple-system, 'Segoe UI', system-ui, sans-serif">
+<rect x="1" y="1" width="618" height="298" rx="12" fill="#f4f5f6" stroke="#c9ced3"/>
+<rect x="20" y="20" width="580" height="260" rx="10" fill="#ffffff" stroke="#c9ced3"/>
+<path d="M190 20v260" stroke="#dfe3e6"/>
+<text x="40" y="58" font-size="14" font-weight="400" fill="#59636e" text-anchor="start">General</text>
+<text x="40" y="90" font-size="14" font-weight="400" fill="#59636e" text-anchor="start">Accessibility</text>
+<rect x="30" y="104" width="150" height="30" rx="7" fill="#dbeef3"/>
+<text x="40" y="124" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start">Privacy &amp; Security</text>
+<text x="40" y="158" font-size="14" font-weight="400" fill="#59636e" text-anchor="start">Notifications</text>
+<text x="212" y="58" font-size="16" font-weight="700" fill="#1f2328" text-anchor="start">Security</text>
+<text x="212" y="92" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">Allow applications from</text>
+<text x="580" y="92" font-size="13" font-weight="400" fill="#59636e" text-anchor="end">App Store &amp; Known Developers</text>
+<path d="M212 110h368" stroke="#dfe3e6"/>
+<text x="212" y="142" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">“Multi-MP3” was blocked to protect your Mac.</text>
+<rect x="456" y="164" width="124" height="32" rx="7" fill="#0b6e8a"/><text x="518" y="185" font-size="14" font-weight="600" fill="#ffffff" text-anchor="middle">Open Anyway</text>
+<rect x="450" y="158" width="136" height="44" rx="11" fill="none" stroke="#c2410c" stroke-width="3"/>
+<text x="212" y="246" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">This part is at the very bottom: scroll down.</text>
+</svg>

@@ -73,16 +73,24 @@ jobs:
 
   # A Mac's disk takes "Song" and "song" for one name, as Windows does, but renames over
   # an existing file without a word, as Linux does.
+  # A release waits for the Intel one only: GitHub is short of those with Apple's chip (#350).
   tests-mac:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: ${{ fromJSON(github.workflow == 'CI' && '["macos-15-intel", "macos-15"]' || '["macos-15-intel"]') }}
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
+      # Those the Mac app brings. Homebrew has nothing ready-made for an Intel Mac any more, and built it for 20 minutes
       - name: Install ffmpeg (the loudness tests encode real MP3s)
-        run: brew install ffmpeg
+        run: |
+          ./setup.sh --tools-only
+          echo "$PWD/.tools" >> "$GITHUB_PATH"
       - name: Install (exactly what uv.lock pins, and that must fit pyproject.toml)
         run: uv sync --locked --extra web --extra dev --python 3.13
       - name: Tests

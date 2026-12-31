@@ -253,7 +253,11 @@ function buildSteps(at) {
   const where = mk('p', '', 'Each playlist becomes a folder of numbered, tagged songs in ');
   where.append(mk('strong', '', (lastStatus && lastStatus.songs_folder) || 'your songs folder'), '. Later runs only fetch what’s new.');
   step(2, 'down', 'Download it', where);
-  step(3, 'phone', 'Put it on your iPhone', mk('p', '', 'Drag the folder into CopyTrans. Apple Music shows the playlist as an album, in the right order.'));
+  const phone = mk('p', '', 'On Windows with CopyTrans, on a Mac with the Music app. ');
+  const steps = mk('a', '', 'Step by step');
+  steps.href = '/iphone';
+  phone.append(steps, '.');
+  step(3, 'phone', 'Put it on your iPhone', phone);
   return list;
 }
 

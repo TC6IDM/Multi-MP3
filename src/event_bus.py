@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import threading
 from bisect import bisect_right
+from collections.abc import Callable
 from typing import Any
 
 from src.events import (
@@ -57,7 +58,7 @@ def _pin(kind: str, seq: int, data: dict[str, Any]) -> tuple[Any, ...] | None:
         return (kind, data.get("link"))
     if kind == TRACK_PROGRESS and data.get("event") in ("track_complete", "track_failed"):
         # spotdl gives only a title, and a playlist can hold two songs of one title
-        return (kind, data.get("link"), data.get("index") or f"#{seq}")
+        return (kind, data.get("link"), data.get("index") or data.get("key") or f"#{seq}")
     return None
 
 
@@ -115,6 +116,24 @@ class EventBus:
                 before = len(self._pinned)
                 self._pinned.update({item[2]: item for item in gone if item[2] is not None})
                 self._dropped += len(gone) - (len(self._pinned) - before)
+
+    def add_before_end(self, kind: str, /, end: Callable[[dict[str, Any]], None] | None = None, **data: Any) -> None:
+        """One more event for a run that is over: a song that was missing then, and was downloaded from
+        the Live tab since (#356). A page that is opened after it replays the run with the song in it.
+        It goes before the last event, because a page stops listening there. `end` may change what
+        that one says, the counts."""
+        with self._lock:
+            if not self._closed or not self._control.items:
+                return
+            seq, last, pin = self._control.items[-1]
+            if pin is None or pin[0] not in JOB_ENDED.values():
+                return
+            said = json.loads(last)
+            if end is not None:
+                end(said)
+            self._seq = seq + 1
+            self._control.items[-1] = (seq, json.dumps({"type": kind, **data}), _pin(kind, seq, data))
+            self._control.append((self._seq, json.dumps(said), pin))
 
     def read(self, after: int = 0, limit: int = 500) -> list[tuple[int, str]]:
         """Events with a sequence number above `after`, oldest first.

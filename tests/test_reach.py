@@ -75,6 +75,22 @@ def test_a_drive_that_is_away_is_not_a_folder_of_deleted_songs(tmp_path):
     assert st.heal() == 1
 
 
+def test_an_empty_folder_in_the_drives_place_is_no_full_disk(tmp_path, monkeypatch):
+    drive = Drive(tmp_path)
+    engine, _ = make_engine(drive.songs, FakeYdl(tmp_path, {}), n=3)
+    engine.run([LINK])
+    st = StateStore(drive.songs).open("soundcloud", LINK)
+
+    def write(path, data):
+        shutil.rmtree(drive.songs)
+        path.parent.mkdir(parents=True)             # another worker's
+        raise FileNotFoundError(2, "No such file or directory")
+
+    monkeypatch.setattr("src.state.write_safely", write)
+    with pytest.raises(UnreachableError):
+        st.save()
+
+
 @pytest.mark.parametrize("workers", [1, 3])
 def test_a_drive_that_drops_out_half_way(tmp_path, caplog, workers):
     drive = Drive(tmp_path)
@@ -151,9 +167,9 @@ def test_an_outage_is_said_once_for_all_lanes(monkeypatch, caplog):
     _connection(monkeypatch, True)
     assert not internet.is_away() and internet.outage(stop) == ONLINE
     _connection(monkeypatch, False, False, True)
+    internet.patience = 60          # a slow Mac needed longer than 0.05 s to look twice
     assert internet.outage(stop) == BACK and "is back" in caplog.text
     _connection(monkeypatch, False)
-    internet.patience = 60
     threading.Timer(0.1, stop.set).start()
     began = time.monotonic()
     assert internet.outage(stop) == AWAY and time.monotonic() - began < 5       # Stop doesn't wait for it

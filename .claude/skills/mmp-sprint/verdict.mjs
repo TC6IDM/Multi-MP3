@@ -772,6 +772,15 @@ export function sprintRecord(s) {
   const r = {};
   for (const k of RECORD_KEYS) if (s?.[k] != null) r[k] = s[k];
   r.readings = keptReadings(s?.readings);
+  // Only what a restart needs: gh pr create refuses a body over 65,536 characters, and a long
+  // sprint's second PR could not be opened (0.42.1). What an earlier, merged PR held is merged.
+  if (r.done) r.done = r.done.filter(d => d.repo || d.pr == null || d.pr === r.pr);
+  // A whole request is long: only the newest unanswered ones keep theirs, for a late allow. Without
+  // it nothing matches, and the request is asked again.
+  if (r.permissionAsks) {
+    const open = new Set(r.permissionAsks.filter(a => a.status === 'no-answer').slice(-5).map(a => a.id));
+    r.permissionAsks = r.permissionAsks.map(({ key, ...a }) => (key != null && open.has(a.id) ? { ...a, key } : a));
+  }
   return `<!-- sprint-record ${Buffer.from(JSON.stringify(r), 'utf8').toString('base64')} -->`;
 }
 
@@ -833,6 +842,22 @@ export function ciResult(runs = []) {
   if (waiting) return { state: 'pending', line: `CI: ${waiting} of ${all.length} check(s) still running; leave it, the next wake reads the result` };
   const passed = all.filter(r => r.conclusion === 'success').length;
   return { state: 'passed', line: `CI: ${passed} check(s) passed${passed < all.length ? `, ${all.length - passed} cancelled or neutral` : ''}` };
+}
+
+/**
+ * Why the sprint's own PR can't be merged at `commit` yet, or null. Stricter than ciResult: no checks at all, or
+ * one that was cancelled, has shown nothing.
+ */
+export function ownMergeBlock(commit, head, runs = []) {
+  if (commit !== head) return `its newest commit is ${String(head).slice(0, 7) || 'unknown'}, not ${commit.slice(0, 7)}`;
+  const r = ciResult(runs);
+  if (r.state === 'none') return 'no check has run on that commit';
+  if (r.state !== 'passed') return r.line;
+  // Each job by its newest run, as ciResult counts them
+  const newest = new Map();
+  for (const c of runs) { const was = newest.get(c.name); if (!was || String(c.started_at || '') >= String(was.started_at || '')) newest.set(c.name, c); }
+  const odd = [...newest.values()].filter(c => !['success', 'neutral', 'skipped'].includes(c.conclusion));
+  return odd.length ? `${odd.map(c => `${c.name} was ${c.conclusion}`).join(', ')}` : null;
 }
 
 // ---------- fewer writes to GitHub (claude-workflow#13) ----------

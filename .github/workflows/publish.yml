@@ -1,0 +1,50 @@
+# Puts the two files that installer.yml just made on the Releases page. Only installer.yml calls it.
+# It may write, so it takes nothing from the repo and runs nothing of it (#281).
+name: Publish
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      also:
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          merge-multiple: true        # both files, side by side
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          ALSO: ${{ inputs.also }}
+          NOTES: >-
+            For Windows 10 and 11: download **Multi-MP3-setup.exe** below and open it. Windows doesn't know the
+            program yet and warns about it: More info → Run anyway. For a Mac (macOS 13 or later): download
+            **Multi-MP3-mac.dmg**, open it and drag Multi-MP3 into Applications. macOS refuses the first start:
+            System Settings → Privacy & Security → Open Anyway. Over an older version, both keep your playlists,
+            settings and music.
+            [Step by step, with pictures](https://github.com/TC6IDM/Multi-MP3/blob/main/docs/getting-started.md), up to
+            the songs on your iPhone.
+        run: |
+          # The run that was waiting for a Mac, after "Publish it now" went past it: the same code is out already
+          out="$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json targetCommitish --jq .targetCommitish || true)"
+          if [ "$out" = "$GITHUB_SHA" ]; then echo "v$VERSION is out already, from this same commit."; exit 0; fi
+          gh release create "v$VERSION" Multi-MP3-setup.exe Multi-MP3-mac.dmg --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Multi-MP3 $VERSION" --notes "$NOTES${ALSO:+ $ALSO}" --generate-notes

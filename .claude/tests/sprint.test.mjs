@@ -556,6 +556,17 @@ test('record: written into the body and read back whole, whatever the titles hol
   assert.deepEqual(keptReadings([]), []);
 });
 
+test('record: a long sprint still fits in the PR it opens after an earlier one was merged', () => {
+  const many = { ...earlier, pr: null,
+    done: [...Array.from({ length: 150 }, (_, i) => ({ n: i + 1, title: `An issue with an ordinary long title, number ${i}`, cost: 3, pr: 40 })), { n: 200, title: 'New', pr: null }],
+    permissionAsks: Array.from({ length: 40 }, (_, i) => ({ id: `P${i + 1}`, key: 'x'.repeat(1700), status: i % 2 ? 'no-answer' : 'allowed' })) };
+  const body = bodyWith(many), r = readRecord(body);
+  assert.ok(body.length < 40000, `${body.length} characters; gh pr create takes 65,536`);
+  assert.deepEqual(r.done.map(d => d.n), [200], 'a merged PR holds the rest');
+  assert.equal(r.permissionAsks.length, 40, 'every number stays taken');
+  assert.deepEqual(r.permissionAsks.filter(a => a.key).map(a => a.id), ['P32', 'P34', 'P36', 'P38', 'P40'], 'the newest unanswered can still be allowed late');
+});
+
 test('record: resume after a checkpoint carries on the same sprint with the new flags', () => {
   const s = resumeState(readRecord(bodyWith(earlier)), fresh(), 40);
   assert.equal(s.startedAt, earlier.startedAt, 'its first start');
@@ -774,7 +785,7 @@ test("work.mjs's GraphQL queries close every brace they open (a missing one fail
   }
 });
 
-import { closedSettles, answerPrs, ciResult, bodyDue, labelChanges, sameBody, owedReviews, checksFor, dryWake, DRY_AFTER, clarifyComment, CLARIFY_MARK, needsClarify, newerLock, conflictPlan, LOCK_FILE } from '../skills/mmp-sprint/verdict.mjs';
+import { closedSettles, answerPrs, ciResult, ownMergeBlock, bodyDue, labelChanges, sameBody, owedReviews, checksFor, dryWake, DRY_AFTER, clarifyComment, CLARIFY_MARK, needsClarify, newerLock, conflictPlan, LOCK_FILE } from '../skills/mmp-sprint/verdict.mjs';
 
 test('answers that name several questions at once are read (claude-workflow#10)', () => {
   const listed = new Map(Array.from({ length: 12 }, (_, i) => [i + 1, `Question ${i + 1}?`]));
@@ -812,6 +823,16 @@ test("the checkpoint's CI result: failed with its link, pending, passed, or noth
   assert.equal(ciResult([run('web', 'failure'), run('web', 'success', '2026-01-01T01:00:00Z')]).state, 'passed', 'run again and green');
   assert.equal(ciResult([run('web', 'success'), run('android', null)]).state, 'pending');
   assert.match(ciResult([run('web', 'success'), run('old', 'cancelled')]).line, /1 check\(s\) passed, 1 cancelled/);
+  // The sprint's own PR is merged on nothing less than every check green, at its newest commit
+  const a = 'a'.repeat(40), b = 'b'.repeat(40), ok = run('web', 'success');
+  assert.equal(ownMergeBlock(a, a, [ok, run('docs', 'skipped')]), null);
+  assert.equal(ownMergeBlock(a, a, [run('web', 'failure'), run('web', 'success', '2026-01-01T01:00:00Z')]), null, 'run again and green');
+  assert.match(ownMergeBlock(a, b, [ok]), /newest commit is bbbbbbb, not aaaaaaa/);
+  assert.match(ownMergeBlock(a, a, []), /no check has run/);
+  assert.match(ownMergeBlock(a, a, [run('web', 'skipped')]), /no check has run/);
+  assert.match(ownMergeBlock(a, a, [ok, run('mac', null)]), /still running/);
+  assert.match(ownMergeBlock(a, a, [ok, run('mac', 'failure')]), /CI FAILED: mac/);
+  assert.match(ownMergeBlock(a, a, [ok, run('mac', 'cancelled')]), /mac was cancelled/);
 });
 
 test('GitHub is written to only when something changes (claude-workflow#13)', () => {

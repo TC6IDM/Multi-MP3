@@ -2,10 +2,11 @@ import json
 import logging
 import os
 import re
+import tempfile
 import threading
 import time
-from collections.abc import Callable, Collection
-from contextlib import suppress
+from collections.abc import Callable, Collection, Iterator
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -13,9 +14,10 @@ from typing import Any
 from yt_dlp.utils import DownloadCancelled
 
 from src import tidy
-from src.downloaders.base import BaseDownloader
-from src.downloaders.spotdl_output import read_errors
+from src.downloaders.base import REFUSED, SIGN_IN, BaseDownloader
+from src.downloaders.spotdl_output import REFUSALS, read_errors
 from src.downloaders.youtube import YouTubeMatcher
+from src.downloaders.ytdlp_engine import classify
 from src.folders import usable_folder
 from src.layout import set_aside
 from src.match import Scored, Want
@@ -44,6 +46,23 @@ OUTPUT_TEMPLATES = {
 }
 _KIND_RE = re.compile(r"/(playlist|album|artist|track)/")
 _LEADING_NUMBER = re.compile(r"^\s*\(?\d+\)?\s+")
+
+
+@contextmanager
+def _signed_in(cookies: str) -> Iterator[list[str]]:
+    """spotdl's arguments for a YouTube sign-in (#365): the name of a copy of its own, gone when
+    spotdl has ended. yt-dlp may rewrite the file it is given, and the owner's holds every site's."""
+    if not cookies:
+        yield []
+        return
+    handle, name = tempfile.mkstemp(prefix="multi-mp3-", suffix=".txt")      # readable by this user only
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as f:
+            f.write(cookies)
+        yield ["--cookie-file", name]
+    finally:
+        with suppress(OSError):
+            os.unlink(name)
 
 
 def link_kind(link: str) -> str:
@@ -150,9 +169,16 @@ class SpotifyDownloader(BaseDownloader):
             self.logger.warning("⚠️ spotdl isn't in a virtualenv of its own, so this run can't keep "
                                 "a per-track record (set SPOTDL_PYTHON to its interpreter)."
                                 + (" CLIENTID and CLIENTSECRET aren't used either." if own_app else ""))
-        return self._download("SpotDL", link, head + args, _errors_file=errors_file,
-                              on_progress=on_progress, on_songs=on_songs if python else None,
-                              env=own_app if python else None)
+        # The linked account only once YouTube has refused a guest in this run (#367)
+        cookies = self.matcher.account.cookies()
+        with _signed_in(cookies) as session:
+            code, errors_file = self._download("SpotDL", link, head + session + args, _errors_file=errors_file,
+                                               on_progress=on_progress, on_songs=on_songs if python else None,
+                                               env=own_app if python else None)
+        if code == REFUSED and self.matcher.turned_away("YouTube refuses spotdl's songs: confirm you're not a bot",
+                                                        cookies, REFUSALS):
+            code = SIGN_IN
+        return code, errors_file
 
     @staticmethod
     def keeps_a_record() -> bool:
@@ -552,8 +578,9 @@ class SpotifyDownloader(BaseDownloader):
         except DownloadCancelled:
             return None, "the run was stopped"
         except Exception as e:
-            say(f"❌ YouTube search failed for {query}: {str(e)[:150]}", warn=True)
-            raise SearchError(f"the YouTube search failed ({str(e)[:150]})") from e
+            why = classify(e).message[:150]
+            say(f"❌ YouTube search failed for {query}: {why}", warn=True)
+            raise SearchError(f"the YouTube search failed ({why})") from e
         if found is None:
             if on_close:
                 on_close(closest)
@@ -574,8 +601,9 @@ class SpotifyDownloader(BaseDownloader):
             self._remove_temp(out_dir, temp_stem)
             if disk_is_full(e):
                 raise DiskFullError(str(e)[:150]) from e
-            say(f"❌ The YouTube match for {query} didn't download: {str(e)[:150]}", warn=True)
-            return None, f"the YouTube match didn't download ({str(e)[:150]})"
+            why = classify(e).message[:150]
+            say(f"❌ The YouTube match for {query} didn't download: {why}", warn=True)
+            return None, f"the YouTube match didn't download ({why})"
 
         try:
             temp.replace(out_dir / f"{stem}{temp.suffix}")
