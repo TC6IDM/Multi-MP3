@@ -5,4 +5,6 @@
 - [Outside issues and PRs need a yes](outside-issues-and-prs-need-a-yes.md) — public repos: tell the owner about a stranger's issue or PR, start only on a direct yes, merge only on another
 - [Keep waking when wound down](keep-waking-when-wound-down.md) — under /loop a wind-down is a pause: wakes go on every 50 minutes at most, to keep the cache warm
 - [Check CI after each push](check-ci-after-each-push.md) — CI runs on every sprint push; read the last run before beginning the next issue
+- [iPhone sync research is done](iphone-sync-research.md) — how CopyTrans Manager sends songs and playlists: read #373 to #376 and the private folder, don't record it again
+- [rustunes fork for the iPhone](rustunes-fork-for-iphone.md) — chosen 2026-12-30 (#378): what blocks it, how WSL reaches the phone without usbipd, never `clear` or `sync`
 - [Release: rush or regular](release-rush-or-regular.md) — wait for GitHub's Macs unless the owner says they are short on time; then "Publish it now", built on Linux

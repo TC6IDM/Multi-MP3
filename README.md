@@ -554,5 +554,6 @@ MIT, see [LICENSE](LICENSE). Some things in this repository were made by others 
 | `.claude/skills/hallmark` | [nutlope/hallmark](https://github.com/nutlope/hallmark) | [MIT](.claude/skills/hallmark/LICENSE) |
 | `.claude/skills/impeccable` | [pbakaus/impeccable](https://github.com/pbakaus/impeccable), with [modern-screenshot](https://github.com/qq15725/modern-screenshot) | [Apache 2.0](.claude/skills/impeccable/LICENSE) ([notices](.claude/skills/impeccable/NOTICE.md)), [MIT](.claude/skills/impeccable/scripts/modern-screenshot.LICENSE) |
 | `.claude/skills/python-testing-patterns` | [wshobson/agents](https://github.com/wshobson/agents) | [MIT](.claude/skills/python-testing-patterns/LICENSE) |
+| `.claude/skills/reverse-engineer-anything` | [morluto/rea](https://github.com/morluto/rea) | [MIT](.claude/skills/reverse-engineer-anything/LICENSE) |
 
 The skills are tools for working on the code with Claude Code: the app doesn't use them. The logos of Spotify, Apple Music, YouTube and SoundCloud belong to those companies, which have nothing to do with this project.

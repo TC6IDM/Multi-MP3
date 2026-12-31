@@ -531,6 +531,7 @@ logged 2026-10-10, became #4 to #18).
 | `fastapi` | FastAPI idioms for `web_app.py` |
 | `python-testing-patterns` | pytest patterns for `tests/` |
 | `find-skills` | `npx skills find <query>` |
+| `reverse-engineer-anything` | REA: how a built program works, from its files. Its tools are a separate MCP server (`npx rea-agents@latest setup`), set up per computer |
 | `mmp-issues` | Log, pick up, finish and close GitHub issues; the Inbox; this repo's `config.mjs` |
 | `mmp-sprint` | Work the board unattended within the usage budget |
 | `mmp-untangle` | A read-only pass over one area, which logs each fix as an issue |
