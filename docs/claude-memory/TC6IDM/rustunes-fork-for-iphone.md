@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: f1edaf2c-b8b3-4923-a844-53450bf7f82b
-  modified: 2027-01-01T00:04:56.537Z
+  modified: 2027-01-01T01:24:07.170Z
 ---
 
 Decided by the owner on 2026-12-30 (#377): our own fork of rustunes (https://github.com/fbiba/rustunes, MIT, Rust, 0.5.0 tried), later built into Multi-MP3 with a page. Plan: #378, with #379 to #384 under it. Until then CopyTrans by hand.
@@ -16,7 +16,9 @@ Decided by the owner on 2026-12-30 (#377): our own fork of rustunes (https://git
 - Left in #379, for the next time the phone is there: a dry run that plans a really new song and passes the check just before sending. The one of 2026-12-31 planned none, because of the two things above, fixed the same day.
 - Not every failing test is ours: on WSL's 5.15 kernel (the desktop PC) the clock is coarse, so two or three `held_source` / `pcm` tests fail on upstream's own code too, and tests that name a folder after the clock clash now and then ("File exists").
 - .m4a files with an extra text track hold YouTube chapters: rustunes refuses them, so the app takes the chapters out of the copy it sends (#384). Over 64 MiB is refused as well.
-- No playlist command yet (#380); the notes on that issue say how to build it. An update carries the whole list, so read the list from the phone first. A playlist made on the iPhone itself has no sync number and probably can't be changed.
+- **Playlists** (#380): `playlist list`, `create` and `update` on the branch `playlists`, a PR onto `multi-mp3`. An update always sends the whole list, read from the phone just before; a song taken out stays on the phone; an empty list, a song twice in one list, and playlists made on the iPhone are refused. Tried on the saved copy of the phone's library only. The phone is known to take an update with the whole list (CopyTrans sent one, [[iphone-sync-research]]); rustunes itself never sent one, so its check afterwards and the step that settles a sent playlist are still to be seen.
+- **rustunes refused a library as old as the owner's** at the check after a real send: 326 songs, but 143,000 rows in the phone's change log, and it read 50,000 a table at most. Raised in the same branch, so send nothing with a build from before it.
+- To try something without the phone: the complete capture under `~/.local/state/rustunes/runs/` in WSL on the desktop PC works with `--snapshot` (dry runs), and changing a copy of its database with SQL tries the check after a send.
 
 **WSL reaches the phone without usbipd:** a Unix socket in WSL whose traffic a small Windows Python relay carries to Apple's own service on 127.0.0.1:27015. CopyTrans keeps working, unlike with [[iphone-usbipd-conflict]]. The scripts are in `rustunes-try` on the Desktop of both the owner's computers. The compiler comes from Nix, and the tests need `umask 077` set inside it.
 
