@@ -5,18 +5,20 @@ metadata:
   node_type: memory
   type: project
   originSessionId: f1edaf2c-b8b3-4923-a844-53450bf7f82b
-  modified: 2026-12-31T07:38:39.768Z
+  modified: 2027-01-01T00:04:56.537Z
 ---
 
 Decided by the owner on 2026-12-30 (#377): our own fork of rustunes (https://github.com/fbiba/rustunes, MIT, Rust, 0.5.0 tried), later built into Multi-MP3 with a page. Plan: #378, with #379 to #384 under it. Until then CopyTrans by hand.
 
 **Where it stands (2026-12-31).** The fork is https://github.com/TC6IDM/rustunes: `master` is upstream untouched, our changes are on `multi-mp3` (draft PR 1 there, inside our own fork; never merge it into `master`, or an update of theirs no longer comes in cleanly). An update: sync `master`, then merge it into `multi-mp3`.
 - **The dry run accepts the owner's phone** (#379): 325 tracks, 0 deletions, 0 conflicts. Nothing was ever sent to the phone with it.
-- What had to be accepted, all left by CopyTrans: 28 sync numbers shared by 65 albums; a lone `.plist.cig2` in `iTunes_Control/Sync/Media`; covers numbered under 100; playlist covers; songs that don't read as clean audio.
-- Left in #379: one full test run on exactly the pushed code, and a dry run in which a new song is planned (1 of the 3 test songs was there already, 2 were refused).
+- What had to be accepted, all left by CopyTrans: 28 sync numbers shared by 65 albums; a lone `.plist.cig2` in `iTunes_Control/Sync/Media`; covers numbered under 100; playlist covers; songs that don't read as clean audio; an `iTunesCDB` that ends in up to 15 bytes of "1" and names another library than the phone's (`may_accompany`: only CopyTrans' file gets that leniency). Dates like `20220528` are accepted too.
+- Left in #379, for the next time the phone is there: a dry run that plans a really new song and passes the check just before sending. The one of 2026-12-31 planned none, because of the two things above, fixed the same day.
+- Not every failing test is ours: on WSL's 5.15 kernel (the desktop PC) the clock is coarse, so two or three `held_source` / `pcm` tests fail on upstream's own code too, and tests that name a folder after the clock clash now and then ("File exists").
+- .m4a files with an extra text track hold YouTube chapters: rustunes refuses them, so the app takes the chapters out of the copy it sends (#384). Over 64 MiB is refused as well.
 - No playlist command yet (#380); the notes on that issue say how to build it. An update carries the whole list, so read the list from the phone first. A playlist made on the iPhone itself has no sync number and probably can't be changed.
 
-**WSL reaches the phone without usbipd:** a Unix socket in WSL whose traffic a small Windows Python relay carries to Apple's own service on 127.0.0.1:27015. CopyTrans keeps working, unlike with [[iphone-usbipd-conflict]]. The scripts are in `rustunes-try` on the Desktop of the owner's laptop and in the hand-off file of 2026-12-31. The compiler comes from Nix, and the tests need `umask 077` set inside it.
+**WSL reaches the phone without usbipd:** a Unix socket in WSL whose traffic a small Windows Python relay carries to Apple's own service on 127.0.0.1:27015. CopyTrans keeps working, unlike with [[iphone-usbipd-conflict]]. The scripts are in `rustunes-try` on the Desktop of both the owner's computers. The compiler comes from Nix, and the tests need `umask 077` set inside it.
 
 **What can be lost:** the phone's media library only (songs, playlists, play counts, anything else a computer put there). It deletes only files it wrote itself and leftover song files in the music folders.
 
