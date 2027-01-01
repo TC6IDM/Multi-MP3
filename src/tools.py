@@ -54,6 +54,18 @@ def subprocess_env() -> dict[str, str]:
     return env
 
 
+def rustunes_command() -> list[str] | None:
+    """The program that talks to an iPhone (src/iphone.py): RUSTUNES_BIN, else the one in the app's own folder."""
+    env_bin = os.getenv("RUSTUNES_BIN", "").strip()
+    if env_bin:
+        return [env_bin]
+    for name in ("rustunes.exe", "rustunes"):
+        candidate = PROJECT_ROOT / ".tools" / name
+        if candidate.is_file():
+            return [str(candidate)]
+    return None
+
+
 def spotdl_command() -> str | None:
     """Path to the spotdl executable, which lives in its own virtualenv.
 

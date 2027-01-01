@@ -1,0 +1,441 @@
+"""The playlist page's "Send to iPhone" (#384): looks at the phone, says what would change, and does it.
+
+rustunes does the talking to the phone (our fork of it: it can make playlists, and takes a library that CopyTrans
+has written to). Each step is one run of that program, which prints what it does as JSON. What is on the phone
+and what has to change is src/on_phone.py's.
+
+Nothing is written before a person has seen what it would be (`look`, then `send` with the number of that look).
+Songs go over ten at a time, and what arrived is noted after each ten: Stop waits for the ten in hand, because a
+transfer that is cut off half way has to be settled on the phone first. A song is only ever deleted from the
+phone when its better copy is there, or when the person ticked the box that names it.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import uuid
+from collections.abc import Callable, Iterable
+from contextlib import suppress
+from pathlib import Path
+from typing import Any
+
+import psutil
+
+from src.maintenance import in_docker
+from src.naming import plain_name
+from src.on_phone import Library, OnPhone, Plan, Song
+from src.songfile import read_tag, write_tags
+from src.state import PlaylistState
+from src.tools import rustunes_command, subprocess_env
+
+_logger = logging.getLogger("multi-mp3")
+_AT_ONCE = 10
+MAX_SIZE = 64 * 1024 * 1024         # rustunes refuses a longer file
+_SPARE = 200 * 1024 * 1024          # a phone without any room left is no good to anybody
+_LOOK_LIMIT = 300.0                 # seconds. Only for looking: a transfer is never killed
+_NOT_FOUND = ("No iPhone found. Plug it into the computer Multi-MP3 runs on and unlock it."
+              + (" This needs Apple Devices or iTunes on that computer." if sys.platform == "win32" else ""))
+# What rustunes says, in the words of somebody with a phone and a cable. The first that fits
+_WHY = (
+    (r"no iphone|no paired iphone|no device", _NOT_FOUND),
+    (r"pairing|not paired|trust", "The iPhone doesn’t trust this computer yet. Unlock it, tap Trust, and try again."),
+    (r"locked|passcode|went to sleep", "The iPhone is locked. Unlock it, keep its screen on, and try again."),
+    (r"timed? ?out|disconnect|connection|broken pipe|reset by peer",
+     "The connection to the iPhone was lost. Plug it in again and press the button: it goes on where it was."),
+    (r"no space|not enough space|disk full", "The iPhone is full. Make some room on it and try again."),
+)
+
+
+class PhoneError(Exception):
+    """Says in a sentence why it didn't work."""
+
+
+class BusyError(PhoneError):
+    """The phone is being looked at, or written to."""
+
+
+IN_DOCKER = ("Docker can’t reach an iPhone. Use the Multi-MP3 app on the computer the iPhone is plugged into, "
+             "with the same songs folder.")
+# The apps don't bring rustunes yet (#382). Until then Docker has no app to send people to
+_IN_THE_APPS = False
+
+
+def available() -> bool:
+    return not in_docker() and rustunes_command() is not None
+
+
+def offered() -> bool:
+    """Does the page have the button? In Docker it only says where to go."""
+    return available() or (in_docker() and _IN_THE_APPS)
+
+
+def _plain(error: dict[str, Any]) -> str:
+    said = " ".join([str(error.get("message") or ""), *map(str, error.get("causes") or [])])
+    for pattern, why in _WHY:
+        if re.search(pattern, said, re.I):
+            return why
+    return f"The iPhone couldn’t be used: {str(error.get('message') or 'no reason given')[:300]}"
+
+
+def _run(*args: str, say: Callable[[dict[str, Any]], None] | None = None,
+         limit: float | None = None) -> dict[str, dict[str, Any]]:
+    """Runs rustunes and returns its reports by kind."""
+    command = rustunes_command()
+    if command is None:
+        raise PhoneError("The part of Multi-MP3 that talks to an iPhone isn’t here.")
+    reports: dict[str, dict[str, Any]] = {}
+    result: dict[str, Any] | None = None
+    try:
+        proc = subprocess.Popen([*command, *args, "--message-format", "json"], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
+                                errors="replace", env=subprocess_env(),
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except OSError as e:
+        raise PhoneError(f"The program that talks to the iPhone didn’t start: {e.strerror or e}") from e
+    clock = threading.Timer(limit, proc.kill) if limit else None
+    if clock:
+        clock.daemon = True
+        clock.start()
+    try:
+        with proc:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                try:
+                    said = json.loads(line)
+                except ValueError:
+                    continue
+                if said.get("type") == "report":
+                    reports[str(said.get("kind"))] = said.get("report") or {}
+                elif said.get("type") == "result":
+                    result = said
+                elif said.get("type") == "progress" and say:
+                    say(said)
+    finally:
+        if clock:
+            clock.cancel()
+    if result is None:
+        raise PhoneError("The iPhone didn’t answer. Unlock it, unplug it and plug it in again.")
+    if not result.get("ok"):
+        if result.get("outcome") == "blocked":
+            raise PhoneError("The iPhone isn’t ready for new songs. Open the Music app on it once, then try again.")
+        raise PhoneError(_plain(result.get("error") or {}))
+    return reports
+
+
+def _other_program() -> str | None:
+    """CopyTrans and this at the same time would write into one library."""
+    for p in psutil.process_iter(["name"]):
+        if "copytrans" in str(p.info["name"] or "").casefold():
+            return "CopyTrans is open. Close it first: two programs can’t change the iPhone’s music at once."
+    return None
+
+
+# ── The copy that is sent ───────────────────────────────────────────────
+
+
+def _has_chapters(path: Path) -> bool:
+    """YouTube's chapters are a second, written track in an .m4a, and rustunes takes only one with sound alone."""
+    with path.open("rb") as f:
+        size, at = path.stat().st_size, 0
+        while at + 8 <= size:
+            f.seek(at)
+            head = f.read(16)
+            length = int.from_bytes(head[:4], "big")
+            if length == 1:
+                length = int.from_bytes(head[8:16], "big")
+            length = length or size - at
+            if head[4:8] == b"moov":
+                f.seek(at)
+                moov = f.read(length)
+                return b"chpl" in moov or re.search(rb"hdlr.{8}text", moov, re.S) is not None
+            if length < 8:
+                break
+            at += length
+    return False
+
+
+def _staged(song: Song, to: Path) -> Path:
+    """A copy to send. Its order on the phone is the playlist's own, so the number goes out of the sort title:
+    a song can be the 3rd in one playlist and the 40th in another, and the phone has it once."""
+    if song.path.suffix.casefold() == ".m4a" and _has_chapters(song.path):
+        _without_chapters(song.path, to)
+    else:
+        shutil.copyfile(song.path, to)
+    if title := read_tag(to, "TIT2"):
+        write_tags(to, {"TSOT": title})
+    return to
+
+
+def _without_chapters(path: Path, to: Path) -> None:
+    from mutagen.mp4 import MP4
+
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise PhoneError("ffmpeg isn’t here, and it is needed to send this playlist.")
+    done = subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-c", "copy",
+                           "-map_metadata", "-1", "-map_chapters", "-1", "-f", "ipod", str(to)],
+                          capture_output=True, timeout=300, env=subprocess_env(),
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if done.returncode:
+        raise PhoneError(f"“{path.stem}” couldn’t be made ready for the iPhone.")
+    # ffmpeg leaves out the tags it has no name for, and the sort title is one
+    new = MP4(to)
+    if new.tags is None:
+        new.add_tags()
+    tags: dict[str, Any] = dict(MP4(path).tags or {})
+    for name, value in tags.items():
+        new[name] = value
+    new.save()
+
+
+# ── Looking and sending ─────────────────────────────────────────────────
+
+
+class IPhone:
+    """One for the server: there is one cable."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._busy = False
+        self._said: dict[str, Any] = {"state": "idle"}
+        self._looked: tuple[str, Path, str, Plan, Library, list[str]] | None = None
+
+    def about(self) -> dict[str, Any]:
+        with self._lock:
+            return dict(self._said)
+
+    def _say(self, **said: Any) -> None:
+        with self._lock:
+            self._said = said
+
+    def _start(self, work: Callable[[], None], **said: Any) -> None:
+        with self._lock:
+            if self._busy:
+                raise BusyError("The iPhone is busy with another playlist. Wait until it is done.")
+            self._busy = True
+            self._said = said
+        self._stop.clear()
+
+        def go() -> None:
+            try:
+                work()
+            except PhoneError as e:
+                _logger.warning(f"⚠️ iPhone: {e}")
+                self._say(**self._where(said), state="failed", error=str(e))
+            except Exception as e:
+                # The page would wait for an answer for good
+                _logger.exception("💥 iPhone")
+                gone = isinstance(e, FileNotFoundError)
+                self._say(**self._where(said), state="failed", error="A song was renamed meanwhile. Look again."
+                          if gone else "Something went wrong here. The log has the details.")
+            finally:
+                with self._lock:
+                    self._busy = False
+
+        threading.Thread(target=go, name="iphone", daemon=True).start()
+
+    @staticmethod
+    def _where(said: dict[str, Any]) -> dict[str, Any]:
+        return {k: said[k] for k in ("folder", "name") if k in said}
+
+    def stop(self) -> None:
+        """After the songs in hand."""
+        self._stop.set()
+        with self._lock:
+            if self._said.get("state") == "sending":
+                self._said["stopping"] = True
+
+    def forget(self) -> None:
+        """Somebody has read it, or doesn't want it after all."""
+        with self._lock:
+            if not self._busy:
+                self._said, self._looked = {"state": "idle"}, None
+
+    def look(self, output_dir: Path, folder: str, st: PlaylistState) -> None:
+        """What would change on the phone. Only reads."""
+        if other := _other_program():
+            raise PhoneError(other)
+        name = str(st.data.get("name") or folder)
+        where = {"folder": folder, "name": name}
+
+        def work() -> None:
+            self._looked = None
+            phones = _run("device", "list", "--json", limit=_LOOK_LIMIT).get("devices", {}).get("devices") or []
+            if not phones:
+                raise PhoneError(_NOT_FOUND)
+            if len(phones) > 1:
+                raise PhoneError("More than one iPhone is plugged in. Unplug all but the one these songs are for.")
+            phone = str(phones[0]["udid"])
+            free = self._free(phone)
+            library = _library(phone)
+            plan = OnPhone(output_dir, phone).plan(st, library)
+            if not plan.songs:
+                raise PhoneError("No song of this playlist is downloaded yet, so there is nothing to send.")
+            too_big = [s for s in plan.send + plan.replace if s.size > MAX_SIZE]
+            plan.send = [s for s in plan.send if s not in too_big]
+            plan.replace = [s for s in plan.replace if s not in too_big]
+            elsewhere = {i for p in library.lists.values() if p.id != plan.on_phone for i in p.songs}
+            leaving = [i for i in plan.taken_out if i not in elsewhere and i in library.songs]
+            number = uuid.uuid4().hex
+            self._looked = (number, output_dir, phone, plan, library, leaving)
+            self._say(**where, state="ready", look=number, change=plan.state,
+                      phone=str(phones[0].get("name") or "iPhone"), songs=len(plan.songs),
+                      add=_titles(plan.send), replace=_titles(plan.replace), retag=_titles(plan.retag),
+                      out=[library.songs[i].title for i in plan.taken_out if i in library.songs],
+                      leaving=[library.songs[i].title for i in leaving], kept=len(plan.kept),
+                      too_big=_titles(too_big), size=plan.size, free=free,
+                      fits=free is None or not plan.size or plan.size + _SPARE <= free)
+
+        self._start(work, **where, state="looking")
+
+    @staticmethod
+    def _free(phone: str) -> int | None:
+        """None when the phone doesn't say: rustunes then refuses what doesn't fit."""
+        with suppress(PhoneError):
+            said = _run("device", "info", "--domain", "com.apple.disk_usage", "--device", phone, limit=_LOOK_LIMIT)
+            usage = said.get("lockdown_domain", {}).get("value") or {}
+            free = usage.get("TotalDataAvailable", usage.get("AmountDataAvailable"))
+            return free if isinstance(free, int) else None
+        return None
+
+    def send(self, look: str, delete: bool = False) -> None:
+        """Do what that look said. `delete`: also take the songs that left the playlist off the phone."""
+        if other := _other_program():
+            raise PhoneError(other)
+        looked = self._looked
+        if looked is None or looked[0] != look:
+            raise PhoneError("The iPhone has been looked at again since. Check what would change, and send that.")
+        about = self.about()
+        if about.get("state") == "ready" and not about.get("fits"):
+            raise PhoneError("There isn’t enough room on the iPhone for these songs.")
+        _, output_dir, phone, plan, library, leaving = looked
+        where = {"folder": about.get("folder"), "name": plan.name}
+        total = len(plan.send) + len(plan.replace)
+
+        def work() -> None:
+            self._looked = None         # a second press would send it twice
+            self._send(OnPhone(output_dir, phone), phone, plan, library, leaving if delete else [], where)
+
+        self._start(work, **where, state="sending", done=0, total=total, title="", percent=0)
+
+    def _send(self, record: OnPhone, phone: str, plan: Plan, library: Library, leaving: list[str],
+              where: dict[str, Any]) -> None:
+        todo = plan.send + plan.replace
+        arrived: dict[str, str] = {}
+        refused: list[str] = []
+        size, sent = max(1, plan.size), 0
+        for start in range(0, len(todo), _AT_ONCE):
+            if self._stop.is_set():
+                break
+            some = todo[start:start + _AT_ONCE]
+            before = set(library.songs)
+            told: dict[str, str] = {}
+            with tempfile.TemporaryDirectory(prefix="multi-mp3-iphone-") as tmp:
+                names = {}
+                for i, s in enumerate(some):
+                    path = _staged(s, Path(tmp) / f"{start + i + 1:04d}{s.path.suffix}")
+                    names[path.name] = s
+
+                def say(p: dict[str, Any], names: dict[str, Song] = names, start: int = start,
+                        sent: int = sent, told: dict[str, str] = told) -> None:
+                    if p.get("phase") != "insert":
+                        return
+                    now = p.get("current") or {}
+                    song = names.get(Path(str(now.get("path") or "")).name)
+                    if song and now.get("track_id"):
+                        told[song.key] = str(now["track_id"])
+                    with self._lock:
+                        self._said.update(done=start + int(p.get("done") or 0),
+                                          percent=min(99, round(100 * (sent + (p.get("bytes_done") or 0)) / size)))
+                        if song:
+                            self._said["title"] = song.title
+
+                said = _run("push", tmp, "--device", phone, say=say).get("sync", {})
+            library = _library(phone)
+            for s in some:
+                number = self._its_number(library, s, told.get(s.key), before, set(arrived.values()))
+                if number:
+                    arrived[s.key] = number
+                    record.arrived(plan, s, number)
+                else:
+                    refused.append(s.title)
+            for left_out in said.get("skipped") or []:
+                _logger.warning(f"⚠️ iPhone: {left_out.get('path')} was left out: {left_out.get('reason')}")
+            sent += sum(s.size for s in some)
+            with self._lock:
+                self._said.update(done=start + len(some), percent=min(99, round(100 * sent / size)))
+
+        with self._lock:
+            self._said.update(title="", finishing=True)
+        if not self._stop.is_set():
+            for s in plan.retag:
+                _run("metadata", "set", s.phone, "--title", read_tag(s.path, "TIT2") or s.title,
+                     *(["--artist", artist] if (artist := read_tag(s.path, "TPE1") or s.artist) else []),
+                     "--yes", "--device", phone)
+                record.arrived(plan, s, s.phone)
+        order = plan.order(arrived)
+        there = library.lists.get(plan.on_phone)
+        playlist = plan.on_phone
+        if order and (there is None or list(there.songs) != order or plan.rename):
+            playlist = self._write_playlist(phone, plan.on_phone, plan.name, order, rename=plan.rename)
+        # The better copy takes the old one's place in the other playlists too, or they would lose the song
+        instead = {s.phone: arrived[s.key] for s in plan.replace if s.key in arrived}
+        for list_id in plan.also_in:
+            other = library.lists.get(list_id)
+            if other and other.can_change and instead.keys() & set(other.songs):
+                self._write_playlist(phone, other.id, other.name, [instead.get(i, i) for i in other.songs])
+        fixed = {i for p in library.lists.values() if not p.can_change for i in p.songs}
+        gone = [i for i in instead if i not in fixed] + ([] if self._stop.is_set() else leaving)
+        if gone:
+            _run("delete", *gone, "--yes", "--device", phone)
+        if playlist:
+            record.settled(plan, playlist, order)
+        self._say(**where, state="done", sent=len(arrived), total=len(todo), songs=len(order),
+                  refused=refused, deleted=len(gone) - len(instead) if leaving and not self._stop.is_set() else 0,
+                  stopped=self._stop.is_set() and len(arrived) + len(refused) < len(todo))
+        _logger.info(f"✅ iPhone: {len(arrived)} of {len(todo)} songs sent for {plan.name}")
+
+    @staticmethod
+    def _its_number(library: Library, song: Song, told: str | None, before: set[str], others: set[str]) -> str | None:
+        """Which song there is the one just sent. One that arrived and isn't recognised would go over again
+        at the next press, so there are three ways: what rustunes said, name and length, and the name alone."""
+        new = {i for i in library.songs if i not in before and i not in others}
+        if told in new:
+            return told
+        found = [f.id for f in library.find(song.title, song.artist, song.path) if f.id not in others]
+        if sure := [i for i in found if i in new]:
+            return sure[0]
+        called = [i for i in new if plain_name(library.songs[i].title) == plain_name(song.title)]
+        if len(called) == 1:
+            return called[0]
+        # rustunes knows a song by its sound, and doesn't send one that was there under another number
+        return next((i for i in found if i != song.phone), None)
+
+    @staticmethod
+    def _write_playlist(phone: str, list_id: str, name: str, songs: Iterable[str], rename: bool = False) -> str:
+        with tempfile.TemporaryDirectory(prefix="multi-mp3-iphone-") as tmp:
+            numbers = Path(tmp) / "songs.txt"
+            numbers.write_text("\n".join(songs) + "\n", encoding="utf-8")
+            what = ["update", list_id, *(["--rename", name] if rename else [])] if list_id else ["create", name]
+            said = _run("playlist", *what, "--tracks-from", str(numbers), "--yes", "--device", phone)
+        return str(said.get("playlist_write", {}).get("playlist_id") or list_id)
+
+
+def _library(phone: str) -> Library:
+    tracks = _run("library", "list", "--json", "--device", phone, limit=_LOOK_LIMIT).get("library_list")
+    lists = _run("playlist", "list", "--json", "--device", phone, limit=_LOOK_LIMIT).get("playlists")
+    if tracks is None or lists is None:
+        raise PhoneError("The iPhone didn’t say what is on it. Unplug it, plug it in again and try once more.")
+    return Library.read(tracks, lists)
+
+
+def _titles(songs: list[Song]) -> list[str]:
+    return [s.title for s in songs]

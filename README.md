@@ -179,6 +179,10 @@ The key can only do these two things. The page keeps a fingerprint of it, never 
 | `POST` / `DELETE` | `/api/system/youtube/window` | Opens a browser window to sign in to YouTube, and closes it |
 | `GET` | `/api/system/app` | Whether a newer Multi-MP3 is out, what is new in it, and how this copy is updated. `?check=true` asks GitHub now |
 | `POST` | `/api/system/update-app` | Get it now: the Windows and the Mac app only. The app closes and opens again |
+| `GET` / `DELETE` | `/api/iphone` | What is going on with the iPhone / forget how it ended |
+| `POST` | `/api/iphone/look` | What sending a playlist would change on the iPhone: `{folder}`. Writes nothing there |
+| `POST` | `/api/iphone/send` | Do what that look said: `{look, delete}`. `delete` also takes the songs off it that left the playlist |
+| `POST` | `/api/iphone/stop` | Stop after the songs in hand |
 | `GET` / `POST` | `/api/system/music-app` | Do new songs go into Apple's Music app on this Mac / switch it: `{on: true}` |
 | `GET` | `/api/system/space` | How much space the songs, removed songs, unfinished downloads and the rest use, and what is free. `?again=true` counts anew |
 | `GET` | `/api/system/removed` | What is in `_removed/`, and how much of it left over 30, 90 or 365 days ago |
@@ -325,6 +329,7 @@ Everything is optional. Settings go in a file called `.env`: copy `.env-example`
 | `UPDATE_CHECK` | 1 | Ask GitHub, at most once a day, whether a newer Multi-MP3 is out. System shows it. `0` turns it off, and updating by itself too |
 | `AUTO_UPDATE` | 1 | The Windows and the Mac app [update by themselves](#updating) when nobody uses them. `0` leaves it to the button on System |
 | `SPOTDL_BIN` / `SPOTDL_PYTHON` | found by itself | Where spotdl and its environment's Python are |
+| `RUSTUNES_BIN` | — | Where the program that talks to an iPhone is. With it, a playlist's page has Send to iPhone |
 <!-- /settings -->
 
 A value that makes no sense, like `SOUNDCLOUD_WORKERS=300`, is replaced by the default. The start of the run's log and *System* say so, and show what is in use. The port is the `ports` line in `docker-compose.yml`, or `web.ps1`'s `-Port`.

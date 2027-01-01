@@ -19,11 +19,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from src.layout import phone_file
+from src.layout import STATE_DIR, phone_file
 from src.match import tokens
 from src.naming import known, plain_name, song_for
 from src.songfile import audio_hash, read_tag, seconds
-from src.state import DONE, PlaylistState
+from src.state import PlaylistState
 from src.utils import write_safely
 
 _VERSION = 1
@@ -144,7 +144,10 @@ def song_key(st: PlaylistState, t: dict[str, Any]) -> str:
 
 class OnPhone:
     def __init__(self, output_dir: Path, phone: str) -> None:
-        self.path = phone_file(output_dir, phone)
+        self._read(phone_file(output_dir, phone))
+
+    def _read(self, path: Path) -> None:
+        self.path = path
         self._lock = threading.Lock()
         self.songs: dict[str, dict[str, Any]] = {}
         self.playlists: dict[str, dict[str, Any]] = {}
@@ -161,7 +164,7 @@ class OnPhone:
     def plan(self, st: PlaylistState, library: Library) -> Plan:
         """What it takes to have this playlist on the phone as it is here. Only reads."""
         me = f"{st.provider}:{st.key}"
-        name = " ".join(str(st.data.get("name") or Path(st.folder).name).split())
+        name = _name(st)
         there = self._playlist(me, name, library)
         self._forget(library)
         plan = Plan(me, name, on_phone=there.id if there else "", rename=bool(there and there.name != name))
@@ -169,7 +172,9 @@ class OnPhone:
         taken = {k["id"]: key for key, k in self.songs.items()}
         seen: set[str] = set()
         for t in st.ordered():
-            path = st.file_path(t) if t.get("status") == DONE else None
+            # Not by its status: after a reset every song is still to do, with its old file in place until the
+            # new one comes. An update in between would have emptied the playlist on the phone
+            path = st.file_path(t)
             key = song_key(st, t)
             if path is None or key in seen:
                 continue
@@ -259,8 +264,12 @@ class OnPhone:
                 if s.audio or (found and not self._elsewhere(s.key, plan.playlist)):
                     self._note(plan, s, s.phone)
             kept = set(plan.kept)
-            self.playlists[plan.playlist] = {"id": playlist_id, "name": plan.name,
-                                             "songs": [i for i in songs if i not in kept]}
+            here = set(songs)
+            self.playlists[plan.playlist] = {
+                "id": playlist_id, "name": plan.name, "songs": [i for i in songs if i not in kept],
+                # A song's number can be another playlist's copy, so its key says what is in this one
+                "keys": [s.key for s in plan.songs
+                         if s.phone in here or self.songs.get(s.key, {}).get("id") in here]}
             self._save()
 
     def _elsewhere(self, key: str, playlist: str) -> bool:
@@ -276,6 +285,28 @@ class OnPhone:
     def _save(self) -> None:
         said = {"version": _VERSION, "songs": self.songs, "playlists": self.playlists}
         write_safely(self.path, json.dumps(said, ensure_ascii=False).encode("utf-8"))
+
+
+def since_last_time(output_dir: Path, st: PlaylistState) -> str:
+    """ "" when this playlist isn't on the iPhone we sent to last, else "same" or "changed". Without asking the
+    phone, which mostly isn't plugged in, so it only knows what we did."""
+    notes = []
+    for path in (output_dir / STATE_DIR).glob("iphone-*.json"):
+        with suppress(OSError):
+            notes.append((path.stat().st_mtime, path))
+    if not notes:
+        return ""
+    record = OnPhone.__new__(OnPhone)
+    record._read(max(notes)[1])
+    on_phone = record.playlists.get(f"{st.provider}:{st.key}")
+    if on_phone is None:
+        return ""
+    keys = dict.fromkeys(song_key(st, t) for t in st.ordered() if (f := st.file_path(t)) and f.is_file())
+    return "same" if list(keys) == on_phone.get("keys") and on_phone.get("name") == _name(st) else "changed"
+
+
+def _name(st: PlaylistState) -> str:
+    return " ".join(str(st.data.get("name") or Path(st.folder).name).split())
 
 
 def _tags(song: Song) -> list[str]:

@@ -274,6 +274,15 @@ def test_a_damaged_record_costs_nothing(tmp_path, phone, text):
     assert plan.state == "same" and phone.sent == ["One"]
 
 
+def test_a_reset_playlist_is_still_what_it_was(tmp_path, phone):
+    """Its songs are to do again, and their files are still there. This emptied it on the phone."""
+    st = save(tmp_path, "a", ["One", "Two"])
+    phone.send(st)
+    st.reset()
+    assert [t["status"] for t in st.ordered()] == ["pending", "pending"]
+    assert phone.plan(st).state == "same" and on_phone.since_last_time(tmp_path, st) == "same"
+
+
 def test_looking_writes_nothing(tmp_path, phone):
     phone.plan(save(tmp_path, "a", ["One"]))
     assert not phone_file(tmp_path, phone.number).exists()

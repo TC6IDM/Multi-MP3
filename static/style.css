@@ -780,6 +780,17 @@ dialog p { color: var(--text-2); margin: 10px 0 20px; }
 .pl-page-head .back { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9rem; margin-bottom: 10px; }
 .pl-page-head .meta { color: var(--text-3); margin-top: 6px; }
 .pl-page-head .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.phone-panel { margin-bottom: 24px; padding: 18px 20px; border-radius: var(--r); background: var(--surface); }
+.phone-panel h2 { font-size: 1.1rem; overflow-wrap: anywhere; }
+.phone-panel :is(p, ul) { max-width: 68ch; margin: 8px 0 0; color: var(--text-2); overflow-wrap: anywhere; }
+.phone-panel ul { padding: 0; list-style: none; }
+.phone-panel li + li { margin-top: 4px; }
+.phone-panel p.bad { color: var(--bad); }
+.phone-panel label { display: flex; align-items: flex-start; gap: 10px; max-width: 68ch; margin-top: 14px; cursor: pointer; }
+.phone-panel label span { min-width: 0; overflow-wrap: anywhere; }
+.phone-panel input { flex: none; margin-top: 0.25em; }
+.phone-panel .progress { margin-top: 10px; }
+.phone-panel .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .song {
   content-visibility: auto; contain-intrinsic-size: auto 45px;
   display: grid; grid-template-columns: 40px 36px minmax(0, 1fr) auto auto 36px; align-items: center; gap: 0 10px;

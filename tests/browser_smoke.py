@@ -677,6 +677,31 @@ def the_player(page: Page, base: str, problems: Problems) -> None:
     page.unroute("**/api/files/**/download")
 
 
+def send_to_iphone(page: Page, base: str, problems: Problems, view: str) -> None:
+    """The panel of "Send to iPhone" (#384), with tests/fake_phone.py for a phone."""
+    problems.where = f"{view}, Send to iPhone"
+    page.goto(f"{base}/playlist/GYM%20ROTATION")
+    button, panel = page.locator("#to-iphone"), page.locator("#iphone")
+    first = button.inner_text() == "Send to iPhone"         # the next view finds the phone as this one left it
+    button.click()
+    panel.get_by_role("button", name="Send" if first else "Close", exact=True).wait_for()
+    big_enough(page, "#iphone button", 44, problems)
+    fits(page, problems)
+    if first:
+        if "free on the iPhone" not in panel.inner_text():
+            problems.add("it doesn't say how much is free")
+        panel.get_by_role("button", name="Send", exact=True).click()
+        panel.get_by_role("button", name="Stop").wait_for()
+        fits(page, problems)
+    panel.get_by_role("button", name="Close").wait_for(timeout=60_000)      # 82 songs, ten at a time
+    if button.inner_text() != "On your iPhone":
+        problems.add(f"after sending it the button says {button.inner_text()!r}")
+    panel.get_by_role("button", name="Close").click()
+    panel.wait_for(state="hidden")
+    if not button.evaluate("b => b === document.activeElement"):
+        problems.add("closing the panel loses the keyboard")
+
+
 def a_script_of_another_version(page: Page, base: str, problems: Problems) -> None:
     """The app was updated between the page and its script: both are loaded again, and only once (#312)."""
     def refuse(times: int, asked: list[str]) -> Callable[[Route], None]:
@@ -1737,6 +1762,20 @@ def large_text(p: Playwright, channel: str, base: str, problems: Problems) -> No
     browser.close()
 
 
+def fake_phone(folder: Path) -> dict[str, str]:
+    """An empty iPhone, and a program in rustunes' place that knows it."""
+    at, script = folder / "phone.json", ROOT / "tests" / "fake_phone.py"
+    at.write_text('{"songs": {}, "lists": {}, "slow": 0.05}', encoding="utf-8")
+    if os.name == "nt":
+        program = folder / "rustunes.cmd"
+        program.write_text(f'@"{sys.executable}" -X utf8 "{script}" %*\n', encoding="utf-8")
+    else:
+        program = folder / "rustunes"
+        program.write_text(f'#!/bin/sh\nexec "{sys.executable}" -X utf8 "{script}" "$@"\n', encoding="utf-8")
+        program.chmod(0o755)
+    return {"RUSTUNES_BIN": str(program), "FAKE_PHONE": str(at)}
+
+
 def serve(folder: Path) -> tuple[subprocess.Popen[bytes], str]:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -1745,6 +1784,7 @@ def serve(folder: Path) -> tuple[subprocess.Popen[bytes], str]:
     env = {**os.environ, "OUTPUT_DIR": str(folder / "downloads"), "LINKS_FILE": str(folder / "links.txt"),
            "NOTIFY_URL": "", "WEB_USERNAME": "", "WEB_PASSWORD": "", "ALLOWED_HOSTS": "",
            "UPDATE_CHECK": "0"}
+    env |= fake_phone(folder)
     server = subprocess.Popen([sys.executable, "-X", "utf8", "-m", "uvicorn", "web_app:app", "--host", "127.0.0.1",
                                "--port", str(port), "--log-level", "warning"], cwd=ROOT, env=env)
     base = f"http://127.0.0.1:{port}"
@@ -1786,6 +1826,7 @@ def main() -> int:
                     try:
                         look_around(page, base, problems, view)
                         listen(page, base, problems, view)
+                        send_to_iphone(page, base, problems, view)
                         for computer in ("windows", "mac"):
                             problems.where = f"{view}, onto the iPhone from {computer}"
                             visit(page, f"{base}/iphone?from={computer}", "#main", problems)

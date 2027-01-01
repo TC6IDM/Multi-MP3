@@ -184,6 +184,17 @@ class PickPlace(BaseModel):
     what: Literal["library", "links"]
 
 
+class PhoneLook(BaseModel):
+    """The playlist to put on the iPhone, by its folder (#384)."""
+    folder: str = Field(max_length=MAX_LINE)
+
+
+class PhoneSend(BaseModel):
+    """What a look at the iPhone found is to be done; `delete`: with the songs that left the playlist."""
+    look: str = Field(max_length=40)
+    delete: bool = False
+
+
 class Switch(BaseModel):
     """Something on System that is on or off."""
     on: bool

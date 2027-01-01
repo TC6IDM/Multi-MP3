@@ -42,6 +42,7 @@ from src import (
     events,
     groups,
     health,
+    iphone,
     liked,
     link_check,
     listening,
@@ -49,6 +50,7 @@ from src import (
     maintenance,
     music_app,
     new_version,
+    on_phone,
     pins,
     places,
     playlist_page,
@@ -96,6 +98,8 @@ from src.web_input import (
     LivePick,
     LiveSong,
     OneSong,
+    PhoneLook,
+    PhoneSend,
     PickPlace,
     Pin,
     Places,
@@ -125,6 +129,7 @@ SHUTDOWN_SECONDS = 45
 _job_thread: threading.Thread | None = None
 _unleveller = Unleveller()
 music = MusicApp()
+phone = iphone.IPhone()
 updater = Updater()                 # the Windows and the Mac app only: src/desktop.py says so
 on_move: Callable[[], None] | None = None   # the songs are in another folder now: src/desktop.py's log goes along
 _fetching = threading.Event()       # one song by itself, from its row (#41, #293)
@@ -512,6 +517,8 @@ def show_playlist(name: str):
         name = f"{left}: removed songs"
     return render_template("playlist.html", name=name, folder=folder, songs=songs, total_mb=total_mb, counts=counts,
                            record=records[0].summary() if records else None,
+                           iphone=iphone.offered() and bool(records) and bool(counts[DONE]),
+                           on_iphone=on_phone.since_last_time(DEFAULT_OUTPUT, records[0]) if records else "",
                            cover=_cover_for(name, name))
 
 
@@ -1436,6 +1443,54 @@ def _may_move(request: Request) -> None:
     # So nobody on the network, with or without the login
     if why := places.why_not(_told, _from_here(request)):
         raise HTTPException(status_code=403, detail=why)
+
+
+# ── The iPhone ───────────────────────────────────────────────────────
+
+@app.get("/api/iphone")
+def api_iphone():
+    """What is going on with the iPhone (src/iphone.py). The page asks each second while something is."""
+    return phone.about()
+
+
+def _phone_does(what: Callable[[], None]) -> dict[str, Any]:
+    if not iphone.available():
+        raise HTTPException(status_code=409, detail=iphone.IN_DOCKER if maintenance.in_docker()
+                            else "This Multi-MP3 can’t talk to an iPhone.")
+    try:
+        what()
+    except iphone.PhoneError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    return phone.about()
+
+
+@app.post("/api/iphone/look", status_code=202)
+def api_look_at_iphone(body: PhoneLook):
+    """What sending this playlist would change on the iPhone. Writes nothing there."""
+    folder = _library_path(body.folder).relative_to(DEFAULT_OUTPUT.resolve()).as_posix()
+    records = playlist_page.records_of(StateStore(DEFAULT_OUTPUT), folder)
+    if not records:
+        raise HTTPException(status_code=404, detail="Multi-MP3 didn’t download this folder, so it can’t send it.")
+    return _phone_does(lambda: phone.look(DEFAULT_OUTPUT, folder, records[0]))
+
+
+@app.post("/api/iphone/send", status_code=202)
+def api_send_to_iphone(body: PhoneSend):
+    return _phone_does(lambda: phone.send(body.look, body.delete))
+
+
+@app.post("/api/iphone/stop")
+def api_stop_iphone():
+    """After the songs in hand."""
+    phone.stop()
+    return phone.about()
+
+
+@app.delete("/api/iphone")
+def api_forget_iphone():
+    """What was found, or how it ended, was read. While it is busy this changes nothing."""
+    phone.forget()
+    return phone.about()
 
 
 @app.get("/api/system/places")

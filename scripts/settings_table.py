@@ -19,6 +19,7 @@ START, END = "<!-- settings: scripts/settings_table.py writes this table -->\n",
 # The defaults that aren't in src/settings.py
 ELSEWHERE = {"OUTPUT_DIR": "downloads", "LINKS_FILE": "links.txt", "WEB_BIND": "127.0.0.1", "APP_UID": "1000",
              "SPOTDL_BIN": "found by itself", "SPOTDL_PYTHON": "found by itself",
+             "RUSTUNES_BIN": "—",
              "LEVEL_WORKERS": "half the processor's cores, 4 at most"}
 ROWS = [
     ("OUTPUT_DIR", "Where the songs go, for the web UI and for a command line that isn't told"),
@@ -62,6 +63,7 @@ ROWS = [
     ("AUTO_UPDATE", "The Windows and the Mac app [update by themselves](#updating) when nobody uses them. "
                     "`0` leaves it to the button on System"),
     ("SPOTDL_BIN SPOTDL_PYTHON", "Where spotdl and its environment's Python are"),
+    ("RUSTUNES_BIN", "Where the program that talks to an iPhone is. With it, a playlist's page has Send to iPhone"),
 ]
 
 

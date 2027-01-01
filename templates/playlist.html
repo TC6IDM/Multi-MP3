@@ -46,10 +46,20 @@
         {% if record and record.url %}
         <button class="btn" type="button" id="resume" data-url="{{ record.url }}" data-provider="{{ record.provider }}"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>{{ "Check again" if record.gone_at else "Resume" if counts.failed or counts.pending else "Check for new" }}</button>
         {% endif %}
+        {% if iphone %}
+        <button class="btn" type="button" id="to-iphone" aria-controls="iphone" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg><span>{{ {"same": "On your iPhone", "changed": "Update on iPhone"}.get(on_iphone, "Send to iPhone") }}</span></button>
+        {% endif %}
       </div>
       {% endif %}
     </div>
   </div>
+
+  {% if iphone %}
+  <section id="iphone" class="phone-panel" aria-labelledby="iphone-title" hidden>
+    <h2 id="iphone-title" role="status"></h2>
+    <div id="iphone-body"></div>
+  </section>
+  {% endif %}
 
   {% if songs %}
   {% set missing_n = songs|length - counts.done - counts.ignored %}
@@ -142,6 +152,9 @@
 </div>
 
 <script src="{{ own('js/playlist.js') }}" nonce="{{ nonce }}"></script>
+{% if iphone %}
+<script src="{{ own('js/iphone.js') }}" nonce="{{ nonce }}"></script>
+{% endif %}
 {% endif %}
 </body>
 </html>
