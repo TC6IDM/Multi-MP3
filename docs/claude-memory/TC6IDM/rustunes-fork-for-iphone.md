@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: f1edaf2c-b8b3-4923-a844-53450bf7f82b
-  modified: 2027-01-01T01:24:07.170Z
+  modified: 2027-01-01T01:40:01.116Z
 ---
 
 Decided by the owner on 2026-12-30 (#377): our own fork of rustunes (https://github.com/fbiba/rustunes, MIT, Rust, 0.5.0 tried), later built into Multi-MP3 with a page. Plan: #378, with #379 to #384 under it. Until then CopyTrans by hand.
@@ -26,4 +26,4 @@ Decided by the owner on 2026-12-30 (#377): our own fork of rustunes (https://git
 
 **Why:** the owner wants playlists on the iPhone without CopyTrans, and rustunes already does the signing Apple asks for.
 
-**How to apply:** start at #379. Never run `clear` (removes every song) or `sync` (can remove songs); `push` only adds. The first write to the phone is #381: the owner's yes right before it; a backup isn't needed, they have the songs on the computer (2026-12-31). Writing to rustunes' author needs a yes too. It is Linux only, so Windows and Mac need a port (#382), and Docker can't reach the phone. The sync itself: [[iphone-sync-research]].
+**How to apply:** start at #379. Never run `clear` (removes every song) or `sync` (can remove songs); `push` only adds. The first write to the phone is #381: the owner's yes right before it; a backup isn't needed, they have the songs on the computer (2026-12-31). Writing to rustunes' author needs a yes too: the owner wants to offer him our changes only once the first real send has worked (2026-12-31), so bring it up after #381. It is Linux only, so Windows and Mac need a port (#382), and Docker can't reach the phone. The sync itself: [[iphone-sync-research]].
