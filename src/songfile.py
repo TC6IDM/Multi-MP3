@@ -9,6 +9,7 @@ all came through CopyTrans into Apple Music).
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import time
@@ -196,6 +197,46 @@ def seconds(path: Path) -> float | None:
         return float(info.length) or None
     except Exception:
         return None
+
+
+def audio_hash(path: Path) -> str:
+    """The same for two files with the same audio, whatever their tags and cover. All of it when the file
+    can't be made out, so a change is then always seen."""
+    size = path.stat().st_size
+    parts: list[tuple[int, int]] = []           # (from, to)
+    with path.open("rb") as f:
+        if _is_mp4(path):
+            at = 0
+            while at + 8 <= size:
+                f.seek(at)
+                head = f.read(16)
+                length, start = int.from_bytes(head[:4], "big"), 8
+                if length == 1:
+                    length, start = int.from_bytes(head[8:16], "big"), 16
+                end = size if length == 0 else at + length
+                if end < at + start or end > size:
+                    parts = []
+                    break
+                if head[4:8] == b"mdat":
+                    parts.append((at + start, end))
+                at = end
+        else:
+            head = f.read(10)
+            begin = 0
+            if head[:3] == b"ID3" and len(head) == 10:
+                begin = 10 + sum((b & 0x7F) << s for b, s in zip(head[6:], (21, 14, 7, 0), strict=True))
+            f.seek(max(0, size - 128))
+            end = size - 128 if f.read(3) == b"TAG" else size
+            if begin < end:
+                parts.append((begin, end))
+        said = hashlib.sha256()
+        for begin, end in parts or [(0, size)]:
+            f.seek(begin)
+            left = end - begin
+            while left > 0 and (some := f.read(min(left, 1 << 20))):
+                said.update(some)
+                left -= len(some)
+    return said.hexdigest()[:16]
 
 
 def tags_differ(path: Path, tags: dict[str, str]) -> bool:

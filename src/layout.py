@@ -8,6 +8,7 @@ what earlier runs put there behind.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -84,6 +85,11 @@ def playlist_file(output_dir: Path, folder: str) -> Path:
 def liked_file(output_dir: Path) -> Path:
     """The songs of Spotify's Liked Songs, from the file a person brought in (src/liked.py)."""
     return output_dir / STATE_DIR / "liked-songs.json"
+
+
+def phone_file(output_dir: Path, phone: str) -> Path:
+    """What is on this iPhone (src/on_phone.py). Its number identifies somebody's device, so only a hash of it."""
+    return output_dir / STATE_DIR / f"iphone-{hashlib.sha256(phone.encode()).hexdigest()[:12]}.json"
 
 
 def web_file(output_dir: Path, name: str) -> Path:

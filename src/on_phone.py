@@ -1,0 +1,283 @@
+"""Which of our songs and playlists are on an iPhone, and what a second send has to change (#383).
+
+One file for each phone, downloads/.state/iphone-<hash>.json: the number each song has there, and each
+playlist's number and songs. It only counts as far as the phone agrees. A song whose number the phone no
+longer lists isn't there, so a phone that was erased, or another one, starts again by itself. And before a
+song is sent it is looked for on the phone by title, artist and length: whatever CopyTrans put there, or a
+send that was cut off before we noted it, is taken over instead of sent a second time.
+
+Nothing here talks to a phone. `Library` is made from what rustunes prints, `OnPhone.plan` says what to do,
+and whoever does it tells `arrived` and `settled` what went well.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from contextlib import suppress
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from src.layout import phone_file
+from src.match import tokens
+from src.naming import known, plain_name, song_for
+from src.songfile import audio_hash, read_tag, seconds
+from src.state import DONE, PlaylistState
+from src.utils import write_safely
+
+_VERSION = 1
+_SAME_LENGTH = 2.0      # seconds, as between two playlists (src/dedupe.py)
+
+
+# ── What the phone has ──────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class PhoneSong:
+    id: str
+    title: str
+    artist: str
+    seconds: float
+
+
+@dataclass(frozen=True)
+class PhoneList:
+    id: str
+    name: str
+    songs: tuple[str, ...]
+    can_change: bool = True
+
+
+@dataclass
+class Library:
+    songs: dict[str, PhoneSong]
+    lists: dict[str, PhoneList]
+
+    def __post_init__(self) -> None:
+        self._by_title: dict[str, list[PhoneSong]] = {}
+        for s in self.songs.values():
+            self._by_title.setdefault(plain_name(s.title), []).append(s)
+
+    @classmethod
+    def read(cls, tracks: dict[str, Any], playlists: dict[str, Any]) -> Library:
+        """From `library list --json` and `playlist list --json`. A song that is only in the cloud isn't there."""
+        songs = {t["id"]: PhoneSong(t["id"], str(t.get("title") or ""), str(t.get("artist") or ""),
+                                    (t.get("duration_ms") or 0) / 1000)
+                 for t in tracks["data"]["tracks"] if not (t.get("availability") or {}).get("placeholder")}
+        lists = {p["playlist_id"]: PhoneList(p["playlist_id"], str(p.get("name") or ""), tuple(p["track_ids"]),
+                                             bool(p.get("can_change")))
+                 for p in playlists["playlists"]}
+        return cls(songs, lists)
+
+    def find(self, title: str, artist: str, path: Path) -> list[PhoneSong]:
+        """The ones that are this song, the closest in length first."""
+        words = set(tokens(artist))
+        named = [s for s in self._by_title.get(plain_name(title), []) if title and _same_artist(words, s.artist)]
+        length = seconds(path) if named else None
+        if length is None:
+            return []
+        near = [(abs(s.seconds - length), s.id) for s in named if abs(s.seconds - length) <= _SAME_LENGTH]
+        return [self.songs[id_] for _, id_ in sorted(near)]
+
+
+def _same_artist(words: set[str], other: str) -> bool:
+    """ "A" and "A, B" are one song's, tagged by two programs. Without an artist, title and length have to do."""
+    others = set(tokens(other))
+    return words <= others or others <= words
+
+
+# ── What a send would do ────────────────────────────────────────────────
+
+
+@dataclass
+class Song:
+    key: str                    # the same in every playlist
+    title: str
+    artist: str
+    path: Path
+    size: int
+    stamp: list[Any]            # changes whenever the file does
+    phone: str = ""             # its number there; "" when it isn't
+    audio: str = ""             # only when it had to be looked at
+
+
+@dataclass
+class Plan:
+    playlist: str               # ours: "<provider>:<key>"
+    name: str
+    on_phone: str = ""          # the playlist's number there; "" makes a new one
+    rename: bool = False
+    songs: list[Song] = field(default_factory=list)         # all of ours, in order
+    send: list[Song] = field(default_factory=list)
+    replace: list[Song] = field(default_factory=list)       # other audio: `phone` is the old one's number
+    retag: list[Song] = field(default_factory=list)         # another title or artist
+    kept: list[str] = field(default_factory=list)           # put in there by somebody else: they stay, after ours
+    taken_out: list[str] = field(default_factory=list)      # ours once; out of the list, but not off the phone
+    also_in: list[str] = field(default_factory=list)        # other playlists there with a song that is replaced
+    reorder: bool = False
+
+    @property
+    def size(self) -> int:
+        return sum(s.size for s in self.send + self.replace)
+
+    @property
+    def state(self) -> str:
+        """One of: new, changed, same."""
+        if not self.on_phone:
+            return "new"
+        return "changed" if (self.send or self.replace or self.retag or self.taken_out
+                             or self.reorder or self.rename) else "same"
+
+    def order(self, arrived: dict[str, str] | None = None) -> list[str]:
+        """The playlist's songs by their numbers on the phone; `arrived` has the new ones, by song key.
+        One that didn't make it is left out, and a replaced one is then still the old one."""
+        ids = [(arrived or {}).get(s.key) or s.phone for s in self.songs]
+        return list(dict.fromkeys([i for i in ids if i] + self.kept))
+
+
+def song_key(st: PlaylistState, t: dict[str, Any]) -> str:
+    if t.get("spotify_id"):         # copied in from a Spotify playlist (#50), so it is that very file
+        return f"spotify:{t['spotify_id']}"
+    return f"{st.provider}:{t['id']}" if t.get("id") else f"{st.provider}:{st.key}:{t['key']}"
+
+
+class OnPhone:
+    def __init__(self, output_dir: Path, phone: str) -> None:
+        self.path = phone_file(output_dir, phone)
+        self._lock = threading.Lock()
+        self.songs: dict[str, dict[str, Any]] = {}
+        self.playlists: dict[str, dict[str, Any]] = {}
+        # A damaged one costs nothing: the songs are found on the phone by their names
+        with suppress(OSError, ValueError, AttributeError):
+            kept = json.loads(self.path.read_text(encoding="utf-8"))
+            songs, playlists = kept.get("songs"), kept.get("playlists")
+            if isinstance(songs, dict) and isinstance(playlists, dict):
+                self.songs = {k: v for k, v in songs.items() if isinstance(v, dict) and v.get("id")}
+                self.playlists = {k: v for k, v in playlists.items() if isinstance(v, dict) and v.get("id")}
+
+    # ── Looking ─────────────────────────────────────────────────────────
+
+    def plan(self, st: PlaylistState, library: Library) -> Plan:
+        """What it takes to have this playlist on the phone as it is here. Only reads."""
+        me = f"{st.provider}:{st.key}"
+        name = " ".join(str(st.data.get("name") or Path(st.folder).name).split())
+        there = self._playlist(me, name, library)
+        self._forget(library)
+        plan = Plan(me, name, on_phone=there.id if there else "", rename=bool(there and there.name != name))
+        inside = set(there.songs) if there else set()
+        taken = {k["id"]: key for key, k in self.songs.items()}
+        seen: set[str] = set()
+        for t in st.ordered():
+            path = st.file_path(t) if t.get("status") == DONE else None
+            key = song_key(st, t)
+            if path is None or key in seen:
+                continue
+            try:
+                at = path.stat()
+            except OSError:
+                continue
+            seen.add(key)
+            title, artist = song_for(st.provider, t)
+            artist = artist or ", ".join(str(a) for a in t.get("artists") or [] if a)
+            # Levelling and tagging keep a file's time (src/finisher.py), so what they noted counts too
+            song = Song(key, known(title), known(artist), path, at.st_size,
+                        [at.st_mtime_ns, at.st_size, t.get("tagged"), t.get("gain")])
+            self._place(plan, song, me, t, library, inside, taken)
+        ours, before = plan.order(), set(self.playlists.get(me, {}).get("songs") or [])
+        if there:
+            left = [i for i in there.songs if i not in set(ours)]
+            plan.taken_out = [i for i in left if i in before]
+            plan.kept = [i for i in left if i not in before]
+            plan.reorder = plan.order() != list(there.songs)
+        old = {s.phone for s in plan.replace}
+        plan.also_in = [p.id for p in library.lists.values() if p.id != plan.on_phone and old & set(p.songs)]
+        return plan
+
+    def _forget(self, library: Library) -> None:
+        """What the phone no longer lists isn't there. On disk it stays until something is noted."""
+        with self._lock:
+            self.songs = {k: s for k, s in self.songs.items() if s["id"] in library.songs}
+            self.playlists = {k: p for k, p in self.playlists.items() if p["id"] in library.lists}
+
+    def _playlist(self, me: str, name: str, library: Library) -> PhoneList | None:
+        known_as = library.lists.get(str(self.playlists.get(me, {}).get("id")))
+        if known_as is not None and known_as.can_change:
+            return known_as
+        others = {p["id"] for key, p in self.playlists.items() if key != me}
+        named = [p for p in library.lists.values() if p.name == name and p.can_change and p.id not in others]
+        return named[0] if len(named) == 1 else None        # two of them: no telling which
+
+    def _place(self, plan: Plan, song: Song, me: str, t: dict[str, Any], library: Library,
+               inside: set[str], taken: dict[str, str]) -> None:
+        plan.songs.append(song)
+        on_record = self.songs.get(song.key)
+        if on_record is None or (inside and on_record["id"] not in inside):
+            # CopyTrans sent a song once for each playlist, so this one can have a copy of its own. With the
+            # other playlist's it would be in here twice
+            free = [s.id for s in library.find(song.title, song.artist, song.path)
+                    if taken.get(s.id, song.key) == song.key]
+            own = [i for i in free if i in inside]
+            if own or (on_record is None and free):
+                song.phone = (own or free)[0]
+                taken[song.phone] = song.key
+                return
+        if on_record is None:
+            plan.send.append(song)
+            return
+        song.phone = on_record["id"]
+        # It has one title and one sound there, and each playlist here can have its own. The one it was
+        # sent from decides, and one where somebody asked for something else
+        asked = t.get("my_title") or t.get("my_artist") or t.get("chosen")
+        if on_record.get("stamp") == song.stamp or not (asked or on_record.get("from") == me):
+            return
+        song.audio = audio_hash(song.path)
+        if song.audio != on_record.get("audio"):
+            plan.replace.append(song)
+        elif _tags(song) != [on_record.get("title"), on_record.get("artist")]:
+            plan.retag.append(song)
+
+    # ── Noting ──────────────────────────────────────────────────────────
+
+    def arrived(self, plan: Plan, song: Song, phone_id: str) -> None:
+        """This song is on the phone now as it is here: sent, replaced or retagged. Noted at once, because
+        the cable can come out at the next one."""
+        with self._lock:
+            self._note(plan, song, phone_id)
+            self._save()
+
+    def settled(self, plan: Plan, playlist_id: str, songs: list[str]) -> None:
+        """The playlist is on the phone, with these songs. Also for a plan with nothing to do: the songs that
+        were found there by name are then known by their number."""
+        undone = {s.key for s in plan.send + plan.replace + plan.retag}
+        with self._lock:
+            for s in plan.songs:
+                if not s.phone or s.key in undone:
+                    continue
+                # Looked at again and the same after all (another number in its name), or found by its name
+                found = self.songs.get(s.key, {}).get("id") != s.phone
+                if s.audio or (found and not self._elsewhere(s.key, plan.playlist)):
+                    self._note(plan, s, s.phone)
+            kept = set(plan.kept)
+            self.playlists[plan.playlist] = {"id": playlist_id, "name": plan.name,
+                                             "songs": [i for i in songs if i not in kept]}
+            self._save()
+
+    def _elsewhere(self, key: str, playlist: str) -> bool:
+        """On record with the copy that another playlist on the phone has: both stay as they are."""
+        number = self.songs.get(key, {}).get("id")
+        return any(number in (p.get("songs") or []) for k, p in self.playlists.items() if k != playlist)
+
+    def _note(self, plan: Plan, song: Song, phone_id: str) -> None:
+        title, artist = _tags(song)
+        self.songs[song.key] = {"id": phone_id, "from": plan.playlist, "title": title, "artist": artist,
+                                "audio": song.audio or audio_hash(song.path), "stamp": song.stamp}
+
+    def _save(self) -> None:
+        said = {"version": _VERSION, "songs": self.songs, "playlists": self.playlists}
+        write_safely(self.path, json.dumps(said, ensure_ascii=False).encode("utf-8"))
+
+
+def _tags(song: Song) -> list[str]:
+    """What the file says, because that is what the phone gets."""
+    return [read_tag(song.path, "TIT2") or song.title, read_tag(song.path, "TPE1") or song.artist]

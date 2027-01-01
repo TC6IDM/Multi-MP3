@@ -170,6 +170,7 @@ main.py / web_app.py
 | `src/new_version.py` | System's first block (#308): is a newer release out, and the titles of the PRs in it. Asks GitHub at most once a day, or when somebody presses "Check for updates" (#342), and a newer one is a button at the top right of every tab (#347, `showNewer` in `system.js`). The number only counts in an installed copy, where `installer.yml` writes it; a checkout asks git, Docker and other copies go by the date of their files. |
 | `src/updater.py` | The Windows and the Mac app update themselves (#336): the file of the newest release, checked against GitHub's SHA-256, when nobody has used the page for half an hour (`LastUse` in `src/desktop.py`) or from System's button. The server then ends with `EXIT_CODE`, and `tray.ps1 -Install` or `main.swift`'s `takeOver` puts it in place. On a Mac only the code in Application Support is replaced, never the app in Applications, which macOS guards: a change to `main.swift` itself reaches people only with a new .dmg by hand. |
 | `src/music_app.py` | On a Mac, new songs go into the playlist of the same name in Apple's Music app (#338), after a run from the page and off until switched on (`.web/music-app.json`). By AppleScript, so macOS asks once. It only adds: `given` holds what went in, and what a person deletes there never comes back. Windows has nothing like it: Apple's app there can't be scripted. |
+| `src/on_phone.py` | Which songs and playlists are on an iPhone (#383), one record per phone, and what a second send has to change (`OnPhone.plan`). It counts only as far as the phone still lists the numbers in it; anything else is looked for there by title, artist and length before it is sent. CopyTrans sent a song once for each playlist, so a playlist keeps the copy it has. What a person added on the phone stays. Talks to no phone itself. |
 | `src/space.py` | System's "Space" (#310): the size of songs, `_removed/`, `.partial/` and the rest. Counted by a thread and kept 10 minutes; the page shows the last count meanwhile. |
 | `src/removed.py` | System's "Removed songs" (#141): what is in `_removed/`, and deleting what left over N days ago. A stray counts from the day it was first seen there (`.cache/removed-seen.json`), never from its file date. |
 | `src/maintenance.py` | Versions, one-click yt-dlp update (pip, or uv in uv-built envs), cleanup. |
@@ -266,6 +267,7 @@ downloads/
 ├── _removed/<Playlist>/                songs that left the source playlist
 ├── multi-mp3.log                       command-line runs, 2 MB and three older ones (was spotdl.log)
 ├── .state/liked-songs.json             the songs of Spotify's Liked Songs, from the file brought in (`src/liked.py`)
+├── .state/iphone-<hash>.json           what is on that iPhone (`src/on_phone.py`); only a hash of the phone's number
 ├── .state/<provider>/<slug>-<hash>.json  progress records (.bak: before the last save; .corrupt-<time>: a damaged one, kept)
 ├── .archive/      legacy SoundCloud archives — imported into .state once
 ├── .cache/        soundcloud-client-id.txt, ratelimit-<provider>[-careful].json, yt-dlp/
