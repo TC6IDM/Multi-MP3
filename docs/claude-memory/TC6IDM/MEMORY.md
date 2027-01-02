@@ -8,3 +8,4 @@
 - [iPhone sync research is done](iphone-sync-research.md) — how CopyTrans Manager sends songs and playlists: read #373 to #376 and the private folder, don't record it again
 - [rustunes fork for the iPhone](rustunes-fork-for-iphone.md) — chosen 2026-12-30 (#378): what blocks it, how WSL reaches the phone without usbipd, never `clear` or `sync`
 - [Release: rush or regular](release-rush-or-regular.md) — wait for GitHub's Macs unless the owner says they are short on time; then "Publish it now", built on Linux
+- [Big tests on the PR only](big-tests-on-the-pr-only.md) — never the full suites on the owner's computer, least of all with the iPhone plugged in

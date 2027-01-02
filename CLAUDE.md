@@ -30,6 +30,10 @@ own save path (`src/links.py`, which preserves comments and blank lines).
   they are short on time: `mac/build-linux.sh` then puts the Mac app together without a Mac (#354). Not said: the regular way.
   A feature that touches the system (icon, set-up, paths, scheduling) is built for all of them, or the PR
   says what one of them lacks.
+- **The full tests run on the PR only, never on this computer** (the owner, 2027-01-02: they took up too much time,
+  most of all with the iPhone plugged in). Here: the test files of what you changed, plus `check.py lint types`.
+  GitHub runs everything on each push to a PR: read that, and fix a red one before new work. The same goes for
+  our fork of rustunes. While the iPhone is plugged in, run nothing that isn't needed for the next step on it.
 - Comments explain *why*, usually with the incident that forced the code
   ("a 460-track playlist died at ~102"). Keep that style; don't strip the
   history out of existing comments when editing near them.

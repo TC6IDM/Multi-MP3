@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: f1edaf2c-b8b3-4923-a844-53450bf7f82b
-  modified: 2027-01-01T01:40:01.116Z
+  modified: 2027-01-02T07:53:43.657Z
 ---
 
 Decided by the owner on 2026-12-30 (#377): our own fork of rustunes (https://github.com/fbiba/rustunes, MIT, Rust, 0.5.0 tried), later built into Multi-MP3 with a page. Plan: #378, with #379 to #384 under it. Until then CopyTrans by hand.
@@ -19,6 +19,8 @@ Decided by the owner on 2026-12-30 (#377): our own fork of rustunes (https://git
 - **Playlists** (#380): `playlist list`, `create` and `update` on the branch `playlists`, a PR onto `multi-mp3`. An update always sends the whole list, read from the phone just before; a song taken out stays on the phone; an empty list, a song twice in one list, and playlists made on the iPhone are refused. Tried on the saved copy of the phone's library only. The phone is known to take an update with the whole list (CopyTrans sent one, [[iphone-sync-research]]); rustunes itself never sent one, so its check afterwards and the step that settles a sent playlist are still to be seen.
 - **rustunes refused a library as old as the owner's** at the check after a real send: 326 songs, but 143,000 rows in the phone's change log, and it read 50,000 a table at most. Raised in the same branch, so send nothing with a build from before it.
 - To try something without the phone: the complete capture under `~/.local/state/rustunes/runs/` in WSL on the desktop PC works with `--snapshot` (dry runs), and changing a copy of its database with SQL tries the check after a send.
+
+- **The first real send worked on 2027-01-02** (#381), from Windows with the app's own code: new songs, a new playlist, a song added, one taken out, another order, and a playlist's cover (#397). In every session the phone also asks for covers of playlists that other programs made; the client has to decline those, or it refuses the whole session. The list of what is still to try is a comment on #381.
 
 **WSL reaches the phone without usbipd:** a Unix socket in WSL whose traffic a small Windows Python relay carries to Apple's own service on 127.0.0.1:27015. CopyTrans keeps working, unlike with [[iphone-usbipd-conflict]]. The scripts are in `rustunes-try` on the Desktop of both the owner's computers. The compiler comes from Nix, and the tests need `umask 077` set inside it.
 
