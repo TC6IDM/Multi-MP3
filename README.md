@@ -477,6 +477,8 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── link_check.py             # What a link leads to, before it is added
 │   ├── liked.py                  # Spotify's Liked Songs, from a file
 │   ├── link_kinds.py             # A channel, an artist, Liked Songs: links that aren't a playlist
+│   ├── combined.py               # Which playlists are combined into one
+│   ├── combining.py              # Their songs in one folder, with one numbering and one .m3u8
 │   ├── groups.py                 # Groups of playlists, to show or download by themselves
 │   ├── pins.py                   # Pinned playlists: on top, and first in a run
 │   ├── spreadsheet.py            # The library as a CSV

@@ -277,6 +277,11 @@ def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
     # tracks have no number at all (file_index None): their order means
     # nothing, so they are named after the song alone (see below).
     number = t.get("file_index") if provider == "spotify" else t.get("index")
+    track_number = number
+    # Combined with others (src/combining.py), and not one that is in there from another playlist
+    together = st.combined if t.get("place") else {}
+    if together:
+        number = t["place"]
     title, artist = song_for(provider, t)
     title = _composed(known(title) or known(fallback_title))
     artist = _composed(known(artist or "")) or None
@@ -289,8 +294,8 @@ def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
         artist = _composed(known(", ".join(a for a in (t.get("artists") or []) if a))) or None
         if provider == "spotify" and "/album/" in str(st.data.get("url") or "") and st.data.get("name"):
             tags["TALB"] = _composed(str(st.data["name"]))
-            if number:
-                tags["TRCK"] = str(number)
+            if track_number:
+                tags["TRCK"] = str(track_number)
     if t.get("my_artist") is not None:      # "" is one that was taken back: the file still has it
         artist = _composed(known(str(t["my_artist"]))) or artist or _composed(
             known(", ".join(str(a) for a in t.get("artists") or [] if a))) or None
@@ -299,14 +304,17 @@ def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
     if provider != "spotify":
         # The playlist is the album (one album per playlist in Apple Music,
         # with a single album artist so it doesn't split by uploader).
-        album = _composed(str(st.data.get("name") or ""))
+        its = together or st.data
+        album = _composed(str(its.get("name") or ""))
         if album:
             tags["TALB"] = album
-        if st.data.get("album_artist"):
-            tags["TPE2"] = _composed(str(st.data["album_artist"]))
+        if its.get("album_artist"):
+            tags["TPE2"] = _composed(str(its["album_artist"]))
         if number:
             tags["TRCK"] = str(number)
     name = None
+    if "place" in t and not number:
+        tags["TSOT"] = ""           # an artist page has no numbers: that was its place in a combination
     if number and title:
         tags["TSOT"] = sort_title(int(number), title)
         name = file_name(int(number), title, "")
@@ -319,7 +327,7 @@ def plan_for(st: PlaylistState, t: dict[str, Any], fallback_title: str = "",
         artists = ", ".join(a for a in (t.get("artists") or []) if a)
         label = f"{title} - {artists}" if same > 1 and artists else title
         name = not_a_device(safe_filename(label)) or "Track"
-    return Plan(f"{fit_name(name, st.root / st.folder)}{suffix}" if name else None, tags)
+    return Plan(f"{fit_name(name, st.root / (together.get('folder') or st.folder))}{suffix}" if name else None, tags)
 
 
 def plan_for_file(st: PlaylistState, t: dict[str, Any], titles: Counter[str] | None = None) -> Plan:

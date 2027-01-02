@@ -104,6 +104,7 @@ main.py / web_app.py
        leavers moved to _removed/ — on resolve, and for Spotify after reconcile
        Finisher (src/finisher.py): background pool writing tags + levelling volume
        (src/loudness.py); the run waits for it at the end
+       settle (src/combining.py): combined playlists' songs to their one folder, before and after the lanes
        health (src/health.py): per-provider failure rate → "update yt-dlp" advice
   progress → WebProgress → EventBus (replayable, seq-numbered) → SSE → index.html
   records  → StateStore (src/state.py)      downloads/.state/<provider>/*.json
@@ -147,6 +148,8 @@ main.py / web_app.py
 | `src/to_check.py` | The Library's "Check matches" (#42): a search that isn't sure keeps its best five on the track (`close`, from a score of 0.5 up); three are shown there, all five on Live (#356). "Use this" is `chosen`; "None of these" adds them to `not_these`, which `find` leaves out from then on. |
 | `src/playlist_page.py` | The rows of a playlist's page (#206): the files in its folder, with the names and places its record has for them. |
 | `src/listening.py` | Every playlist with the songs that are there (#327), for the page that plays them: the playlist page's own rows, no song file read. |
+| `src/combined.py` | Which playlists are combined into one (#386), in `.web/combined.json`: a name, a folder nobody else has, and the playlists in order. |
+| `src/combining.py` | Makes the files follow it: `settle`, before the lanes start and after them, never beside them. Each playlist keeps its own record, folder name and files; the record says `combined`, its songs `place` (the number in the combination, which `plan_for` goes by) or `double` (another one has it: the file waits in `.doubles/`, never deleted). New songs land in their playlist's own folder first. Renames only, written down in `.state/combining.json` before the first: a test cuts it off at every step. |
 | `src/groups.py` | Groups of playlists (#292), in `.web/groups.json`. The page does the rest: Links shows one and its run bar sends that group's links. Links forgets which one was shown on a reload, so a forgotten group never leaves playlists out. |
 | `src/pins.py` | Pinned playlists (#291): at the top of the Library, and first in their service's lane (`Coordinator.process_all`). In `.web/pins.json`. |
 | `src/spreadsheet.py` | The Library's "Save as spreadsheet" (#296): every song on record as a CSV that Excel reads as UTF-8 and never as formulas. |
@@ -266,6 +269,7 @@ Committed direction, verified with the Impeccable and Hallmark audits
 downloads/
 ├── <Playlist>/(0001) Song.mp3          every provider (Spotify albums: track number)
 ├── <Playlist>.m3u8                     its songs in order, relative paths (ours only if it has our mark)
+├── .doubles/<Playlist>/                songs a combination has from another of its playlists (`src/combining.py`)
 ├── _removed/<Playlist>/                songs that left the source playlist
 ├── multi-mp3.log                       command-line runs, 2 MB and three older ones (was spotdl.log)
 ├── .state/liked-songs.json             the songs of Spotify's Liked Songs, from the file brought in (`src/liked.py`)
@@ -278,7 +282,7 @@ downloads/
 ├── .metadata/     playlist JSON
 ├── .icons/        cover art (Spotify: first song's art; engine: playlist thumbnail)
 ├── .errors/       spotdl --save-errors files
-└── .web/          jobs.json, pins.json, groups.json, shortcut-key.json, links.txt.bak1-3 (before each save from the Links tab) + per-job input files (deleted when the job ends) + running-<id>.lock, one per run, so no other process cleans up after it (`src/in_use.py`)
+└── .web/          jobs.json, pins.json, groups.json, combined.json, shortcut-key.json, links.txt.bak1-3 (before each save from the Links tab) + per-job input files (deleted when the job ends) + running-<id>.lock, one per run, so no other process cleans up after it (`src/in_use.py`)
 ```
 
 Folder names must stay byte-identical to what earlier versions produced, or a

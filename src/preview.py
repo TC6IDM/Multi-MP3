@@ -30,7 +30,7 @@ from typing import Any
 from src.coordinator import Coordinator
 from src.dedupe import find_copy
 from src.lanes import Planned
-from src.layout import ARCHIVE_DIR, CACHE_DIR, STATE_DIR, liked_file, standing_for
+from src.layout import ARCHIVE_DIR, CACHE_DIR, DOUBLES_DIR, STATE_DIR, liked_file, standing_for, web_file
 from src.links import once_each
 from src.naming import song_for
 from src.settings import DEFAULT_SPEED, audio
@@ -89,7 +89,7 @@ def _copy_names(real: str, copy: str, depth: int = 0) -> None:
             target = os.path.join(copy, entry.name)
             with contextlib.suppress(OSError):
                 if entry.is_dir():
-                    if depth < 5 and (depth or not entry.name.startswith(".")):
+                    if depth < 5 and (depth or not entry.name.startswith(".") or entry.name == DOUBLES_DIR):
                         os.mkdir(target)
                         _copy_names(entry.path, target, depth + 1)
                 elif is_song(Path(entry.name)):
@@ -132,6 +132,9 @@ def copy_of(output_dir: Path) -> Iterator[Path]:
         _copy_names(_exact(real), _exact(copy))
         for record in (real / STATE_DIR).glob("*/*.json"):
             _copy_record(record, copy / STATE_DIR / record.parent.name / record.name)
+        if web_file(real, "combined.json").is_file():           # whose folder is whose
+            web_file(copy, "combined.json").parent.mkdir()
+            shutil.copy2(web_file(real, "combined.json"), web_file(copy, "combined.json"))
         if liked_file(real).is_file():
             liked_file(copy).parent.mkdir(exist_ok=True)        # there isn't one before the first run
             shutil.copy2(liked_file(real), liked_file(copy))

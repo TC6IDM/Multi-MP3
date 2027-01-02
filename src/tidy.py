@@ -56,7 +56,7 @@ def free_name(path: Path) -> Path:
     raise OSError(f"no free name for {path.name}")
 
 
-def _beside(path: Path, wanted: Path) -> bool:
+def beside(path: Path, wanted: Path) -> bool:
     """Does this file have the name free_name gives when `wanted` is taken?"""
     return (path.parent == wanted.parent and path.suffix == wanted.suffix
             and re.fullmatch(re.escape(wanted.stem) + r" \(\d+\)", path.stem) is not None)
@@ -190,14 +190,14 @@ def _names(t: dict[str, Any]) -> list[str]:
     return [str(t.get("title") or ""), *(str(t[k]) for k in ("my_title", "my_title_was") if t.get(k))]
 
 
-def _is_its(path: Path, t: dict[str, Any]) -> bool:
+def is_its(path: Path, t: dict[str, Any]) -> bool:
     return any(name_matches(path, name) for name in _names(t))
 
 
 def to_its_name(path: Path, name: str) -> Path:
     """One file by itself renamed, never over another. Returns where it is now."""
     target = path.with_name(name)
-    if path.name == name or _beside(path, target):
+    if path.name == name or beside(path, target):
         return path
     if _respelled(path, target):
         os.rename(path, target)
@@ -401,7 +401,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
         if path is None or path not in foreign:
             continue
         done = t.get("status") == DONE
-        if done and _is_its(path, t):
+        if done and is_its(path, t):
             continue
         st.note(t["key"], file="")
         if done:
@@ -415,9 +415,10 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
         spelled = set(os.listdir(folder))
     except OSError:
         spelled = set()
+    combined = bool(st.combined)
     for t in tracks:
-        if t.get("status") != DONE:
-            continue
+        if t.get("status") != DONE or combined and (t.get("place") or t.get("double")):
+            continue            # in the folder of a combination, which src/combining.py sees to
         path = st.file_path(t)
         if path is None or not path.is_file():
             continue
@@ -435,7 +436,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
                 path.resolve().name == target.name or path in foreign or path.is_symlink()):
             continue            # resolve() has the name as it is on the disk, capitals and all
         parked_before = path.name.startswith(PARKED_PREFIX)     # by a run that ended mid-swap
-        if not returning and not parked_before and not _is_its(path, t):
+        if not returning and not parked_before and not is_its(path, t):
             # The record pairs this track with a file named after some other
             # song. Retitling it would only make the mix-up permanent.
             if logger:
@@ -485,7 +486,7 @@ def tidy_playlist(st: PlaylistState, *, since: float, shared_folder: bool = Fals
                 # It can be the other playlist's song. Moving it to _removed/
                 # made that one download it again, every run (#122). Ours goes
                 # beside it, as "(0003) Song (2)", and stays there.
-                if src not in foreign and _beside(src, dst):
+                if src not in foreign and beside(src, dst):
                     continue
             else:
                 try:               # a stray copy: out of the way, not deleted

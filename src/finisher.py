@@ -186,7 +186,8 @@ class Finisher:
         self._pool = ThreadPoolExecutor(max_workers=workers or default_workers(),
                                         thread_name_prefix="finish")
         self._lock = threading.Lock()
-        self._queued: set[tuple[str, str, str]] = set()
+        self._round = 0
+        self._queued: set[tuple[int, str, str, str]] = set()
         self._futures: list[Future[None]] = []
         self.done = 0
         self.levelled = 0
@@ -244,7 +245,7 @@ class Finisher:
     def submit(self, st: PlaylistState, key: str, titles: Counter[str] | None = None) -> None:
         if self.cancel.is_set():
             return
-        ident = (st.provider, st.key, key)
+        ident = (self._round, st.provider, st.key, key)
         with self._lock:
             if ident in self._queued:
                 return
@@ -342,6 +343,14 @@ class Finisher:
                 self.doubted += 1
             self.logger.warning(f"🔎 {path.name} in {st.folder} may be the wrong song: it sounds like "
                                 f"“{heard['as']}”. The file stays. Listen to it to be sure")
+
+    def catch_up(self) -> None:
+        """Wait until nothing is being written, and go on after that. The files can be moved then
+        (src/combining.py), and a song can have its turn again under its new number."""
+        while pending := [f for f in self._futures if not f.done()]:        # after Stop, each ends at once
+            wait(pending, timeout=0.25)
+        with self._lock:
+            self._round += 1
 
     def close(self) -> None:
         """Wait for everything queued (or, after Stop, only what's running)."""

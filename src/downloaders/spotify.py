@@ -25,6 +25,7 @@ from src.naming import plain_name
 from src.settings import Audio, lane
 from src.songfile import RECOVERING, fit_name, is_song
 from src.state import DONE, FAILED, PENDING, SETTLED, PlaylistState, StateStore, key_for
+from src.tidy import replace_superseded
 from src.tools import spotdl_command, spotdl_python
 from src.utils import disk_is_full
 
@@ -510,6 +511,9 @@ class SpotifyDownloader(BaseDownloader):
                 fresh = False
             if fresh:
                 found: dict[str, Any] = {"match": matches[t["key"]]} if matches and t["key"] in matches else {}
+                if path is not None and st.combined:
+                    # The old copy is in the combination's folder, where set_aside_stale didn't look
+                    replace_superseded(st, t["key"], path)
                 st.mark(t["key"], DONE, file=path, save=False, **found)
             elif reasons and t["key"] in reasons:
                 st.mark(t["key"], FAILED, error=reasons[t["key"]], save=False)
