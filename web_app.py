@@ -484,7 +484,7 @@ def _end_job(job: Job, exit_code: int, totals: dict[str, int], advice: list[str]
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    return render_template("index.html")
+    return render_template("index.html", direct=iphone.available())
 
 
 @app.get("/listen", response_class=HTMLResponse)

@@ -99,13 +99,15 @@ def test_a_playlist_is_sent_and_then_only_what_changed(tmp_path, sound, phone):
     assert on_phone.since_last_time(st.root, st) == ""
     said = look(app, tmp_path, st)
     assert (said["change"], said["add"], said["phone"], said["fits"]) == ("new", ["One", "Two"], "Test iPhone", True)
+    assert said["beside"] == iphone.APPLES_OWN                  # before the first send (#389)
     assert not has(phone)["songs"]                              # looking writes nothing
     done = send(app, tmp_path, st)
     assert (done["state"], done["sent"], done["refused"], done["stopped"]) == ("done", 2, [], False)
     assert titles(phone) == ["One", "Two"] and on_phone.since_last_time(st.root, st) == "same"
     assert {s["sort_title"] for s in has(phone)["songs"].values()} == {"One", "Two"}
     assert read_tag(st.file_path(st.track("One")), "TSOT") == "(0001) One"      # ours keeps its number
-    assert look(app, tmp_path, st)["change"] == "same"
+    said = look(app, tmp_path, st)
+    assert (said["change"], said["beside"]) == ("same", "")
 
     st = save(tmp_path, sound, ["New", "One"])
     assert on_phone.since_last_time(st.root, st) == "changed"
@@ -244,6 +246,7 @@ def test_what_does_not_fit_is_said_before_anything_is_sent(tmp_path, sound, phon
     ("device list", "no iPhone connected over USB", "No iPhone found"),
     ("library list", "the phone refused this computer's pairing record", "tap Trust"),
     ("library list", "the device is passcode protected", "is locked"),
+    ("library list", "iTunes_Control/iTunes/iTunesPrefs is not on the iPhone", "No computer has put music on"),
     ("push", "connection reset by peer", "goes on where it was"),
     ("push", "the moon is in the way", "the moon is in the way"),
 ])

@@ -72,6 +72,8 @@ const ways = {
       tick = el('input', { type: 'checkbox', onchange: () => { yes.textContent = tick.checked ? `${word} and delete ${songs(s.leaving.length)}` : word; } });
       parts.push(el('label', {}, tick, el('span', {}, `Also delete from the iPhone: ${s.leaving.join(', ')}`)));
     }
+    if (s.beside) parts.push(el('p', {}, `Does ${s.beside} sync music onto this iPhone too? Its next sync can delete the songs you send from here. `,
+      el('a', { href: '/iphone#g-direct' }, 'What to do first'), '.'));
     parts.push(actions(yes, act('Cancel', close)));
     return [s.change === 'new' ? `Send “${s.name}” to ${s.phone}?` : `Update “${s.name}” on ${s.phone}?`, ...parts];
   },

@@ -51,10 +51,17 @@ _NOT_FOUND = ("No iPhone found. Plug it into the computer Multi-MP3 runs on and 
               + (" This needs Apple Devices or iTunes on that computer." if sys.platform == "win32" else ""))
 NO_SERVICE = ("This computer has nothing to talk to an iPhone with yet. Get Apple’s free app “Apple Devices” from the "
                "Microsoft Store, open it with the iPhone plugged in, and try again.")
+# The program of Apple's that puts music on a phone here. rustunes keeps the library number it finds on the phone, so
+# that program takes the phone for its own, and its next sync can delete what we sent (#389: read in the code of Apple
+# Devices, and seen there once; not tried with the Finder)
+APPLES_OWN = "the Finder" if sys.platform == "darwin" else "Apple Devices"
+_NEVER = ("No computer has put music on this iPhone yet, and Multi-MP3 can’t be the first. Sync some music onto it "
+          f"once with {APPLES_OWN}, then try again.")
 # What rustunes says, in the words of somebody with a phone and a cable. The first that fits
 _LOCKED = "The iPhone is locked. Unlock it, keep its screen on, and try again."
 _NO_TRUST = "The iPhone doesn’t trust this computer yet. Unlock it, tap Trust, and try again."
 _WHY = (
+    (r"itunesprefs is not on|rustunes init", _NEVER),
     (r"no iphone|no paired iphone|no device", _NOT_FOUND),
     (r"pairing|not paired|trust", _NO_TRUST),
     (r"locked|passcode|went to sleep", _LOCKED),
@@ -345,7 +352,8 @@ class IPhone:
             phone, called = phones[0]
             free = self._free(phone)
             library = _library(phone)
-            plan = OnPhone(output_dir, phone).plan(st, library)
+            record = OnPhone(output_dir, phone)
+            plan = record.plan(st, library)
             if not plan.songs:
                 raise PhoneError("No song of this playlist is downloaded yet, so there is nothing to send.")
             too_big = [s for s in plan.send + plan.replace if s.size > MAX_SIZE]
@@ -362,6 +370,7 @@ class IPhone:
                       out=[library.songs[i].title for i in plan.taken_out if i in library.songs],
                       leaving=[library.songs[i].title for i in leaving], kept=len(plan.kept),
                       too_big=_titles(too_big), size=plan.size, free=free,
+                      beside="" if record.playlists else APPLES_OWN,      # nothing of ours is on it (any more)
                       fits=free is None or not plan.size or plan.size + _SPARE <= free)
 
         self._start(work, **where, state="looking")

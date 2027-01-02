@@ -327,6 +327,7 @@
   <div class="sys-block" id="music-app" hidden>
     <h2>Music app</h2>
     <p>After each run, put the new songs into the playlist of the same name in Apple’s Music app. When your iPhone syncs with this Mac, they go along. Music keeps a copy of its own of every song, so they take up their space twice.</p>
+    {% if direct %}<p><strong>Send to iPhone</strong>, on a playlist’s page, doesn’t need this. Use one of the two: <a href="/iphone?from=mac">both ways onto your iPhone</a>.</p>{% endif %}
     <div class="sys-actions">
       <button id="btn-music-app" class="btn" type="button"></button>
       <span id="music-app-result" class="result" role="status"></span>
