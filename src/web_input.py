@@ -97,6 +97,18 @@ class Group(BaseModel):
     playlists: list[Target] = Field(max_length=MAX_ENTRIES)
 
 
+class Combination(BaseModel):
+    """Playlists that become one, in this order (#387). `was`: the name it had, for one that is there already."""
+    name: str = Field(max_length=100)
+    was: str | None = Field(None, max_length=MAX_LINE)
+    playlists: list[Target] = Field(max_length=MAX_ENTRIES)
+
+
+class Together(BaseModel):
+    """Playlists to count before they are combined."""
+    playlists: list[Target] = Field(max_length=MAX_ENTRIES)
+
+
 class Targets(BaseModel):
     """Which playlists. None at all means every one, so a misspelled name mustn't pass for that."""
     model_config = ConfigDict(extra="forbid")
@@ -182,6 +194,29 @@ class CookieFile(BaseModel):
 
 class PickPlace(BaseModel):
     what: Literal["library", "links"]
+
+
+class PhoneLook(BaseModel):
+    """The playlist to put on the iPhone, by its folder (#384)."""
+    folder: str = Field(max_length=MAX_LINE)
+
+
+class PhoneSend(BaseModel):
+    """What a look at the iPhone found is to be done; `delete`: with the songs that left the playlist."""
+    look: str = Field(max_length=40)
+    delete: bool = False
+
+
+class PhoneSwitch(BaseModel):
+    """Is this iPhone updated by itself when it is plugged in (#390)?"""
+    id: str = Field(max_length=40)
+    on: bool
+
+
+class PhoneLeft(BaseModel):
+    """What is to happen to the songs on it that left their playlists meanwhile."""
+    id: str = Field(max_length=40)
+    delete: bool
 
 
 class Switch(BaseModel):

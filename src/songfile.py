@@ -9,6 +9,7 @@ all came through CopyTrans into Apple Music).
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import time
@@ -198,6 +199,46 @@ def seconds(path: Path) -> float | None:
         return None
 
 
+def audio_hash(path: Path) -> str:
+    """The same for two files with the same audio, whatever their tags and cover. All of it when the file
+    can't be made out, so a change is then always seen."""
+    size = path.stat().st_size
+    parts: list[tuple[int, int]] = []           # (from, to)
+    with path.open("rb") as f:
+        if _is_mp4(path):
+            at = 0
+            while at + 8 <= size:
+                f.seek(at)
+                head = f.read(16)
+                length, start = int.from_bytes(head[:4], "big"), 8
+                if length == 1:
+                    length, start = int.from_bytes(head[8:16], "big"), 16
+                end = size if length == 0 else at + length
+                if end < at + start or end > size:
+                    parts = []
+                    break
+                if head[4:8] == b"mdat":
+                    parts.append((at + start, end))
+                at = end
+        else:
+            head = f.read(10)
+            begin = 0
+            if head[:3] == b"ID3" and len(head) == 10:
+                begin = 10 + sum((b & 0x7F) << s for b, s in zip(head[6:], (21, 14, 7, 0), strict=True))
+            f.seek(max(0, size - 128))
+            end = size - 128 if f.read(3) == b"TAG" else size
+            if begin < end:
+                parts.append((begin, end))
+        said = hashlib.sha256()
+        for begin, end in parts or [(0, size)]:
+            f.seek(begin)
+            left = end - begin
+            while left > 0 and (some := f.read(min(left, 1 << 20))):
+                said.update(some)
+                left -= len(some)
+    return said.hexdigest()[:16]
+
+
 def tags_differ(path: Path, tags: dict[str, str]) -> bool:
     try:
         read = _reader(path)
@@ -212,6 +253,43 @@ def write_tags(path: Path, tags: dict[str, str]) -> None:
         _write_mp4(path, tags)
     else:
         _write_id3(path, tags)
+
+
+def read_cover(path: Path) -> bytes | None:
+    """The picture in this file. None when it has none, or can't be read."""
+    try:
+        if _is_mp4(path):
+            from mutagen.mp4 import MP4
+
+            atoms: Any = MP4(path).tags or {}
+            return bytes(atoms["covr"][0]) if atoms.get("covr") else None
+        from mutagen.id3 import ID3
+
+        pictures = ID3(path, translate=False).getall("APIC")
+        return bytes(pictures[0].data) if pictures else None
+    except Exception:
+        return None
+
+
+def write_cover(path: Path, picture: bytes) -> None:
+    """Make this JPEG or PNG the song's only picture, leaving every other tag alone."""
+    jpeg = picture.startswith(b"\xff\xd8\xff")
+    if _is_mp4(path):
+        from mutagen.mp4 import MP4, MP4Cover
+
+        mp4: Any = MP4(path)
+        if mp4.tags is None:
+            mp4.add_tags()
+        mp4.tags["covr"] = [MP4Cover(picture, MP4Cover.FORMAT_JPEG if jpeg else MP4Cover.FORMAT_PNG)]
+        mp4.save()
+        return
+    from mutagen.id3 import APIC
+
+    id3, version = _open_id3(path)
+    id3.delall("APIC")
+    # encoding 0 (Latin-1), the one every version of the tag has; 3: the front cover
+    id3.add(APIC(encoding=0, mime="image/jpeg" if jpeg else "image/png", type=3, desc="", data=picture))
+    id3.save(path, v2_version=version)
 
 
 def _write_mp4(path: Path, tags: dict[str, str]) -> None:
@@ -229,13 +307,13 @@ def _write_mp4(path: Path, tags: dict[str, str]) -> None:
     mp4.save()
 
 
-def _write_id3(path: Path, tags: dict[str, str]) -> None:
-    """Saved in the tag's own version. The library is ID3v2.3, which is what
+def _open_id3(path: Path) -> tuple[Any, int]:
+    """The tags, and the version to save them in: their own. The library is ID3v2.3, which is what
     iTunes writes, and iTunes puts its sort title (TSOT) in v2.3 tags too —
     but mutagen's v2.3 conversion strips TSOT as v2.4-only, so tags are read
     untranslated and written back as they came.
     """
-    from mutagen.id3 import ID3, TXXX, USLT, Frames, ID3NoHeaderError
+    from mutagen.id3 import ID3, ID3NoHeaderError
 
     try:
         id3 = ID3(path, translate=False)
@@ -244,6 +322,13 @@ def _write_id3(path: Path, tags: dict[str, str]) -> None:
             id3, version = ID3(path), 4      # v2.2 frames can't be written as v2.3
     except ID3NoHeaderError:
         id3, version = ID3(), 3
+    return id3, version
+
+
+def _write_id3(path: Path, tags: dict[str, str]) -> None:
+    from mutagen.id3 import TXXX, USLT, Frames
+
+    id3, version = _open_id3(path)
     for frame_id, value in tags.items():
         id3.delall(frame_id)
         if not value:

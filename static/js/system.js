@@ -31,6 +31,7 @@ async function loadSystem(check) {
   loadRemoved();
   loadSpace();
   loadMusicApp();
+  loadAutoPhone();
   loadKey();
 }
 // Where the songs and the links file are (#348). What was typed and not used yet stays when the tab is opened again
@@ -327,6 +328,67 @@ $('btn-music-app').addEventListener('click', async () => {
     if (on) _musicTimer = setTimeout(loadMusicApp, 500);
   } catch (e) { toast(e.message, 'bad'); }
 });
+// An iPhone that is updated when it is plugged in (#390): its switch, how it went, and the songs it asks about
+let _autoTimer = 0, _autoSeen = '';
+async function loadAutoPhone() {
+  clearTimeout(_autoTimer);
+  try {
+    const [about, now] = await Promise.all([api('/api/iphone/auto'), api('/api/iphone')]);
+    renderAutoPhone(about, now);
+    if (about.can && about.phones.length && !$('panel-system').hidden) _autoTimer = setTimeout(loadAutoPhone, 3000);
+  } catch (_) { _autoTimer = setTimeout(loadAutoPhone, 10000); }
+}
+function renderAutoPhone(a, now) {
+  $('auto-iphone').hidden = !a.can && !(a.why && a.phones.length);
+  const why = a.can ? a.phones.length ? '' : 'Send a playlist to your iPhone first, from the playlist’s page. Then its switch is here.' : a.why;
+  setText($('auto-iphone-why'), why);
+  $('auto-iphone-why').hidden = !why;
+  const busy = ['sending', 'deleting'].includes(now.state);
+  setText($('auto-iphone-now'), now.state === 'deleting' ? 'Deleting the songs from your iPhone…'
+    : now.by_itself ? `Updating your iPhone${now.name ? `: “${now.name}”, ${Math.min(now.done + 1, now.total)} of ${now.total}` : ''}…`
+      : now.state === 'deleted' ? `${plural(now.deleted.length, 'song')} deleted from your iPhone.`
+        : now.state === 'failed' && !now.folder ? now.error : a.waiting);
+  const seen = JSON.stringify([a.phones, a.can, busy]);
+  if (seen === _autoSeen) return;         // a pressed button would lose the keyboard
+  _autoSeen = seen;
+  const at = document.activeElement?.closest('#auto-iphones') ? document.activeElement.dataset.key : '';
+  $('auto-iphones').replaceChildren(...a.phones.map(p => autoPhone(p, a.can, busy)));
+  if (at) ($('auto-iphones').querySelector(`[data-key="${at}"]`) || $('auto-iphones').querySelector('input'))?.focus();
+}
+function autoPhone(p, can, busy) {
+  const li = mk('li'), row = mk('div', 'auto-phone'), flip = mk('label', 'switch'), box = mk('input'), text = mk('div');
+  const ask = async (path, body) => {
+    try { await api('/api/iphone' + path, { method: 'POST', body }); } catch (e) { toast(e.message, 'bad'); }
+    _autoSeen = '';
+    loadAutoPhone();
+  };
+  Object.assign(box, { type: 'checkbox', checked: p.on, disabled: !can, id: 'auto-' + p.id });
+  box.dataset.key = p.id;
+  box.addEventListener('change', () => ask('/auto', { id: p.id, on: box.checked }));
+  flip.append(box, mk('span'));
+  const name = mk('label', 'auto-name', `Update ${p.name} when it is plugged in`);
+  name.htmlFor = box.id;
+  text.append(name);
+  if (p.said) text.append(mk('p', p.failed ? 'result bad' : 'result', `${new Date(p.at * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}: ${p.said}`));
+  row.append(flip, text);
+  li.append(row);
+  if (p.left.length) {
+    const note = mk('div', 'notice notice-do'), some = p.left.length > 4 ? `${p.left.slice(0, 3).join(', ')} and ${p.left.length - 3} more` : p.left.join(', ');
+    note.append(icon('alert'), mk('span', '', `${plural(p.left.length, 'song')} left the playlists here and ${p.left.length === 1 ? 'is' : 'are'} still on ${p.name}: ${some}. Delete ${p.left.length === 1 ? 'it' : 'them'} there too?`));
+    const answers = mk('div', 'sys-actions');
+    for (const [words, cls, gone] of [['Keep', 'btn btn-sm btn-ghost', false], [`Delete ${plural(p.left.length, 'song')}`, 'btn btn-sm btn-ghost-danger', true]]) {
+      const b = mk('button', cls, words);
+      b.type = 'button';
+      b.disabled = !can || busy;
+      b.dataset.key = p.id + words;
+      b.addEventListener('click', () => ask('/left', { id: p.id, delete: gone }));
+      answers.append(b);
+    }
+    note.append(answers);
+    li.append(note);
+  }
+  return li;
+}
 // How much space everything uses (#310). A big library on a slow disk takes a while to count
 let _spaceTimer = 0;
 async function loadSpace(again) {

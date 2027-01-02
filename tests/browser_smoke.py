@@ -677,6 +677,31 @@ def the_player(page: Page, base: str, problems: Problems) -> None:
     page.unroute("**/api/files/**/download")
 
 
+def send_to_iphone(page: Page, base: str, problems: Problems, view: str) -> None:
+    """The panel of "Send to iPhone" (#384), with tests/fake_phone.py for a phone."""
+    problems.where = f"{view}, Send to iPhone"
+    page.goto(f"{base}/playlist/GYM%20ROTATION")
+    button, panel = page.locator("#to-iphone"), page.locator("#iphone")
+    first = button.inner_text() == "Send to iPhone"         # the next view finds the phone as this one left it
+    button.click()
+    panel.get_by_role("button", name="Send" if first else "Close", exact=True).wait_for()
+    big_enough(page, "#iphone button", 44, problems)
+    fits(page, problems)
+    if first:
+        if "free on the iPhone" not in panel.inner_text():
+            problems.add("it doesn't say how much is free")
+        panel.get_by_role("button", name="Send", exact=True).click()
+        panel.get_by_role("button", name="Stop").wait_for()
+        fits(page, problems)
+    panel.get_by_role("button", name="Close").wait_for(timeout=60_000)      # 82 songs, ten at a time
+    if button.inner_text() != "On your iPhone":
+        problems.add(f"after sending it the button says {button.inner_text()!r}")
+    panel.get_by_role("button", name="Close").click()
+    panel.wait_for(state="hidden")
+    if not button.evaluate("b => b === document.activeElement"):
+        problems.add("closing the panel loses the keyboard")
+
+
 def a_script_of_another_version(page: Page, base: str, problems: Problems) -> None:
     """The app was updated between the page and its script: both are loaded again, and only once (#312)."""
     def refuse(times: int, asked: list[str]) -> Callable[[Route], None]:
@@ -843,6 +868,61 @@ def group_of_playlists(page: Page, base: str, problems: Problems, view: str) -> 
     dialog.wait_for(state="hidden")
     if page.get_by_label("Show and download").is_visible():
         problems.add("a deleted group can still be chosen")
+
+
+def playlists_as_one(page: Page, base: str, problems: Problems, view: str) -> None:
+    """Three playlists become one row, move and switch as one, have a page together, and are taken apart (#387)."""
+    problems.where = f"{view}, combined playlists"
+    visit(page, f"{base}/#links", TABS["links"], problems)
+    before = page.request.get(f"{base}/api/links").json()
+    rows = page.locator(".link-row:visible")
+    first, button = rows.count(), page.locator("#btn-start-label").inner_text()
+    dialog = page.get_by_role("dialog", name="Combine playlists")
+    page.get_by_role("button", name="Combine", exact=True).press("Enter")
+    dialog.wait_for()
+    problems.on_purpose = "409"
+    page.keyboard.press("Enter")        # it opens at the name
+    dialog.get_by_text("Give it a name.").wait_for()
+    problems.on_purpose = ""
+    names = ["Lo-fi Study Mix", "Café Électrique", "GYM ROTATION"]
+    for name in names:
+        dialog.get_by_role("checkbox", name=re.compile(re.escape(name))).press("Space")
+    if (order := dialog.locator(".combine-nr:not(:empty)").all_inner_texts()) != ["2", "1", "3"]:
+        problems.add(f"ticked as 1, 2 and 3, the rows say {order}")
+    dialog.get_by_label("Name", exact=True).fill("Night Mix")
+    fits(page, problems)
+    big_enough(page, "#combine input[type=text], #combine .btn, #combine label:has(input)", 44, problems)
+    dialog.get_by_role("button", name="Combine 3 playlists").click()
+    dialog.wait_for(state="hidden")
+    if rows.count() != first - 2 or page.locator("#btn-start-label").inner_text() == button:
+        problems.add(f"three of {first} rows became one, and there are {rows.count()}")
+    page.get_by_role("button", name="Move “Night Mix”").press("Home")
+    page.wait_for_timeout(600)          # saved by then
+    links = [e["label"] for e in page.request.get(f"{base}/api/links").json()["entries"]]
+    if sorted(links[:3]) != sorted(names):
+        problems.add(f"moved to the top, links.txt begins with {links[:3]}")
+    page.get_by_role("button", name="Playlists in “Night Mix”").press("Enter")
+    fits(page, problems)
+    big_enough(page, ".link-inside .btn, .link-open", 44, problems)
+    visit(page, f"{base}/#library", TABS["library"], problems)
+    page.get_by_role("link", name="Night Mix").click()
+    page.locator(".song-from").first.wait_for()
+    if (heads := page.locator(".song-from h2").all_text_contents()) != [
+            "Lo-fi Study Mix, from YouTube", "Café Électrique, from Spotify", "GYM ROTATION, from SoundCloud"]:
+        problems.add(f"the headings on its page are {heads}")
+    if page.locator(".song-from .brand-svg").count() != 3:
+        problems.add("a heading has no logo")
+    fits(page, problems)
+    page.get_by_role("link", name="Combined from 3").click()
+    page.get_by_role("button", name="Take apart: Night Mix").click()
+    page.get_by_role("dialog", name="Take “Night Mix” apart?").get_by_role("button", name="Take apart").click()
+    page.locator(".link-row.combined").wait_for(state="detached")
+    while page.request.post(f"{base}/api/state/reset", data={"targets": []}).status == 409:
+        page.wait_for_timeout(500)      # the demo's songs are no songs, so their tags take a while
+    now = page.request.get(f"{base}/api/links").json()
+    page.request.put(f"{base}/api/links", data={"version": now["version"], "text": before["text"]})
+    page.reload()
+    page.locator(".link-row").first.wait_for()
 
 
 def several_at_once(page: Page, base: str, problems: Problems, view: str) -> None:
@@ -1100,6 +1180,32 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.get_by_role("button", name="Stop doing this").click()
     page.get_by_role("button", name="Do this from now on").wait_for()
     page.unroute("**/api/system/music-app")
+
+    problems.where = f"{view}, the iPhone that is updated by itself"     # (#390)
+    there = {"id": "iphone-1", "name": "Test iPhone", "on": False, "at": 1798850000, "said": "12 songs went over.",
+             "failed": False, "left": ["Slow Garden", "Paper Highway"]}
+    asked_phone = []
+
+    def auto_phone(route):
+        if route.request.method == "POST":
+            asked_phone.append(route.request.post_data_json)
+            there.update({"on": True} if "on" in asked_phone[-1] else {"left": []})
+        route.fulfill(json={"can": True, "why": "", "waiting": "", "phones": [there]})
+
+    page.route("**/api/iphone/auto", auto_phone)
+    page.route("**/api/iphone/left", auto_phone)
+    page.evaluate("loadAutoPhone()")
+    page.get_by_text("12 songs went over.").wait_for()
+    fits(page, problems)
+    page.get_by_text("Update Test iPhone when it is plugged in").click()
+    page.locator("#auto-iphones input:checked").wait_for()
+    page.get_by_role("button", name="Delete 2 songs").click()
+    page.get_by_text("Paper Highway").wait_for(state="detached")
+    if asked_phone != [{"id": "iphone-1", "on": True}, {"id": "iphone-1", "delete": True}]:
+        problems.add(f"the iPhone's switch asked for {asked_phone}")
+    page.unroute("**/api/iphone/auto")
+    page.unroute("**/api/iphone/left")
+    page.evaluate("loadAutoPhone()")
 
     problems.where = f"{view}, removed songs"
     visit(page, f"{base}/#system", TABS["system"], problems)
@@ -1366,6 +1472,7 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
 
     sort_and_filter(page, base, problems, view)
     group_of_playlists(page, base, problems, view)
+    playlists_as_one(page, base, problems, view)
     several_at_once(page, base, problems, view)
 
     problems.where = f"{view}, the failed tracks"
@@ -1737,6 +1844,20 @@ def large_text(p: Playwright, channel: str, base: str, problems: Problems) -> No
     browser.close()
 
 
+def fake_phone(folder: Path) -> dict[str, str]:
+    """An empty iPhone, and a program in rustunes' place that knows it."""
+    at, script = folder / "phone.json", ROOT / "tests" / "fake_phone.py"
+    at.write_text('{"songs": {}, "lists": {}, "slow": 0.05}', encoding="utf-8")
+    if os.name == "nt":
+        program = folder / "rustunes.cmd"
+        program.write_text(f'@"{sys.executable}" -X utf8 "{script}" %*\n', encoding="utf-8")
+    else:
+        program = folder / "rustunes"
+        program.write_text(f'#!/bin/sh\nexec "{sys.executable}" -X utf8 "{script}" "$@"\n', encoding="utf-8")
+        program.chmod(0o755)
+    return {"RUSTUNES_BIN": str(program), "FAKE_PHONE": str(at)}
+
+
 def serve(folder: Path) -> tuple[subprocess.Popen[bytes], str]:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -1745,6 +1866,7 @@ def serve(folder: Path) -> tuple[subprocess.Popen[bytes], str]:
     env = {**os.environ, "OUTPUT_DIR": str(folder / "downloads"), "LINKS_FILE": str(folder / "links.txt"),
            "NOTIFY_URL": "", "WEB_USERNAME": "", "WEB_PASSWORD": "", "ALLOWED_HOSTS": "",
            "UPDATE_CHECK": "0"}
+    env |= fake_phone(folder)
     server = subprocess.Popen([sys.executable, "-X", "utf8", "-m", "uvicorn", "web_app:app", "--host", "127.0.0.1",
                                "--port", str(port), "--log-level", "warning"], cwd=ROOT, env=env)
     base = f"http://127.0.0.1:{port}"
@@ -1786,6 +1908,7 @@ def main() -> int:
                     try:
                         look_around(page, base, problems, view)
                         listen(page, base, problems, view)
+                        send_to_iphone(page, base, problems, view)
                         for computer in ("windows", "mac"):
                             problems.where = f"{view}, onto the iPhone from {computer}"
                             visit(page, f"{base}/iphone?from={computer}", "#main", problems)

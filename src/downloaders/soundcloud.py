@@ -11,11 +11,17 @@ from urllib.parse import quote
 
 import yt_dlp
 
-from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine
+from src.downloaders.ytdlp_engine import EngineProfile, YtDlpEngine, to_look_up
 from src.layout import cache_file
 from src.ratelimit import AdaptiveRateLimiter
 from src.settings import Audio, Lane, read_env
 from src.utils import BROWSER_UA
+
+
+def _own_cover(track: dict[str, Any]) -> str:
+    """Where the song's cover is, in a size worth having: SoundCloud gives the address of a 100 px one. "" when
+    it has none. SoundCloud then shows the uploader's portrait, which isn't the song's."""
+    return str(track.get("artwork_url") or "").replace("-large.", "-t500x500.")
 
 
 class SoundCloudDownloader:
@@ -115,10 +121,10 @@ class SoundCloudDownloader:
         The same lookup records each track's length: it's what tells the right
         YouTube upload from a same-named song when SoundCloud won't serve one
         (DRM — see YtDlpEngine._from_youtube). Records from before that get it
-        once, on their next run.
+        once, on their next run. And where its cover is, for a file that comes from
+        YouTube (#396): of older records only the songs that did are asked about.
         """
-        missing = [t for t in tracks if (not t.get("title") or t.get("duration_ms") is None)
-                   and str(t.get("id") or "").isdigit()]
+        missing = [t for t in tracks if to_look_up(t) and str(t.get("id") or "").isdigit()]
         if not missing:
             return
         client_id = self._client_id()
@@ -157,7 +163,9 @@ class SoundCloudDownloader:
             for t in chunk:
                 d = by_id.get(str(t["id"]))
                 # 0: asked, and SoundCloud didn't say (deleted, private) — don't ask every run.
-                t["duration_ms"] = int((d or {}).get("full_duration") or (d or {}).get("duration") or 0)
+                t["duration_ms"] = int((d or {}).get("full_duration") or (d or {}).get("duration")
+                                       or t.get("duration_ms") or 0)
+                t["cover_url"] = _own_cover(d or {}) or t.get("cover_url") or ""
                 if not d or t.get("title"):
                     continue
                 t["title"] = d.get("title") or ""

@@ -52,7 +52,8 @@ def test_the_page_doesnt_wait_for_a_slow_disk(library, monkeypatch):
     assert look.look(library, again=True)["counting"] and look._counting is counting        # once, not for every look
     go.set()
     counting.join(10)
-    assert look.look(library) == {"sizes": real(library), "counting": False, "free": look.look(library)["free"]}
+    after = look.look(library)          # not its free space: on a Mac something else wrote 4 KB between two looks
+    assert after["sizes"] == real(library) and after["counting"] is False
 
 
 def test_it_is_kept_until_something_is_deleted(library):

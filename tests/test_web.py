@@ -602,6 +602,17 @@ def test_the_page_about_the_iphone_opens_on_the_right_computer(client, monkeypat
     assert 'href="/iphone"' in client.get("/").text
 
 
+def test_the_page_about_the_iphone_says_what_apples_own_way_does_to_it(client, monkeypatch):
+    """A later sync by Apple's program can delete what was sent straight to the phone (#389)."""
+    assert "sync music onto this iPhone?" not in client.get("/iphone?from=mac").text     # no button, nothing to warn of
+    monkeypatch.setattr(web_app.iphone, "available", lambda: True)
+    for computer, program in (("mac", "the Finder"), ("windows", "Apple Devices")):
+        page = client.get(f"/iphone?from={computer}").text
+        assert f"Does {program} sync music onto this iPhone?" in page
+        assert ("accessory may connect" in page) == (computer == "mac")
+    assert "both ways onto your iPhone" in client.get("/").text
+
+
 def test_the_page_has_words_for_every_way_a_run_ends():
     page = (web_app.static_dir / "js" / "common.js").read_text(encoding="utf-8")
     table = page[page.index("const STATES = {"):]

@@ -66,7 +66,7 @@ def test_a_set_up_that_exists_keeps_its_folder():
 
 def test_what_is_fetched_is_pinned():
     urls, sums = re.findall(r'Url = "(.+?)"', SETUP), re.findall(r'Sha256 = "([0-9a-f]{64})"', SETUP)
-    assert len(urls) == len(sums) == 3 and all(u.startswith("https://github.com/") and "latest" not in u for u in urls)
+    assert len(urls) == len(sums) == 4 and all(u.startswith("https://github.com/") and "latest" not in u for u in urls)
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     version = re.search(r'UV_VERSION: "(.+?)"', ci)
     assert version and f"/uv/releases/download/{version[1]}/" in SETUP

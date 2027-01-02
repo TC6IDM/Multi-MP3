@@ -5,6 +5,8 @@ It runs until its standard input closes. That is how the tray icon asks it to qu
 closes by itself when the icon is gone, whatever ended it. Either way it stops as
 it does on Ctrl-C: a running download gets its Stop and is waited for.
 
+With --notices it prints a line for each message that belongs by the clock (#390), and who started it shows it.
+
 With --updates it can also end by itself, with updater.EXIT_CODE: a newer version is there, and
 who started it puts it in place (#336).
 """
@@ -12,6 +14,7 @@ who started it puts it in place (#336).
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import logging.handlers
 import os
@@ -93,12 +96,19 @@ def log_to(path: Path) -> None:
     logging.getLogger("uvicorn").propagate = True
 
 
+def notice(title: str, text: str) -> None:
+    """One line of JSON, in ASCII: Windows reads a program's output in a code page of its own."""
+    with suppress(OSError, ValueError):     # nobody reads it any more
+        print(json.dumps({"title": title, "text": text}), flush=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="The web page, for the tray icon")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--open-songs", action="store_true", help="Only open the songs' folder, and stop")
     parser.add_argument("--updates", action="store_true", help="Who starts this can put a newer version in place")
+    parser.add_argument("--notices", action="store_true", help="Who starts this shows the lines it prints")
     args = parser.parse_args()
 
     import web_app
@@ -117,6 +127,8 @@ def main() -> None:
                             access_log=False)
     log_to(web_file(web_app.DEFAULT_OUTPUT, LOG))
     web_app.on_move = lambda: log_to(web_file(web_app.DEFAULT_OUTPUT, LOG))
+    if args.notices:
+        web_app.by_itself.tell = notice
     server = uvicorn.Server(config)
     threading.Thread(target=_quit_with_input, args=(server, _own_input()), name="quit", daemon=True).start()
     leaving = threading.Event()

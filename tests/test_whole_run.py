@@ -14,10 +14,12 @@ from urllib.parse import quote
 import pytest
 
 from src import loudness, maintenance
+from src.combining import delete, save
 from src.coordinator import Coordinator
 from src.downloaders.ytdlp_engine import YtDlpEngine
 from src.models import CODE_OK
 from src.songfile import read_tag
+from src.state import StateStore, playlist_key
 from src.tui import DownloadProgress
 
 GYM = "https://www.youtube.com/playlist?list=PLgym"
@@ -128,3 +130,42 @@ def test_a_run_and_then_one_with_nothing_to_do(tmp_path, service):
     assert service.asked == [] and len([n for n in now if n.endswith(".m4a")]) == 5
     assert {n for n in now if n.startswith("Gym/")} == {"Gym/(0001) Jóga.m4a", "Gym/(0002) First Song.m4a"}
     assert [n for n in now if n.startswith("_removed/Gym/")] == ["_removed/Gym/(0002) Second Song.m4a"]
+
+
+@pytest.mark.ffmpeg
+def test_two_playlists_combined_from_the_first_run_on(tmp_path, service):
+    """One folder, one numbering, one .m3u8 (#386), and then two playlists again."""
+    songs = tmp_path / "songs"
+    both = [("youtube", playlist_key("youtube", link)) for link in (GYM, CAR)]
+    service.playlists[GYM] = ("Gym", ["one", "two"])
+    save(StateStore(songs), "Drive", None, both)
+    assert _run(tmp_path) == CODE_OK
+    first = _library(tmp_path)
+    drive = ["Drive/(0001) First Song.m4a", "Drive/(0002) Second Song.m4a", "Drive/(0003) Jóga.m4a"]
+    assert sorted(first) == ["Drive.m3u8", *drive]
+    assert sorted(set(service.asked)) == ["one", "three", "two"]
+    for number, name in enumerate(drive, 1):
+        title = name.split(") ")[1][:-4]
+        assert read_tag(songs / name, "TSOT") == f"({number:04d}) {title}"
+        assert read_tag(songs / name, "TALB") == "Drive" and read_tag(songs / name, "TRCK").startswith(str(number))
+    assert [line for line in (songs / "Drive.m3u8").read_text(encoding="utf-8").splitlines() if line[0] != "#"] == drive
+
+    service.asked.clear()
+    assert _run(tmp_path) == CODE_OK
+    assert service.asked == [] and _library(tmp_path) == first
+
+    # A song leaves one of them: the other's move up, and only that one goes to _removed/
+    service.playlists[GYM] = ("Gym", ["one"])
+    assert _run(tmp_path) == CODE_OK
+    assert sorted(n for n in _library(tmp_path) if n.endswith(".m4a")) == [
+        "Drive/(0001) First Song.m4a", "Drive/(0002) Jóga.m4a", "_removed/Gym/(0002) Second Song.m4a"]
+    assert read_tag(songs / "Drive" / "(0002) Jóga.m4a", "TSOT") == "(0002) Jóga"
+
+    delete(StateStore(songs), "Drive")
+    assert _run(tmp_path) == CODE_OK
+    assert service.asked == []
+    now = [n for n in _library(tmp_path) if n.endswith(".m4a") and not n.startswith("_removed")]
+    car = next(n.split("/")[0] for n in now if n.startswith("Car"))
+    assert sorted(now) == [f"{car}/(0001) Jóga.m4a", f"{car}/(0002) First Song.m4a", "Gym/(0001) First Song.m4a"]
+    assert read_tag(songs / car / "(0001) Jóga.m4a", "TALB") == "Car: 2026"
+    assert read_tag(songs / car / "(0001) Jóga.m4a", "TSOT") == "(0001) Jóga"

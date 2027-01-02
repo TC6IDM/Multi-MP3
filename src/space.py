@@ -14,7 +14,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from src.layout import PARTIAL_DIR, REMOVED_DIR
+from src.layout import DOUBLES_DIR, PARTIAL_DIR, REMOVED_DIR
 
 KEEP = 600                  # seconds
 QUICK = 0.4                 # most libraries are counted by then, and the page needn't ask twice
@@ -64,7 +64,7 @@ def _part(name: str) -> str:
         return "removed"
     if name == PARTIAL_DIR:
         return "unfinished"
-    return "own" if name.startswith(".") else "songs"
+    return "own" if name.startswith(".") and name != DOUBLES_DIR else "songs"
 
 
 def count(folder: Path) -> dict[str, int]:

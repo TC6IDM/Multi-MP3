@@ -1,4 +1,5 @@
 {% from "_brand.html" import brand -%}
+{% from "_from.html" import heading -%}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -44,12 +45,25 @@
         <button class="btn" type="button" id="shuffle-all"><svg class="icon" aria-hidden="true"><use href="#i-shuffle"/></svg>Shuffle</button>
         {% endif %}
         {% if record and record.url %}
-        <button class="btn" type="button" id="resume" data-url="{{ record.url }}" data-provider="{{ record.provider }}"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>{{ "Check again" if record.gone_at else "Resume" if counts.failed or counts.pending else "Check for new" }}</button>
+        <button class="btn" type="button" id="resume" data-url="{{ record.url }}" data-provider="{{ record.providers|join(",") if combined else record.provider }}"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>{{ "Check again" if record.gone_at else "Resume" if counts.failed or counts.pending else "Check for new" }}</button>
+        {% endif %}
+        {% if combined %}
+        <a class="btn" href="/?combined={{ combined.name|urlencode }}#links">Combined from {{ combined.playlists|length }}</a>
+        {% endif %}
+        {% if iphone %}
+        <button class="btn" type="button" id="to-iphone" aria-controls="iphone" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg><span>{{ {"same": "On your iPhone", "changed": "Update on iPhone"}.get(on_iphone, "Send to iPhone") }}</span></button>
         {% endif %}
       </div>
       {% endif %}
     </div>
   </div>
+
+  {% if iphone %}
+  <section id="iphone" class="phone-panel" aria-labelledby="iphone-title" hidden>
+    <h2 id="iphone-title" role="status"></h2>
+    <div id="iphone-body"></div>
+  </section>
+  {% endif %}
 
   {% if songs %}
   {% set missing_n = songs|length - counts.done - counts.ignored %}
@@ -61,9 +75,10 @@
   {# The role is for VoiceOver, which takes a list without its numbers for no list at all #}
   <ol id="songs" role="list" data-folder="{{ folder }}" style="list-style:none;margin:0;padding:0">
     {% for song in songs %}
+    {{ heading(headings.get(loop.index0, [])) }}
     {% if not song.path %}
     {% set ignored = song.status == "ignored" %}
-    <li class="song missing{{ " ignored" if ignored }}"{{ "" if ignored else " data-missing" }} data-provider="{{ song.provider }}" data-key="{{ song.key }}">
+    <li class="song missing{{ " ignored" if ignored }}"{{ "" if ignored else " data-missing" }} data-provider="{{ song.provider }}" data-key="{{ song.key }}" data-folder="{{ song.folder }}">
       <span class="song-state {{ song.status }}"><svg class="icon" aria-hidden="true"><use href="#i-{{ {"failed": "alert", "unavailable": "ban", "ignored": "ban"}.get(song.status, "clock") }}"/></svg></span>
       <span class="song-num num">{{ song.number if song.number is not none else "" }}</span>
       <span class="song-main"><span class="song-title" title="{{ song.title }}">{{ song.title }}</span><span class="why">{{ song.artist ~ " · " if song.artist }}{{ song.why }}</span></span>
@@ -80,7 +95,7 @@
       </div>
     </li>
     {% else %}
-    <li class="song" data-file="/api/files/{{ song.path|urlencode }}"{{ " data-youtube" if song.found }}{% if song.key %} data-provider="{{ song.provider }}" data-key="{{ song.key }}"{% endif %}>
+    <li class="song" data-file="/api/files/{{ song.path|urlencode }}"{{ " data-youtube" if song.found }}{% if song.key %} data-provider="{{ song.provider }}" data-key="{{ song.key }}" data-folder="{{ song.folder }}"{% endif %}>
       <button class="icon-btn" type="button" aria-label="Play {{ song.title }}"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button>
       <span class="song-num num">{{ song.number if song.number is not none else "" }}</span>
       <span class="song-main"><span class="song-title" title="{{ song.title }}">{{ song.title }}</span>{% if song.found %}<span class="song-tag">From YouTube</span>{% endif %}</span>
@@ -104,6 +119,7 @@
     </li>
     {% endif %}
     {% endfor %}
+    {{ heading(headings.get(songs|length, [])) }}
   </ol>
   {% elif not missing %}
   <p class="empty">No songs in this folder yet.</p>
@@ -141,7 +157,13 @@
   </div>
 </div>
 
+{% if combined %}
+<script src="{{ own('js/helpers.js') }}" nonce="{{ nonce }}"></script>
+{% endif %}
 <script src="{{ own('js/playlist.js') }}" nonce="{{ nonce }}"></script>
+{% if iphone %}
+<script src="{{ own('js/iphone.js') }}" nonce="{{ nonce }}"></script>
+{% endif %}
 {% endif %}
 </body>
 </html>

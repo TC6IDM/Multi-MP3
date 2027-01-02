@@ -15,7 +15,7 @@ after an update, or when it was interrupted: what is there already is kept.
 #>
 param(
     [string]$Music,
-    [switch]$ToolsOnly,         # only what is missing of uv, ffmpeg and fpcalc: the app is installed another way
+    [switch]$ToolsOnly,         # only what is missing of uv, ffmpeg, fpcalc and rustunes: the app is installed another way
     [switch]$Pause              # keep the window open when it fails, so that it can be read
 )
 
@@ -41,6 +41,14 @@ $fpcalc = @{
     Sha256 = "b74369726676670af3ab0eadff45f960cf969fdf4a87a971ba37eaf8d530e874"
 }
 
+# Talks to an iPhone (src/iphone.py): our fork, built by GitHub from one commit, with its licences and the two
+# Cygwin DLLs it runs on. Another version of it only reaches people when these lines change
+$rustunes = @{
+    Name = "rustunes"; Files = @("rustunes.exe"); Folder = $true; Size = "15 MB"
+    Url = "https://github.com/TC6IDM/rustunes/releases/download/multi-mp3-3/rustunes-x86_64-windows.zip"
+    Sha256 = "7e857c1ee454d4674a00cd424de9eeeb631ebe0b8d4bb03ce312d2aaa671547c"
+}
+
 function Get-Tool($tool) {
     $note = Join-Path $tools "$($tool.Name).sha256"
     if ((Test-Path $note) -and (Get-Content $note) -eq $tool.Sha256) { return }
@@ -53,6 +61,14 @@ function Get-Tool($tool) {
         throw "The download of $($tool.Name) isn't the file it should be, so it wasn't used. Try again later."
     }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
+    if ($tool.Folder) {
+        $folder = Join-Path $tools $tool.Name
+        Remove-Item $folder -Recurse -Force -ErrorAction SilentlyContinue
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip, $folder)
+        Remove-Item $zip
+        Set-Content $note $tool.Sha256
+        return
+    }
     $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     try {
         foreach ($file in $tool.Files) {
@@ -86,7 +102,7 @@ try {
 
     New-Item -ItemType Directory -Force $tools | Out-Null
     [Net.ServicePointManager]::SecurityProtocol = "Tls12"
-    foreach ($tool in $uv, $ffmpeg, $fpcalc) {
+    foreach ($tool in $uv, $ffmpeg, $fpcalc, $rustunes) {
         # An app set up by hand mostly has them already
         if ($ToolsOnly -and (Get-Command $tool.Files[0] -ErrorAction SilentlyContinue)) { continue }
         Get-Tool $tool

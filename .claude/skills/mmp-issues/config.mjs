@@ -43,10 +43,11 @@ export const LOCALES_SKILL = false;                             // true: the tra
 // What a finished issue's commit must pass: `sprint.mjs finish` runs each check whose `paths` (a pattern;
 // none = always) match a changed file, and refuses while one fails. Keep them short: minutes, not the full suite.
 //   [{ name: 'unit tests', paths: String.raw`^src/`, run: 'npm test', minutes: 10 }]
+// Not the tests: all of them run on GitHub with the PR, never here (the owner, 2027-01-02: "we're running tests way too
+// often and it's taking up so much time especially when my phone is connected to my pc").
 // Windows paths: the sprint runs these through cmd.exe, in the checkout that has the .venv.
 const PY_FILES = String.raw`\.py$|^pyproject\.toml$|^uv\.lock$`;
 export const CHECKS = [
-  { name: 'tests', paths: String.raw`\.py$|^pyproject\.toml$|^uv\.lock$|^templates/|^static/`, run: String.raw`.venv\Scripts\python scripts/check.py tests`, minutes: 5 },
   { name: 'ruff', paths: PY_FILES, run: String.raw`.venv\Scripts\python scripts/check.py lint`, minutes: 2 },
   { name: 'mypy', paths: PY_FILES, run: String.raw`.venv\Scripts\python scripts/check.py types`, minutes: 5 },
 ];

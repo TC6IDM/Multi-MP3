@@ -13,7 +13,17 @@ const barsMoved = new ResizeObserver(() => {
 barsMoved.observe(document.querySelector('.topbar'));
 barsMoved.observe($('run-bar'));
 
-loadLinks();
+const opened = new URLSearchParams(location.search).get('combined');      // from that playlist's page (#387)
+if (opened) history.replaceState(null, '', '/#links');
+loadLinks().then(() => {
+  if (!opened || !combined.some(c => c.name === opened)) return;
+  openCombined = opened;
+  renderLinks();
+  const button = $('link-list').querySelector('.link-open[aria-expanded="true"]');
+  if (!button) return;                // none of its playlists is in links.txt any more
+  button.focus();
+  button.closest('.link-row').scrollIntoView({ block: 'center' });
+});
 // "Check for Updates" in the menu of the app's icon
 if (new URLSearchParams(location.search).has('updates')) {
   history.replaceState(null, '', '/#system');

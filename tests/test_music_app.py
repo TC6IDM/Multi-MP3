@@ -1,5 +1,6 @@
 """New songs go into Apple's Music app (#338), with a made-up Music. mac/try.sh asks the real one."""
 
+import logging
 import shutil
 import subprocess
 
@@ -7,7 +8,7 @@ import pytest
 from starlette.testclient import TestClient
 
 import web_app
-from src import music_app
+from src import combining, music_app
 from src.music_app import MusicApp
 from src.state import DONE, StateStore
 from tests.test_folders import YT, record
@@ -76,6 +77,23 @@ def test_each_song_goes_in_once_and_in_order(tmp_path, music):
     music.asked.clear()
     app.sync(tmp_path)
     assert not music.asked and app.about(tmp_path)["said"] == "Music has every song."
+
+
+def test_combined_playlists_are_one_there_too(tmp_path, music):
+    """And under another name they go on with the playlist they have (#387)."""
+    its = [("youtube", record(tmp_path, YT + x, songs, folder=x, prefix=x).key)
+           for x, songs in (("A", ["Zebra"]), ("B", ["Apple", "Mango"]))]
+    store, log = StateStore(tmp_path), logging.getLogger("test")
+    combining.save(store, "Night Mix", None, its)
+    combining.settle(store, log)
+    app = app_on(tmp_path)
+    app.sync(tmp_path)
+    assert [name for name, _ in music.playlists.values()] == ["Night Mix"]
+    assert music.names() == ["Zebra", "Apple", "Mango"]
+    combining.save(store, "Late Mix", "Night Mix", its)
+    combining.settle(store, log)
+    app.sync(tmp_path)
+    assert len(music.playlists) == 1 and music.names() == ["Zebra", "Apple", "Mango"]
 
 
 def test_what_somebody_deletes_in_music_stays_away(tmp_path, music):

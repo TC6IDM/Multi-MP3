@@ -5,7 +5,7 @@
 # interrupted: what is there already is kept.
 #   ./setup.sh [--music FOLDER] [--tools-only]
 # --music: where the songs go, if there is no .env yet. Otherwise ~/Music/Multi-MP3
-# --tools-only: only what is missing of uv, ffmpeg and fpcalc
+# --tools-only: only what is missing of uv, ffmpeg, fpcalc and rustunes
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -35,19 +35,25 @@ FFMPEG=https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v8.1.3-2
 FPCALC=https://github.com/acoustid/chromaprint/releases/download/v1.6.2
 FPCALC_URL=$FPCALC/chromaprint-fpcalc-1.6.2-macos-universal.tar.gz
 FPCALC_SHA256=53d9368f96017fb288d74f6ed4d928f7bbbfb2ff81e69b4ef67b6ceeb217d9b2
+# Talks to an iPhone (src/iphone.py): our fork, built by GitHub from one commit, with its licences
+RUSTUNES=https://github.com/TC6IDM/rustunes/releases/download/multi-mp3-3
 if [ "$CHIP" = arm64 ]; then
   UV_URL=$UV/uv-aarch64-apple-darwin.tar.gz
   UV_SHA256=9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1
   FFMPEG_URL=$FFMPEG/jellyfin-ffmpeg_8.1.3-2_portable_macarm64-gpl.tar.xz
   FFMPEG_SHA256=d898cc819e7c4e9219d6410ddbdaada0838f14bec6ff89e283639915394cb43f
+  RUSTUNES_URL=$RUSTUNES/rustunes-aarch64-apple-darwin.tar.gz
+  RUSTUNES_SHA256=84998b1c392790b3c08ba05803ccc0ad4712534e645565e16d68b1b641870fcd
 else
   UV_URL=$UV/uv-x86_64-apple-darwin.tar.gz
   UV_SHA256=07fdb9ee2c47f75a690aa112499a47795d16f4d4c6003e1fb039d129a7f75f45
   FFMPEG_URL=$FFMPEG/jellyfin-ffmpeg_8.1.3-2_portable_mac64-gpl.tar.xz
   FFMPEG_SHA256=d394180f1155f84857544a48a99869f5741ccc50c5a1f73d2797429a2b326448
+  RUSTUNES_URL=$RUSTUNES/rustunes-x86_64-apple-darwin.tar.gz
+  RUSTUNES_SHA256=c427d9ad7da56f82eb5104ee7234d9599a767dc0f5afc26fc31cef0939ad93f3
 fi
 
-# get_tool NAME URL SHA256 FILE...
+# get_tool NAME URL SHA256 FILE...     A name with / after it is the whole download, as a folder
 get_tool() {
   local name="$1" url="$2" sum="$3" file found
   shift 3
@@ -66,6 +72,12 @@ get_tool() {
     exit 1
   fi
   tar -xf .tools/unpacked/archive -C .tools/unpacked
+  if [ "$1" = "$name/" ]; then
+    rm -rf ".tools/$name" .tools/unpacked/archive
+    mv .tools/unpacked ".tools/$name"
+    echo "$sum" > ".tools/$name.sha256"
+    return
+  fi
   for file in "$@"; do
     found="$(find .tools/unpacked -type f -name "$file" | sed -n 1p)"
     if [ -z "$found" ]; then echo "There is no $file in the download of $name." >&2; exit 1; fi
@@ -87,6 +99,7 @@ mkdir -p .tools
 get_tool uv "$UV_URL" "$UV_SHA256" uv
 get_tool ffmpeg "$FFMPEG_URL" "$FFMPEG_SHA256" ffmpeg ffprobe
 get_tool fpcalc "$FPCALC_URL" "$FPCALC_SHA256" fpcalc
+get_tool rustunes "$RUSTUNES_URL" "$RUSTUNES_SHA256" rustunes/
 if [ -n "$TOOLS_ONLY" ]; then
   echo "The app has its tools now. Restart it if it runs."
   exit 0

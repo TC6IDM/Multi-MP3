@@ -300,6 +300,32 @@ def test_one_playlist_under_two_links_is_downloaded_once(tmp_path):
     assert sorted(fake.calls) == ["1", "2", "3", "4"]
 
 
+def _seen(name, width):
+    return {"url": f"https://i.ytimg.com/{name}", "width": width}
+
+
+def test_the_record_keeps_where_youtube_has_a_videos_picture(tmp_path):
+    st = StateStore(tmp_path).open("youtube", "https://www.youtube.com/playlist?list=PL1")
+
+    def read(*thumbnails, **more):
+        video = {"id": "v1", "title": "T", "thumbnails": thumbnails, **more}
+        st.sync_tracks(YtDlpEngine._read_tracks({"entries": [video]}, st))
+        return st.track("v1").get("cover_url")
+    assert read(_seen("img/no_thumbnail.jpg", 120)) is None
+    biggest = _seen("vi/v1/hq720.jpg?sqp=a", 720)
+    assert read(_seen("vi/v1/hqdefault.jpg", 336), biggest, _seen("vi_webp/v1/max.webp", 1920),
+                {"url": "https://i.ytimg.com/vi/v1/a-guess.jpg"}) == biggest["url"]
+    # Gone since: what it had still counts
+    assert read(_seen("img/no_thumbnail.jpg", 120), title="[Deleted video]") == biggest["url"]
+
+
+def test_soundclouds_covers_come_with_its_titles_only(tmp_path):
+    st = StateStore(tmp_path).open("soundcloud", LINK)
+    [t] = YtDlpEngine._read_tracks({"entries": [{"id": "1", "title": "T", "thumbnails": [
+        {"url": "https://i1.sndcdn.com/avatars-x-t500x500.jpg", "width": 500}]}]}, st)
+    assert t["cover_url"] is None
+
+
 def test_a_slow_cover_doesnt_hold_up_the_songs(tmp_path, monkeypatch):
     fake = FakeYdl(tmp_path, {})
     engine, store = make_engine(tmp_path, fake)

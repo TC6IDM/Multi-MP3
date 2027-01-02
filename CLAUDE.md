@@ -30,6 +30,10 @@ own save path (`src/links.py`, which preserves comments and blank lines).
   they are short on time: `mac/build-linux.sh` then puts the Mac app together without a Mac (#354). Not said: the regular way.
   A feature that touches the system (icon, set-up, paths, scheduling) is built for all of them, or the PR
   says what one of them lacks.
+- **The full tests run on the PR only, never on this computer** (the owner, 2027-01-02: they took up too much time,
+  most of all with the iPhone plugged in). Here: the test files of what you changed, plus `check.py lint types`.
+  GitHub runs everything on each push to a PR: read that, and fix a red one before new work. The same goes for
+  our fork of rustunes. While the iPhone is plugged in, run nothing that isn't needed for the next step on it.
 - Comments explain *why*, usually with the incident that forced the code
   ("a 460-track playlist died at ~102"). Keep that style; don't strip the
   history out of existing comments when editing near them.
@@ -104,6 +108,7 @@ main.py / web_app.py
        leavers moved to _removed/ — on resolve, and for Spotify after reconcile
        Finisher (src/finisher.py): background pool writing tags + levelling volume
        (src/loudness.py); the run waits for it at the end
+       settle (src/combining.py): combined playlists' songs to their one folder, before and after the lanes
        health (src/health.py): per-provider failure rate → "update yt-dlp" advice
   progress → WebProgress → EventBus (replayable, seq-numbered) → SSE → index.html
   records  → StateStore (src/state.py)      downloads/.state/<provider>/*.json
@@ -124,9 +129,9 @@ main.py / web_app.py
 | `src/dedupe.py` | Done-track index across all records; copy + retag into another playlist. Spotify's songs also go into SoundCloud and YouTube playlists (`find_song`, #50; `spotify_id` on the track), never the other way. |
 | `src/naming.py` | Clean titles, `(0001) Song.mp3` names, tags: `plan_for` a track. A title or artist typed on the playlist page (#295, `Coordinator.rename_song`) is `my_title` / `my_artist` on the track, beside the source's: names and tags go by it (`song_for`), searches by the source's, and matching a file by either. |
 | `src/tidy.py` | A folder made to match its record: renames, `_removed/`, matching files to tracks. |
-| `src/finisher.py` | `finish_file` (tags, lyrics, volume in one rewrite) and the background `Finisher`. |
+| `src/finisher.py` | `finish_file` (tags, lyrics, cover, volume in one rewrite) and the background `Finisher`. A file that came from elsewhere (`match`, `spotify_id`) gets the cover its playlist's own service has (#396): `cover_url` on the track, and `cover` says which one is in the file. |
 | `src/playlist_file.py` | The `.m3u8` beside each playlist's folder, after tidy (#45). |
-| `src/layout.py` / `src/covers.py` | The names under `downloads/` (every other module asks it), and fetching a playlist's cover. |
+| `src/layout.py` / `src/covers.py` | The names under `downloads/` (every other module asks it), and fetching a cover: a playlist's (`save_cover`), a song's own (`song_cover`). |
 | `src/in_use.py` | Tells every other process that a run is writing here. Cleanup asks it, and the page, before it starts anything beside the daily sync (#15). |
 | `src/folders.py` | Which folder a playlist gets when another has its name (`claim_folder`), or when its name can't be a folder (`usable_folder`, #303). |
 | `src/songfile.py` | Which files count as songs (`.mp3`, `.m4a`), and reading/writing their tags in either container. |
@@ -147,6 +152,9 @@ main.py / web_app.py
 | `src/to_check.py` | The Library's "Check matches" (#42): a search that isn't sure keeps its best five on the track (`close`, from a score of 0.5 up); three are shown there, all five on Live (#356). "Use this" is `chosen`; "None of these" adds them to `not_these`, which `find` leaves out from then on. |
 | `src/playlist_page.py` | The rows of a playlist's page (#206): the files in its folder, with the names and places its record has for them. |
 | `src/listening.py` | Every playlist with the songs that are there (#327), for the page that plays them: the playlist page's own rows, no song file read. |
+| `src/combined.py` | Which playlists are combined into one (#386), in `.web/combined.json`: a name, a folder nobody else has, and the playlists in order. |
+| `src/combining.py` | Makes the files follow it: `settle`, before the lanes start and after them, never beside them. Each playlist keeps its own record, folder name and files; the record says `combined`, its songs `place` (the number in the combination, which `plan_for` goes by) or `double` (another one has it: the file waits in `.doubles/`, never deleted). New songs land in their playlist's own folder first. Renames only, written down in `.state/combining.json` before the first: a test cuts it off at every step. |
+| `src/combined_page.py` | What the pages say about them (#387): one row in Links and the Library, and one page with a heading for each playlist, whose own pages lead there. A song's row names its own playlist's folder, because two of one service can have the same song. `PuttingInOrder` makes the files follow a change at once: the page waits for the moves, and a run that starts meanwhile takes over the tags. |
 | `src/groups.py` | Groups of playlists (#292), in `.web/groups.json`. The page does the rest: Links shows one and its run bar sends that group's links. Links forgets which one was shown on a reload, so a forgotten group never leaves playlists out. |
 | `src/pins.py` | Pinned playlists (#291): at the top of the Library, and first in their service's lane (`Coordinator.process_all`). In `.web/pins.json`. |
 | `src/spreadsheet.py` | The Library's "Save as spreadsheet" (#296): every song on record as a CSV that Excel reads as UTF-8 and never as formulas. |
@@ -170,6 +178,9 @@ main.py / web_app.py
 | `src/new_version.py` | System's first block (#308): is a newer release out, and the titles of the PRs in it. Asks GitHub at most once a day, or when somebody presses "Check for updates" (#342), and a newer one is a button at the top right of every tab (#347, `showNewer` in `system.js`). The number only counts in an installed copy, where `installer.yml` writes it; a checkout asks git, Docker and other copies go by the date of their files. |
 | `src/updater.py` | The Windows and the Mac app update themselves (#336): the file of the newest release, checked against GitHub's SHA-256, when nobody has used the page for half an hour (`LastUse` in `src/desktop.py`) or from System's button. The server then ends with `EXIT_CODE`, and `tray.ps1 -Install` or `main.swift`'s `takeOver` puts it in place. On a Mac only the code in Application Support is replaced, never the app in Applications, which macOS guards: a change to `main.swift` itself reaches people only with a new .dmg by hand. |
 | `src/music_app.py` | On a Mac, new songs go into the playlist of the same name in Apple's Music app (#338), after a run from the page and off until switched on (`.web/music-app.json`). By AppleScript, so macOS asks once. It only adds: `given` holds what went in, and what a person deletes there never comes back. Windows has nothing like it: Apple's app there can't be scripted. |
+| `src/iphone.py` | The playlist page's "Send to iPhone" (#384): `look` says what would change, `send` does exactly that look. Drives rustunes, one run of it per step, songs in groups (#400: fifty, or 200 MB); Stop waits for the group in hand, because a transfer that is cut off has to be settled on the phone. YouTube's chapters and the number in the sort title go out of the copy that is sent. The playlist's cover goes along with every change of it (#397), square and as a JPEG; one that somebody put on it there stays, told apart by its number. A song is deleted there only when its better copy has arrived, or when the box that names it was ticked. Tested against a made-up phone in `tests/`. The program is our fork's release `multi-mp3-N`, which GitHub builds from one commit and `setup.ps1` and `setup.sh` fetch by its SHA-256 (#382): to bring a change in the fork to people, tag it there and change those lines. On Windows it runs on Cygwin's DLL, so paths go as `/c/…` and its folders are named for it (`tools.rustunes_env`); its record of each phone is in the user's own folder. Both installers' tries run it without a phone (`scripts/try_phone`). A later sync by Apple's own program (the Finder, Apple Devices) can delete what was sent, so the first look at a phone and `/iphone` say so, and neither ever says to press Sync there or to untick its music (#389). |
+| `src/on_phone.py` | Which songs and playlists are on an iPhone (#383), one record per phone, and what a second send has to change (`OnPhone.plan`). It counts only as far as the phone still lists the numbers in it; anything else is looked for there by title, artist and length before it is sent. CopyTrans sent a song once for each playlist, so a playlist keeps the copy it has. What a person added on the phone stays. Talks to no phone itself. |
+| `src/plugged_in.py` | System's "Update your iPhone" (#390): a thread asks Apple's service on this computer which iPhones are on a cable, every 10 s and only while a switch is on, and calls `IPhone.bring_up_to_date`. Nobody has seen what that would do, so it only adds songs and orders playlists: what left a playlist is kept in the phone's record (`left`) until somebody says delete or keep, a better file waits for a press, and a playlist with files missing here is left alone. It waits for a run and for CopyTrans. Its messages are lines of JSON on the server's output (`--notices`), which `tray.ps1` and `main.swift` show. |
 | `src/space.py` | System's "Space" (#310): the size of songs, `_removed/`, `.partial/` and the rest. Counted by a thread and kept 10 minutes; the page shows the last count meanwhile. |
 | `src/removed.py` | System's "Removed songs" (#141): what is in `_removed/`, and deleting what left over N days ago. A stray counts from the day it was first seen there (`.cache/removed-seen.json`), never from its file date. |
 | `src/maintenance.py` | Versions, one-click yt-dlp update (pip, or uv in uv-built envs), cleanup. |
@@ -188,7 +199,7 @@ main.py / web_app.py
 | `main.py` | The command line: a run, `--status` and `--reset`. |
 | `web_app.py` | REST + SSE + pages. User paths go through `_safe_path()`. Optional `BasicAuth` (pure ASGI). |
 | `templates/index.html` / `static/style.css` | The SPA's page and its single token-based stylesheet. |
-| `static/js/` | The page's scripts (vanilla JS, no build step), one per tab (#312): `helpers.js` (what Listen uses too), `common.js` (the tabs, the status at the top), `links.js`, `live.js` (`handleLiveEvent`), `pick.js` (Live's missing songs: first in the list, open to their matches), `library.js`, `history.js`, `system.js`, and `start.js`, which opens the page. Plain scripts that share their names and load in that order: at the top level a script can only use what an earlier one has. `playlist.js` is the playlist page's, and `listen.js` that of `/listen` (#328, `templates/listen.html`): one page whose views are hashes, so the music goes on; the drawings are in `design-archive/2026-12-27-listen/`. |
+| `static/js/` | The page's scripts (vanilla JS, no build step), one per tab (#312): `helpers.js` (what Listen uses too), `common.js` (the tabs, the status at the top), `links.js`, `live.js` (`handleLiveEvent`), `pick.js` (Live's missing songs: first in the list, open to their matches), `library.js`, `history.js`, `system.js`, and `start.js`, which opens the page. Plain scripts that share their names and load in that order: at the top level a script can only use what an earlier one has. `playlist.js` is the playlist page's, with `iphone.js` for its "Send to iPhone" panel, and `listen.js` that of `/listen` (#328, `templates/listen.html`): one page whose views are hashes, so the music goes on; the drawings are in `design-archive/2026-12-27-listen/`. |
 | `src/page_files.py` | Serves those and the stylesheet from memory, as they were at the start, under an address with their fingerprint (`{{ own('js/links.js') }}`): a page never runs with a script of another version. So a change to them needs a restart, like one to a template. |
 | `templates/iphone.html` | `/iphone` (#343): the guide's steps from the songs to the phone, for Windows and for a Mac, without a script. A test compares what it says to press with `docs/getting-started.md`: change both. |
 | `templates/_*.html` | What the pages share: the start of the head, the icon sprite, the brand mark. |
@@ -263,9 +274,12 @@ Committed direction, verified with the Impeccable and Hallmark audits
 downloads/
 ├── <Playlist>/(0001) Song.mp3          every provider (Spotify albums: track number)
 ├── <Playlist>.m3u8                     its songs in order, relative paths (ours only if it has our mark)
+├── .doubles/<Playlist>/                songs a combination has from another of its playlists (`src/combining.py`)
 ├── _removed/<Playlist>/                songs that left the source playlist
 ├── multi-mp3.log                       command-line runs, 2 MB and three older ones (was spotdl.log)
 ├── .state/liked-songs.json             the songs of Spotify's Liked Songs, from the file brought in (`src/liked.py`)
+├── .web/iphone.json                   which iPhones are updated when plugged in, and how that went (`src/plugged_in.py`)
+├── .state/iphone-<hash>.json           what is on that iPhone (`src/on_phone.py`); only a hash of the phone's number
 ├── .state/<provider>/<slug>-<hash>.json  progress records (.bak: before the last save; .corrupt-<time>: a damaged one, kept)
 ├── .archive/      legacy SoundCloud archives — imported into .state once
 ├── .cache/        soundcloud-client-id.txt, ratelimit-<provider>[-careful].json, yt-dlp/
@@ -273,7 +287,7 @@ downloads/
 ├── .metadata/     playlist JSON
 ├── .icons/        cover art (Spotify: first song's art; engine: playlist thumbnail)
 ├── .errors/       spotdl --save-errors files
-└── .web/          jobs.json, pins.json, groups.json, shortcut-key.json, links.txt.bak1-3 (before each save from the Links tab) + per-job input files (deleted when the job ends) + running-<id>.lock, one per run, so no other process cleans up after it (`src/in_use.py`)
+└── .web/          jobs.json, pins.json, groups.json, combined.json, shortcut-key.json, links.txt.bak1-3 (before each save from the Links tab) + per-job input files (deleted when the job ends) + running-<id>.lock, one per run, so no other process cleans up after it (`src/in_use.py`)
 ```
 
 Folder names must stay byte-identical to what earlier versions produced, or a
@@ -462,6 +476,7 @@ README's table is written by `scripts/settings_table.py`: a new variable goes th
 | `WEB_BIND` | 127.0.0.1 | Compose only: the address the web UI's port is published on; `0.0.0.0` = the network (#169) |
 | `ALLOWED_HOSTS` | — | Extra names the page may be opened under (`src/site_guard.py`) |
 | `SPOTDL_BIN` / `SPOTDL_PYTHON` | auto | spotdl executable / its venv's Python |
+| `RUSTUNES_BIN` | — | Our fork of rustunes, for "Send to iPhone" (`src/iphone.py`). Without it the one in `.tools/rustunes/`, once `_IN_THE_APPS` is on (#381) |
 | `CLIENTID` / `CLIENTSECRET` | — | Optional, passed to spotdl |
 | `SPOTIFY_WORKERS` / `SPOTIFY_THREADS` | 2 / 6 | Playlists at once / spotdl `--threads` |
 | `YOUTUBE_WORKERS` / `_RATE` / `_MAX_RATE` | 3 / 30 / 60 | Engine workers, start + max tracks/min |

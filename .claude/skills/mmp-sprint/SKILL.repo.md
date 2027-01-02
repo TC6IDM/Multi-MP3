@@ -24,8 +24,9 @@ run from it), so a fresh worktree needs `uv sync --extra web --extra dev` first.
 **Build and checks.**
 - Offline tests for every change, beside the module's others in `tests/`. Anything that touches the
   network is checked by hand, never in the suite.
-- `finish` runs pytest, ruff and mypy for what the commit touched (`CHECKS` in
-  `../mmp-issues/config.mjs`).
+- `finish` runs ruff and mypy for what the commit touched (`CHECKS` in
+  `../mmp-issues/config.mjs`). The full tests run on the PR only (CLAUDE.md, the owner, 2027-01-02):
+  here, only the test files of what the issue changed, before the commit.
 - UI changes: the Impeccable detector stays at 0 findings (the command is in CLAUDE.md,
   "Verification"), and the page is looked at at 1280px and 390px, dark and light.
 - Anything that writes, moves, renames or tags files follows CLAUDE.md's "Never lose an existing

@@ -20,6 +20,12 @@ function Install {
 }
 
 Install
+$here = (Get-Location).Path
+Push-Location $app
+& .venv\Scripts\python.exe -X utf8 "$here\scripts\try_phone.py"
+Pop-Location
+Assert ($LASTEXITCODE -eq 0) "the iPhone program runs"
+Assert (Test-Path "$app\.tools\rustunes\licenses\rustunes.txt") "and has its licence with it"
 Assert (Test-Path "$([Environment]::GetFolderPath('Programs'))\Multi-MP3.lnk") "it is in the Start menu"
 
 $tray = Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File `"$app\tray.ps1`" -Hidden" -PassThru

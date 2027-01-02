@@ -56,6 +56,8 @@ for kind in "m4a -c:a aac" "mp3 -c:a libmp3lame"; do
   .tools/fpcalc "$SONG.${kind%% *}" | grep FINGERPRINT= >/dev/null || fail "fpcalc hears"
 done
 .tools/ffprobe -v error -show_format "$SONG.m4a" >/dev/null || fail "ffprobe reads"
+.venv/bin/python -X utf8 "$OLDPWD/scripts/try_phone.py" || fail "the iPhone program runs"
+[ -f .tools/rustunes/licenses/rustunes.txt ] || fail "the iPhone program has its licence with it"
 fine "the tools work"
 stop_it
 

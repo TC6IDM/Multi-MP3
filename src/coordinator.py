@@ -3,11 +3,15 @@ import shutil
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from src import aac, acoustid, health, lyrics, pins, removed, run_report
 from src.chosen import ChosenLinks
+from src.combined import folders as combined_folders
+from src.combining import settle_safely
+from src.covers import song_cover
 from src.dedupe import DoneIndex
 from src.downloaders.applemusic import AppleMusicDownloader
 from src.downloaders.soundcloud import SoundCloudDownloader
@@ -75,7 +79,8 @@ class Coordinator:
         # Tags and volume, in the background while the lanes download.
         self.finisher = Finisher(logger, self.cancel,
                                  lyrics=lyrics.LyricsFinder(logger).for_track if lyrics.enabled() else None,
-                                 listen=acoustid.Recogniser(logger).for_track if acoustid.enabled() else None)
+                                 listen=acoustid.Recogniser(logger).for_track if acoustid.enabled() else None,
+                                 covers=partial(song_cover, logger=logger))
         # One per provider, made when first needed: a song SoundCloud or Spotify
         # can't deliver is fetched from YouTube, on top of YouTube's own lane.
         self._limiters: dict[str, AdaptiveRateLimiter] = {}
@@ -112,6 +117,7 @@ class Coordinator:
         """Download one song from this link now, outside a run: the page's "Use another
         source" (#41). `records` are the playlist's, from this coordinator's store."""
         self._settle(records, key, self.chosen.put(self.store, records[0], key, url))
+        self._into_the_combination(records[0])
 
     def try_again(self, records: list[PlaylistState], key: str) -> None:
         """Look for one missing song now, outside a run (src/try_again.py). Raises why it still isn't there."""
@@ -128,6 +134,7 @@ class Coordinator:
             note_failure(records, key, e)
             raise
         self._settle(records, key, path)
+        self._into_the_combination(records[0])
 
     def records_of(self, provider: str, link: str) -> list[PlaylistState]:
         """The records of a playlist on the Live tab: this run's own copy of it first, and then the
@@ -201,7 +208,35 @@ class Coordinator:
                 st.note(key, file=now, my_title_was=None)
                 st.save()
         write_playlist(first, self.logger)
+        self._into_the_combination(first)
         return True
+
+    def _into_the_combination(self, st: PlaylistState) -> None:
+        """One song that came by itself lands in its playlist's own folder, like in a run."""
+        if st.combined:
+            settle_safely(self.store, self.logger, self.done_index.moved)
+
+    def _any_combined(self) -> bool:
+        return bool(combined_folders(self.output_dir)) or any(st.combined for st in self.store.everyone())
+
+    def _combine(self) -> list[PlaylistState]:
+        """Every song of the combinations to its place, and their new numbers on their way into
+        the tags (src/combining.py). The caller saves the records once the Finisher is done."""
+        records = settle_safely(self.store, self.logger, self.done_index.moved)
+        for st in records:
+            self.finisher.submit_playlist(st)
+        return records
+
+    def combine(self, moved: Callable[[], None] = lambda: None) -> None:
+        """What a run does for the combinations, by itself: after playlists were combined or taken
+        apart on the page. Not beside a run. Tells when the files have moved and only tags are left."""
+        with in_use(self.output_dir):
+            records = self._combine()
+            moved()
+            self.finisher.close()
+            aac.close_helpers()
+            for st in records:
+                st.save()
 
     def _settle(self, records: list[PlaylistState], key: str, path: Path) -> None:
         """After one song was downloaded by itself: what a run does at its end."""
@@ -217,7 +252,7 @@ class Coordinator:
         """One playlist saved under two links: what the first record says of the song, in each."""
         t = first.track(key) or {}
         same = {k: t[k] for k in ("match", "chosen", "drm", "title", "track_title", "track_artist",
-                                "tagged", "gain", "target", "lyrics") if k in t}
+                                "tagged", "gain", "target", "lyrics", "cover") if k in t}
         for st in others:
             st.mark(key, DONE, file=path, **same)
         for st in [first, *others]:
@@ -361,6 +396,8 @@ class Coordinator:
             self.in_line.expect(provider, links)
         with in_use(self.output_dir), self.progress:
             shutil.rmtree(staging(self.output_dir, "chosen"), ignore_errors=True)       # of a run that was cut off
+            # What changed in the combinations since the last run, and what that one left half done
+            settle_safely(self.store, self.logger, self.done_index.moved)
             with ThreadPoolExecutor(max_workers=len(active), thread_name_prefix="lane") as executor:
                 futures = {executor.submit(self._run_lane, p, links): p for p, links in active}
                 pending = set(futures)
@@ -390,6 +427,16 @@ class Coordinator:
                         break
                     except KeyboardInterrupt:
                         self.cancel.set()
+                # New songs to their place in a combination, once nothing writes to them any more.
+                combined: list[PlaylistState] = []
+                while True:
+                    try:
+                        if self._any_combined():
+                            self.finisher.catch_up()
+                            combined = self._combine()
+                        break
+                    except KeyboardInterrupt:
+                        self.cancel.set()
                 # Tags and volume still being written for earlier files.
                 while True:
                     try:
@@ -397,6 +444,8 @@ class Coordinator:
                         break
                     except KeyboardInterrupt:
                         self.cancel.set()
+                for st in combined:         # also the ones no lane opened
+                    st.save()
         # A pick can have been all that was missing
         filled = self.in_line.completed
         exit_code = max([exit_code, *(r.code for r in ended if r.code != CODE_GONE

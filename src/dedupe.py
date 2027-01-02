@@ -12,7 +12,9 @@ Music.
 A song that a Spotify playlist has is also copied into the SoundCloud and YouTube
 playlists that have it (#50). There the ids say nothing, so the title, the artist
 and the length all have to agree, and any doubt means downloading it. Never the
-other way round: Spotify's has the real album and cover, an upload's hasn't.
+other way round: Spotify's has the real album and cover, an upload's hasn't. The
+copy then gets the cover its own playlist's service has for the song, like every
+file that came from elsewhere (#396, src/finisher.py).
 """
 
 from __future__ import annotations
@@ -25,8 +27,8 @@ from typing import Any
 
 from mutagen import MutagenError
 
-from src.match import Candidate, Want, score, tokens
-from src.naming import known, plan_for
+from src.match import Candidate, Want, score, tokens, wanted
+from src.naming import NAMES_ITS_SONGS, known, plain_name, plan_for, song_for, uploader_name
 from src.songfile import COPYING, is_song, replace_file, temp_path, write_tags
 from src.state import DONE, PlaylistState, StateStore
 from src.tidy import replace_superseded
@@ -145,6 +147,29 @@ class DoneIndex:
         return len(self._files)
 
 
+def same_song(provider: str, t: dict[str, Any], other_provider: str, other: dict[str, Any]) -> bool:
+    """Are these surely one recording, on two services? By title, artist and length, as find_song does.
+    Two uploads on one service are two, whatever they are called: somebody chose between them."""
+    length, its = ((one.get("duration_ms") or 0) / 1000 for one in (t, other))
+    if provider == other_provider or not length or not its or abs(length - its) > _SAME_LENGTH:
+        return False
+    if provider not in NAMES_ITS_SONGS and other_provider in NAMES_ITS_SONGS:
+        provider, t, other_provider, other, length, its = other_provider, other, provider, t, its, length
+    title, artist = song_for(provider, t)
+    its_title, its_artist = song_for(other_provider, other)
+    if not known(title) or not known(its_title):
+        return False
+    if provider in NAMES_ITS_SONGS:
+        if not set(tokens(title)) & set(tokens(str(other.get("title") or ""))):
+            return False                # scoring is slow
+        upload = Candidate("", str(other["title"]), ", ".join(str(a) for a in other.get("artists") or [] if a), its)
+        return score(wanted(provider, t, length), upload).score >= _SURE
+    # Two uploads: neither says for sure what it is, so both have to say the same
+    artist, its_artist = (plain_name(a or uploader_name(str(next(iter(one.get("artists") or []), ""))))
+                          for a, one in ((artist, t), (its_artist, other)))
+    return bool(artist) and artist == its_artist and plain_name(title) == plain_name(its_title)
+
+
 def find_copy(index: DoneIndex, st: PlaylistState, t: dict[str, Any], folder: str) -> tuple[str, Any, Path] | None:
     """Where this track can be copied from: (the service, its id there, the file).
     None when it has to be downloaded."""
@@ -153,6 +178,11 @@ def find_copy(index: DoneIndex, st: PlaylistState, t: dict[str, Any], folder: st
         # link of its own, because it was the wrong song (src/chosen.py)
         return None
     source, source_id = st.provider, t.get("id")
+    double = (st.combined and t.get("double")) or {}
+    if double.get("file") and double["provider"] in (source, "spotify") and (st.root / double["file"]).is_file():
+        # A playlist it is combined with has it, so nobody sees this one: no download for that.
+        # Not an upload for Spotify's, which has the real album and cover (see above).
+        return double["provider"], double["id"], st.root / double["file"]
     src = index.find(source, source_id, not_in=st.root / folder)
     if src is None:
         # The song can be in this very playlist a second time

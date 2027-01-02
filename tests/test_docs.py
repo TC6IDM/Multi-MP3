@@ -8,7 +8,7 @@ import pytest
 
 import web_app
 from scripts import settings_table
-from src import __version__
+from src import __version__, iphone
 from src.settings import known
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -44,6 +44,12 @@ def test_the_page_about_the_iphone_says_what_the_guide_says(part):
     page = bytes(web_app.render_template("iphone.html", mac=part == "a Mac", folder="").body).decode()
     page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", page)).replace("&amp;", "&")
     assert len(press) > 8 and {p for p in press if p not in page} == set()
+
+
+def test_the_guide_has_the_straight_way_once_the_apps_do():
+    """docs/getting-started.md is for people without the app: no word of a button it doesn't have yet (#381, #389)."""
+    guide = (ROOT / "docs" / "getting-started.md").read_text(encoding="utf-8")
+    assert ("Straight from Multi-MP3" in guide) == iphone._IN_THE_APPS
 
 
 def test_claude_md_names_every_module():

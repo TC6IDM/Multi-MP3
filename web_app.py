@@ -31,6 +31,7 @@ from fastapi.responses import (
     HTMLResponse,
     JSONResponse,
     PlainTextResponse,
+    RedirectResponse,
     Response,
     StreamingResponse,
 )
@@ -39,9 +40,11 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from src import (
     __version__,
     acoustid,
+    combined_page,
     events,
     groups,
     health,
+    iphone,
     liked,
     link_check,
     listening,
@@ -49,6 +52,7 @@ from src import (
     maintenance,
     music_app,
     new_version,
+    on_phone,
     pins,
     places,
     playlist_page,
@@ -62,6 +66,9 @@ from src import (
 )
 from src import links as links_file
 from src.chosen import LinkError, song_link, what_went_wrong
+from src.combined import CombinedError
+from src.combining import delete as take_apart
+from src.combining import save as save_combination
 from src.coordinator import Coordinator
 from src.downloaders.ytdlp_engine import classify
 from src.event_bus import EventBus
@@ -74,6 +81,7 @@ from src.models import CODE_FAILED, CODE_OK, PROVIDERS
 from src.music_app import MusicApp
 from src.notify import configured, notify, ping, run_end, run_summary
 from src.page_files import PageFiles
+from src.plugged_in import PluggedIn
 from src.preview import Preview
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio, effective, problems
 from src.site_guard import SafeHeaders, SiteGuard
@@ -87,6 +95,7 @@ from src.utils import get_spotify_creds, provider_for
 from src.web_handler import SSELogHandler
 from src.web_input import (
     BodyLimit,
+    Combination,
     CookieFile,
     EmptyRemoved,
     Group,
@@ -96,6 +105,10 @@ from src.web_input import (
     LivePick,
     LiveSong,
     OneSong,
+    PhoneLeft,
+    PhoneLook,
+    PhoneSend,
+    PhoneSwitch,
     PickPlace,
     Pin,
     Places,
@@ -105,6 +118,7 @@ from src.web_input import (
     SongName,
     Switch,
     Targets,
+    Together,
     say_what_is_wrong,
 )
 from src.web_progress import WebProgress
@@ -124,7 +138,10 @@ SHUTDOWN_SECONDS = 45
 # The running job's thread, for a server that is closing to wait for.
 _job_thread: threading.Thread | None = None
 _unleveller = Unleveller()
+_in_order = combined_page.PuttingInOrder()      # never beside a run either (#387)
 music = MusicApp()
+phone = iphone.IPhone()
+by_itself = PluggedIn(phone)        # once its switch is on (#390)
 updater = Updater()                 # the Windows and the Mac app only: src/desktop.py says so
 on_move: Callable[[], None] | None = None   # the songs are in another folder now: src/desktop.py's log goes along
 _fetching = threading.Event()       # one song by itself, from its row (#41, #293)
@@ -142,6 +159,9 @@ def _stop_for_good() -> None:
     _closing.set()
     _sign_in.cancel()                       # its profile would stay behind, with the sign-in
     _unleveller.stop(SHUTDOWN_SECONDS)      # never beside a run, so there is only one to wait for
+    _in_order.stop(SHUTDOWN_SECONDS)
+    by_itself.close()
+    phone.close(SHUTDOWN_SECONDS)
     mgr = JobManager()
     for job in mgr.queued():        # first, or the next one starts when this one ends
         mgr.cancel_job(job.job_id)
@@ -169,6 +189,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         logging.getLogger("uvicorn.error").info(
             "🔓 No login: anyone who can reach this port can use the page. "
             "Set WEB_USERNAME and WEB_PASSWORD to change that.")
+    by_itself.watch(lambda: DEFAULT_OUTPUT, _at_work)
     yield
     await asyncio.to_thread(_stop_for_good)
 
@@ -463,7 +484,7 @@ def _end_job(job: Job, exit_code: int, totals: dict[str, int], advice: list[str]
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    return render_template("index.html")
+    return render_template("index.html", direct=iphone.available())
 
 
 @app.get("/listen", response_class=HTMLResponse)
@@ -478,7 +499,8 @@ def show_iphone(request: Request, from_: str = Query("", alias="from")):
     one that is, so there it is the one that looks."""
     looks = "mac" if "Macintosh" in request.headers.get("user-agent", "") else "windows"
     here = looks if maintenance.in_docker() else "mac" if sys.platform == "darwin" else "windows"
-    return render_template("iphone.html", mac=(from_ or here) == "mac", folder=_songs_folder())
+    return render_template("iphone.html", mac=(from_ or here) == "mac", folder=_songs_folder(),
+                           direct=iphone.available())
 
 
 @app.get("/playlist/{name:path}", response_class=HTMLResponse)
@@ -491,7 +513,10 @@ def show_playlist(name: str):
         # name ends in a space, and lists it all the same.
         store = StateStore(DEFAULT_OUTPUT)
         folder = playlist_dir.relative_to(DEFAULT_OUTPUT).as_posix()
-        records = playlist_page.records_of(store, folder)
+        if now_in := combined_page.instead_of(store, folder):
+            return RedirectResponse("/playlist/" + quote(now_in))
+        combination = combined_page.with_folder(store, folder)
+        records = combined_page.records(store, combination) if combination else playlist_page.records_of(store, folder)
         try:
             files = sorted(playlist_dir.iterdir())
         except OSError:
@@ -504,6 +529,12 @@ def show_playlist(name: str):
         page.status_code = 404
         return page
     songs = playlist_page.rows(DEFAULT_OUTPUT, files, records)
+    headings: dict[int, list[dict[str, str]]] = {}
+    about = records[0].summary() if records else None
+    if combination:
+        about = _combined_item(store, combination)
+        name = combination["name"]
+        songs, headings = combined_page.by_playlist(songs, records)
     counts = Counter(s.status for s in songs)
     counts["found"] = sum(s.found for s in songs)
     total_mb = round(sum(s.size for s in songs) / (1024 * 1024))
@@ -511,8 +542,11 @@ def show_playlist(name: str):
     if top.casefold() == REMOVED_DIR.casefold():
         name = f"{left}: removed songs"
     return render_template("playlist.html", name=name, folder=folder, songs=songs, total_mb=total_mb, counts=counts,
-                           record=records[0].summary() if records else None,
-                           cover=_cover_for(name, name))
+                           record=about, combined=combination, headings=headings,
+                           # A combination goes to the phone from the page for it (#395)
+                           iphone=iphone.offered() and bool(records) and bool(counts[DONE]) and not combination,
+                           on_iphone=on_phone.since_last_time(DEFAULT_OUTPUT, records[0]) if records else "",
+                           cover=about["cover"] if combination and about else _cover_for(name, name))
 
 
 # ── Status & links ───────────────────────────────────────────────────
@@ -701,6 +735,7 @@ def api_create_job(data: JobRequest):
     if problem := maintenance.cant_write(DEFAULT_OUTPUT):
         raise HTTPException(status_code=503, detail=problem)
     with _starting:
+        _in_order.stop(SHUTDOWN_SECONDS)        # the run puts the rest in order itself
         _refuse_while_changing()
         if not mgr.is_running():
             _refuse_beside_another()
@@ -875,6 +910,7 @@ def api_job_changes(job_id: str):
 def api_resume_queue():
     """Go on with the runs that Stop left waiting."""
     with _starting:
+        _in_order.stop(SHUTDOWN_SECONDS)
         _refuse_while_changing()
         if not JobManager().is_running():
             _refuse_beside_another()
@@ -974,6 +1010,21 @@ def _refuse_while_running() -> None:
     _refuse_beside_another()
 
 
+def _at_work() -> bool:
+    """Is anything writing songs or records?"""
+    try:
+        _refuse_while_running()
+    except HTTPException:
+        return True
+    return False
+
+
+def _refuse_beside_the_phone() -> None:
+    """For what closes the app: a transfer that is cut off has to be settled on the phone."""
+    if phone.busy:
+        raise HTTPException(status_code=409, detail="The iPhone is being updated. Wait until that is done.")
+
+
 def _refuse_beside_another() -> None:
     """The daily sync, a command line or another copy of the app, at work in this folder.
     Each keeps the records in its own memory, and would write them over the other's."""
@@ -990,6 +1041,9 @@ def _refuse_while_changing() -> None:
         raise HTTPException(status_code=409, detail="yt-dlp is being updated. Try again in a minute.")
     if _fetching.is_set():
         raise HTTPException(status_code=409, detail="A song is being downloaded by itself. "
+                                                    "Try again in a minute.")
+    if _in_order.running:
+        raise HTTPException(status_code=409, detail="The songs of a combined playlist are getting their new numbers. "
                                                     "Try again in a minute.")
     if _unleveller.running:
         raise HTTPException(status_code=409, detail="Songs are being turned back to their own volume. "
@@ -1291,7 +1345,21 @@ def api_library():
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
     at_the_top = pins.pinned(DEFAULT_OUTPUT)
-    for s in StateStore(DEFAULT_OUTPUT).summaries():
+    store = StateStore(DEFAULT_OUTPUT)
+    parts: set[tuple[str, str]] = set()
+    for c in combined_page.all_of_them(DEFAULT_OUTPUT):         # one row for all of its playlists (#387)
+        item = _combined_item(store, c)
+        its = {(p["provider"], p["key"]) for p in item["parts"]}
+        # A playlist that was just downloaded for the first time has its own folder until the run is over
+        here = {f for f in (c["folder"], *(p["folder"] for p in item["parts"])) if f in folders}
+        stats = [maintenance.folder_stats(folders[f]) for f in here]
+        parts |= its
+        seen |= here
+        items.append({**item, "files": sum(n for n, _ in stats), "size_bytes": sum(size for _, size in stats),
+                      "has_folder": c["folder"] in folders, "pinned": bool(its & at_the_top)})
+    for s in store.summaries():
+        if (s["provider"], s["key"]) in parts:
+            continue
         folder = s.get("folder") or ""
         d = folders.get(folder)
         files, size = maintenance.folder_stats(d) if d else (0, 0)
@@ -1344,6 +1412,64 @@ def api_delete_group(name: str):
     return {"groups": groups.delete(DEFAULT_OUTPUT, name)}
 
 
+def _combined_item(store: StateStore, c: dict[str, Any]) -> dict[str, Any]:
+    """A combination as the Library and its page show a playlist. Its links run together."""
+    about = combined_page.about(store, c)
+    for p in about["parts"]:
+        p["cover"] = _cover_for(p["folder"], p["name"])
+    there = [p for p in about["parts"] if p["url"] and (about["gone_at"] or not p["gone_at"])]
+    covers = (_cover_for(c["folder"], c["name"]), *(p["cover"] for p in about["parts"]))
+    return {**about, "combined": True, "provider": "", "key": c["name"],
+            "url": "\n".join(p["url"] for p in there), "providers": sorted({p["provider"] for p in there}),
+            "cover": next(filter(None, covers), None)}
+
+
+def _combinations() -> dict[str, Any]:
+    store = StateStore(DEFAULT_OUTPUT)
+    return {"combined": [_combined_item(store, c) for c in combined_page.all_of_them(DEFAULT_OUTPUT)]}
+
+
+@app.get("/api/combined")
+def api_combined():
+    """The combined playlists, each with what is in it (#387)."""
+    return _combinations()
+
+
+@app.post("/api/combined/look")
+def api_look_at_combination(data: Together):
+    """How many songs these playlists would be as one. Changes nothing."""
+    return combined_page.look(StateStore(DEFAULT_OUTPUT), [(p.provider, p.key) for p in data.playlists])
+
+
+def _combine(change: Callable[[StateStore], object]) -> dict[str, Any]:
+    """Change the list, and move the files to match."""
+    if problem := maintenance.cant_write(DEFAULT_OUTPUT):
+        raise HTTPException(status_code=503, detail=problem)
+    with _starting:             # so that no run starts meanwhile
+        _in_order.stop(SHUTDOWN_SECONDS)        # an earlier change's tags: this one sees to them
+        _refuse_while_running()
+        _refuse_beside_the_phone()
+        try:
+            change(StateStore(DEFAULT_OUTPUT))
+        except CombinedError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from e
+        _in_order.start(lambda cancel: Coordinator(DEFAULT_OUTPUT, logging.getLogger("multi-mp3"), cancel_event=cancel))
+    return _combinations()
+
+
+@app.put("/api/combined")
+def api_save_combination(data: Combination):
+    """Make one playlist of several, or change the one that was called `was`."""
+    playlists = [(p.provider, p.key) for p in data.playlists]
+    return _combine(lambda store: save_combination(store, data.name, data.was, playlists))
+
+
+@app.delete("/api/combined")
+def api_take_apart(name: str):
+    """Each playlist gets its own folder back. Deletes no song."""
+    return _combine(lambda store: take_apart(store, name))
+
+
 @app.get("/api/library.csv")
 def api_library_csv() -> Response:
     """Every song on record, to open in Excel or Numbers."""
@@ -1359,7 +1485,8 @@ def api_listen():
         found = listening.playlists(DEFAULT_OUTPUT)
     except OSError as e:
         raise HTTPException(status_code=503, detail="The folder with your songs can’t be reached.") from e
-    return {"playlists": [{**p, "cover": _cover_for(p["folder"], p["name"])} for p in found]}
+    return {"playlists": [{**p, "cover": next(filter(None, (_cover_for(f, p["name"]) for f in p.pop("covers"))), None)}
+                          for p in found]}
 
 
 @app.get("/api/covers/{name}")
@@ -1436,6 +1563,72 @@ def _may_move(request: Request) -> None:
     # So nobody on the network, with or without the login
     if why := places.why_not(_told, _from_here(request)):
         raise HTTPException(status_code=403, detail=why)
+
+
+# ── The iPhone ───────────────────────────────────────────────────────
+
+@app.get("/api/iphone")
+def api_iphone():
+    """What is going on with the iPhone (src/iphone.py). The page asks each second while something is."""
+    return phone.about()
+
+
+def _phone_does(what: Callable[[], None]) -> dict[str, Any]:
+    if not iphone.available():
+        raise HTTPException(status_code=409, detail=iphone.IN_DOCKER if maintenance.in_docker()
+                            else "This Multi-MP3 can’t talk to an iPhone.")
+    try:
+        what()
+    except iphone.PhoneError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    return phone.about()
+
+
+@app.post("/api/iphone/look", status_code=202)
+def api_look_at_iphone(body: PhoneLook):
+    """What sending this playlist would change on the iPhone. Writes nothing there."""
+    folder = _library_path(body.folder).relative_to(DEFAULT_OUTPUT.resolve()).as_posix()
+    records = playlist_page.records_of(StateStore(DEFAULT_OUTPUT), folder)
+    if not records:
+        raise HTTPException(status_code=404, detail="Multi-MP3 didn’t download this folder, so it can’t send it.")
+    return _phone_does(lambda: phone.look(DEFAULT_OUTPUT, folder, records[0]))
+
+
+@app.post("/api/iphone/send", status_code=202)
+def api_send_to_iphone(body: PhoneSend):
+    return _phone_does(lambda: phone.send(body.look, body.delete))
+
+
+@app.get("/api/iphone/auto")
+def api_iphone_by_itself():
+    """Which iPhones are updated when they are plugged in, how that went, and what it asks (src/plugged_in.py)."""
+    return by_itself.about(DEFAULT_OUTPUT)
+
+
+@app.post("/api/iphone/auto")
+def api_switch_iphone_by_itself(body: PhoneSwitch):
+    _phone_does(lambda: by_itself.switch(DEFAULT_OUTPUT, body.id, body.on))
+    return by_itself.about(DEFAULT_OUTPUT)
+
+
+@app.post("/api/iphone/left", status_code=202)
+def api_songs_left_on_iphone(body: PhoneLeft):
+    """Keep or delete the songs that left their playlists while it was updated by itself."""
+    return _phone_does(lambda: phone.answer(DEFAULT_OUTPUT, body.id, body.delete))
+
+
+@app.post("/api/iphone/stop")
+def api_stop_iphone():
+    """After the songs in hand."""
+    phone.stop()
+    return phone.about()
+
+
+@app.delete("/api/iphone")
+def api_forget_iphone():
+    """What was found, or how it ended, was read. While it is busy this changes nothing."""
+    phone.forget()
+    return phone.about()
 
 
 @app.get("/api/system/places")
@@ -1567,11 +1760,13 @@ def hold_for_update() -> None:
     """Nothing is going on, and from here on nothing starts. Refuses otherwise."""
     with _starting:
         _refuse_while_running()
+        _refuse_beside_the_phone()
         updater.state = "installing"
 
 
 def refuse_while_busy() -> None:
     _refuse_while_running()
+    _refuse_beside_the_phone()
 
 
 @app.post("/api/system/update-app", status_code=202)
@@ -1579,7 +1774,7 @@ def api_update_app():
     """Get the newer version now (src/updater.py). The app closes and opens again."""
     if not updater.can():
         raise HTTPException(status_code=409, detail="This copy of Multi-MP3 doesn't update itself.")
-    _refuse_while_running()
+    refuse_while_busy()
     threading.Thread(target=updater.run, args=(DEFAULT_OUTPUT, hold_for_update), name="update", daemon=True).start()
     return updater.about()
 

@@ -52,6 +52,8 @@ def _list_page(page: str, apple_id: str, one: str) -> dict[str, Any]:
     header = next(s for s in sections if s.get("itemKind") == "containerDetailHeaderLockup")["items"][0]
     # An album has a section for each of its discs
     entries = [_entry(t) for s in sections if s.get("itemKind") == "trackLockup" for t in s["items"]]
+    if not apple_id.startswith("pl."):          # an album's songs have no picture each: it is the album's
+        entries = [{**e, "thumbnail": e["thumbnail"] or _picture(header)} for e in entries]
     if one:
         entries = [e for e in entries if e["id"] == one]
     if not entries:
@@ -71,6 +73,7 @@ def _entry(t: dict[str, Any]) -> dict[str, Any]:
         # One by one. artistName has them as a text, "KAROL G, Judeline & rusowsky", which can't be taken apart
         SONG_ARTISTS: [str(x["title"]) for x in t.get("subtitleLinks") or []] or [str(t.get("artistName") or "")],
         "duration": (t.get("duration") or 0) / 1000, "explicit": bool(t.get("showExplicitBadge")),
+        "thumbnail": _picture(t),
     }
 
 

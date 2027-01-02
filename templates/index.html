@@ -69,6 +69,7 @@
   <div id="link-view" class="lib-view link-view" hidden>
     <label for="link-show" class="sr-only">Show and download</label>
     <select id="link-show"></select>
+    <button id="btn-combine" class="btn btn-ghost" type="button" aria-haspopup="dialog">Combine</button>
     <button id="btn-groups" class="btn btn-ghost" type="button" aria-haspopup="dialog">Groups</button>
   </div>
   <div id="link-list" class="link-list" role="list" aria-label="Playlists"></div>
@@ -326,10 +327,19 @@
   <div class="sys-block" id="music-app" hidden>
     <h2>Music app</h2>
     <p>After each run, put the new songs into the playlist of the same name in Apple’s Music app. When your iPhone syncs with this Mac, they go along. Music keeps a copy of its own of every song, so they take up their space twice.</p>
+    {% if direct %}<p><strong>Send to iPhone</strong>, on a playlist’s page, doesn’t need this. Use one of the two: <a href="/iphone?from=mac">both ways onto your iPhone</a>.</p>{% endif %}
     <div class="sys-actions">
       <button id="btn-music-app" class="btn" type="button"></button>
       <span id="music-app-result" class="result" role="status"></span>
     </div>
+  </div>
+
+  <div class="sys-block" id="auto-iphone" hidden>
+    <h2>Update your iPhone</h2>
+    <p>Plug your iPhone in, and the playlists you sent to it get their new songs by themselves. It never deletes a song without your yes.</p>
+    <p id="auto-iphone-why"></p>
+    <ul id="auto-iphones" role="list"></ul>
+    <p id="auto-iphone-now" class="result" role="status"></p>
   </div>
 
   <div class="sys-block">
@@ -429,6 +439,22 @@
       <button id="group-delete" class="btn btn-ghost-danger" type="button">Delete group</button>
       <button class="btn btn-ghost" value="cancel" type="button" id="group-close">Cancel</button>
       <button class="btn btn-primary" value="save">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="combine" class="groups combine" aria-labelledby="combine-title">
+  <form id="combine-form" method="dialog">
+    <h2 id="combine-title"></h2>
+    <p>They download as one playlist into one folder, in the order you tick them. Nothing is downloaded again.</p>
+    <label for="combine-name">Name</label>
+    <input id="combine-name" type="text" maxlength="80" autocomplete="off">
+    <fieldset><legend>Playlists, in order</legend><div id="combine-playlists" class="group-playlists"></div></fieldset>
+    <p id="combine-sum" class="muted" role="status"></p>
+    <p id="combine-error" class="add-error" role="alert"></p>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" value="cancel" type="button" id="combine-close">Cancel</button>
+      <button class="btn btn-primary" value="save" id="combine-save">Combine</button>
     </div>
   </form>
 </dialog>

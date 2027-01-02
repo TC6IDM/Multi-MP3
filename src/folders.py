@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from src import layout
+from src.combined import folders as combined_folders
 from src.naming import not_a_device
 from src.state import DONE, PlaylistState, StateStore, folder_key
 
@@ -119,7 +120,15 @@ def is_foreign(path: Path, foreign: set[Path]) -> bool:
 
 def foreign_files(store: StateStore, st: PlaylistState) -> set[Path]:
     """The files in this playlist's folder that other playlists' records own."""
-    return _files(_others(store, st, [t["key"] for t in st.ordered()]), st.folder)
+    return _files(_others(store, st, [t["key"] for t in st.ordered()]), st.folder) | _combined_files(store, st)
+
+
+def _combined_files(store: StateStore, st: PlaylistState) -> set[Path]:
+    """The files that are in a combination this playlist isn't in. Saved under two links, one playlist
+    has two records with the same files: the other link's would take them out of it again."""
+    return {path for o in store.everyone()
+            if o.combined and o.combined != st.combined and (o.provider, o.key) != (st.provider, st.key)
+            for t in o.ordered() if (path := o.file_path(t)) is not None}
 
 
 def _holds(store: StateStore, o: PlaylistState, folder: str) -> bool:
@@ -152,14 +161,15 @@ def claim_folder(store: StateStore, st: PlaylistState, wanted: str, keys: Iterab
     if not wanted:
         return Claim("")
     others = _others(store, st, keys)
+    combined = {folder_key(f) for f in combined_folders(store.root)}        # nobody's own (src/combined.py)
 
     def free(folder: str) -> bool:
-        return not any(_holds(store, o, folder) for o in others)
+        return folder_key(folder) not in combined and not any(_holds(store, o, folder) for o in others)
 
     def give(folder: str) -> Claim:
         store.claims[(st.provider, st.key)] = folder.casefold()
         old = st.folder if st.folder.casefold() != folder.casefold() else ""
-        return Claim(folder, old, _files(others, folder, old))
+        return Claim(folder, old, _files(others, folder, old) | _combined_files(store, st))
 
     current = st.folder
     suffixed = re.fullmatch(re.escape(wanted) + r" \(\d+\)", current, re.IGNORECASE) is not None

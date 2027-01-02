@@ -30,3 +30,7 @@ __pycache__/
 .playwright-cli/
 .research/
 OVERNIGHT_STATE.md
+
+# The owner's private notes between computers: this repo is public
+/HANDOFF.md
+/FINDINGS.md

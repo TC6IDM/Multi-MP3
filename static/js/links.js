@@ -35,7 +35,7 @@ let groups = [];
 // forgotten one would leave playlists out of a run.
 let linkGroup = '';
 async function loadGroups() {
-  groups = (await api('/api/groups')).groups;
+  [{ groups }, { combined }] = await Promise.all([api('/api/groups'), api('/api/combined')]);
   if (!groups.some(g => g.name === linkGroup)) linkGroup = '';       // deleted on another page
 }
 function groupOf(name) { return (groups.find(g => g.name === name) || { playlists: [] }).playlists; }
@@ -57,7 +57,7 @@ function showGroup(name) {
 }
 $('link-show').addEventListener('change', e => {
   showGroup(e.target.value.replace(/^group:/, ''));
-  const n = linkEntries.filter(inLinks).length;
+  const n = linkEntries.filter(isShown).length;
   announce(n ? `${plural(n, 'playlist')} shown` : 'No playlists to show');
 });
 function renderLinkView() {
@@ -67,16 +67,20 @@ function renderLinkView() {
   $('link-none').hidden = !linkGroup || linkEntries.some(inLinks);
 }
 
-// Every playlist there is to put in one: those in Links, and those only in the Library.
+// Every playlist there is to put in one: those in Links, in that order, and then those only in the Library.
+async function everyPlaylist() {
+  const kept = (await api('/api/library')).items.filter(i => i.key).flatMap(partsOf);
+  const all = new Map();
+  for (const e of linkEntries) {
+    if (e.key) all.set(idOf(e), { provider: e.provider, key: e.key, name: nameOf(e), songs: (e.record && e.record.total) || 0 });
+  }
+  for (const i of kept) if (!all.has(idOf(i))) all.set(idOf(i), { provider: i.provider, key: i.key, name: i.name || 'A playlist without a name yet', songs: i.total });
+  return [...all.values()];
+}
 let groupable = [];
 $('btn-groups').addEventListener('click', async () => {
-  let kept = [];
-  try { kept = (await api('/api/library')).items.filter(i => i.key); } catch (e) { toast(e.message, 'bad'); return; }
-  const all = new Map(kept.map(i => [i.provider + '/' + i.key, { provider: i.provider, key: i.key, name: i.name }]));
-  for (const e of linkEntries) {
-    if (e.key) all.set(e.provider + '/' + e.key, { provider: e.provider, key: e.key, name: e.label || (e.record && e.record.name) || shortUrl(e.url) });
-  }
-  groupable = [...all.values()].sort((a, b) => a.name.localeCompare(b.name));
+  try { groupable = await everyPlaylist(); } catch (e) { toast(e.message, 'bad'); return; }
+  groupable.sort((a, b) => a.name.localeCompare(b.name));
   setText($('groups-title'), 'Groups of playlists');
   editGroup(linkGroup || (groups[0] || {}).name || '');
   $('groups').showModal();
@@ -126,6 +130,165 @@ $('group-delete').addEventListener('click', async () => {
   showGroup(linkGroup === name ? '' : linkGroup);
   toast(`Deleted the group “${name}”.`);
 });
+
+// ── Several playlists as one (#387) ─────────────────────────────────────
+// They share a folder and a numbering, and are one row here and in the Library. links.txt
+// keeps a line for each.
+
+let combined = [];
+let openCombined = '';          // the one whose row shows its playlists
+function idOf(it) { return it.provider + '/' + it.key; }
+function partsOf(it) { return it.parts || [it]; }
+function combinedWith(it) { return combined.find(c => isIn(c.parts, it)); }
+// The row is where the first of its links is. The others keep theirs, hidden: a row's place is its entry's.
+function isShown(e) {
+  if (!inLinks(e)) return false;
+  const c = combinedWith(e);
+  return !c || linkEntries.find(x => inLinks(x) && isIn(c.parts, x)) === e;
+}
+function titleOfRow(e) { return (combinedWith(e) || { name: nameOf(e) }).name; }
+function servicesOf(c) { return [...new Set(c.parts.map(p => p.provider))]; }
+
+// What to combine: ticked in the order it gets.
+let combining = { was: null, playlists: [], picked: [], asked: 0 };
+async function openCombine(c) {
+  let all = [];
+  try { all = await everyPlaylist(); } catch (e) { toast(e.message, 'bad'); return; }
+  const picked = c ? c.parts.map(idOf) : [];
+  const at = p => { const i = picked.indexOf(idOf(p)); return i < 0 ? picked.length : i; };
+  combining = { was: c ? c.name : null, playlists: all.sort((a, b) => at(a) - at(b)), picked, asked: 0 };
+  setText($('combine-title'), c ? `Change “${c.name}”` : 'Combine playlists');
+  $('combine-name').value = c ? c.name : '';
+  sayCombine('');
+  $('combine-playlists').replaceChildren(...all.map(p => {
+    const row = mk('label'), box = mk('input'), other = combinedWith(p);
+    box.type = 'checkbox';
+    box.checked = picked.includes(idOf(p));
+    box.disabled = !!other && other.name !== combining.was;
+    box.addEventListener('change', () => {
+      combining.picked = combining.picked.filter(id => id !== idOf(p));
+      if (box.checked) combining.picked.push(idOf(p));
+      drawCombine();
+    });
+    row.classList.toggle('off', box.disabled);
+    row.append(box, mk('span', 'combine-nr'), brandMark(p.provider, 16), mk('span', 'combine-name', p.name),
+      mk('span', 'muted', box.disabled ? `In “${other.name}”` : p.songs ? plural(p.songs, 'song') : 'Nothing yet'));
+    return row;
+  }));
+  drawCombine();
+  $('combine').showModal();
+}
+async function drawCombine() {
+  const { was, playlists, picked } = combining, mine = ++combining.asked, n = picked.length;
+  [...$('combine-playlists').children].forEach((row, i) => {
+    const at = picked.indexOf(idOf(playlists[i]));
+    setText(row.querySelector('.combine-nr'), at < 0 ? '' : String(at + 1));
+  });
+  setText($('combine-save'), was ? 'Save' : n > 1 ? `Combine ${n} playlists` : 'Combine');
+  let said = '';
+  if (n > 1) {
+    try {
+      const { songs, twice } = await api('/api/combined/look', { method: 'POST', body: { playlists: pickedToCombine() } });
+      said = songs ? plural(songs, 'song') + '.' : '';
+      if (twice) said += twice === 1 ? ' One is in two of them and is kept once.' : ` ${twice} are in more than one of them and are kept once.`;
+    } catch (_) { /* saving says what is wrong */ }
+  }
+  if (mine === combining.asked) setText($('combine-sum'), said);
+}
+function pickedToCombine() {
+  return combining.picked.map(id => combining.playlists.find(p => idOf(p) === id)).map(p => ({ provider: p.provider, key: p.key }));
+}
+function sayCombine(why) {
+  $('combine-error').replaceChildren(...(why ? [icon('alert'), mk('span', '', why)] : []));
+}
+$('btn-combine').addEventListener('click', () => openCombine(null));
+$('combine-close').addEventListener('click', () => $('combine').close());
+$('combine-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const button = $('combine-save'), { was } = combining, text = button.textContent;
+  const name = $('combine-name').value.trim().replace(/\s+/g, ' ');
+  sayCombine('');
+  button.disabled = true;
+  setText(button, was ? 'Saving…' : 'Combining…');
+  try {
+    combined = (await api('/api/combined', { method: 'PUT', body: { name, was, playlists: pickedToCombine() } })).combined;
+  } catch (e) {
+    sayCombine(e.message);
+    if (!name) $('combine-name').focus();
+    return;
+  } finally { button.disabled = false; setText(button, text); }
+  $('combine').close();
+  if (openCombined === was) openCombined = was && name;
+  const c = combined.find(x => x.name === name);
+  showCombined();
+  toast(was ? `Saved “${name}”.` : `“${name}” is one playlist now${c && c.total ? `, with ${plural(c.total, 'song')}` : ''}.`);
+});
+async function takeApart(c) {
+  const n = c.parts.length;
+  if (!await confirmDialog({
+    title: `Take “${c.name}” apart?`,
+    body: `Its ${n} playlists get their own folders and numbers back, and the folder “${c.folder}” goes. No song is deleted, and nothing is downloaded again.`,
+    ok: 'Take apart',
+  })) return;
+  try { combined = (await api('/api/combined?name=' + encodeURIComponent(c.name), { method: 'DELETE' })).combined; }
+  catch (e) { toast(e.message, 'bad'); return; }
+  showCombined();
+  toast(`“${c.name}” is taken apart. Its ${n} playlists have their own folders again.`);
+}
+function showCombined() {
+  libraryStale = true;
+  renderLinks();
+  renderStartButton();
+}
+
+function combinedRow(c, i) {
+  const its = linkEntries.filter(e => isIn(c.parts, e)), on = its.some(e => e.enabled);
+  const row = mk('div', 'link-row combined' + (on ? '' : ' off'));
+  row.setAttribute('role', 'listitem');
+  if (linkEntries.filter(isShown).length > 1) row.appendChild(moveHandle(i, row));
+  else row.classList.add('alone');
+  row.appendChild(linkSwitch('enabled-' + i, c.name, on, now => {
+    for (const e of linkEntries) if (isIn(c.parts, e)) e.enabled = now;
+    row.classList.toggle('off', !now);
+  }));
+  row.appendChild(linkCover({ provider: c.parts[0].provider, record: c }));
+  const main = mk('div', 'link-main'), where = mk('div', 'link-where');
+  where.append(...servicesOf(c).map(p => brandMark(p, 14)), mk('span', 'link-url', `${plural(c.parts.length, 'playlist')} in one folder`));
+  main.append(mk('span', 'link-name', c.name), where);
+  const [cls, text] = syncBadge({ ...c, gone: !!c.gone_at });
+  const run = mk('button', 'btn btn-sm link-run');
+  run.type = 'button';
+  run.setAttribute('aria-label', `Run only “${c.name}”`);
+  run.append(icon('down'), 'Run');
+  run.addEventListener('click', () => launchOnce(run, () => launchJob(its.map(e => e.url).join('\n'), [...new Set(its.map(e => e.provider))])));
+  const open = mk('button', 'icon-btn link-open'), inside = mk('div', 'link-inside');
+  open.type = 'button';
+  open.appendChild(icon('chevron'));
+  open.setAttribute('aria-label', `Playlists in “${c.name}”`);
+  open.setAttribute('aria-controls', inside.id = 'combined-' + i);
+  const show = now => { open.setAttribute('aria-expanded', String(now)); inside.hidden = !now; };
+  show(openCombined === c.name);
+  open.addEventListener('click', () => { openCombined = inside.hidden ? c.name : ''; show(inside.hidden); });
+  const list = mk('ol', 'link-parts'), acts = mk('div', 'actions');
+  list.setAttribute('role', 'list');
+  for (const [n, p] of c.parts.entries()) {
+    const mine = its.find(e => isIn([p], e)), part = mk('li');
+    const note = [p.gone_at ? 'Gone at the source' : p.total ? plural(p.total, 'song') : 'Nothing yet', !mine ? 'not in Links' : mine.enabled ? '' : on ? 'switched off' : ''];
+    part.append(mk('span', 'combine-nr', String(n + 1)), brandMark(p.provider, 16), mk('span', 'combine-name', mine ? nameOf(mine) : p.name), mk('span', 'muted', note.filter(Boolean).join(', ')));
+    list.appendChild(part);
+  }
+  for (const [label, what, cls2] of [['Change', () => openCombine(c), ''], ['Take apart', () => takeApart(c), ' btn-ghost']]) {
+    const b = mk('button', 'btn btn-sm' + cls2, label);
+    b.type = 'button';
+    b.setAttribute('aria-label', `${label}: ${c.name}`);
+    b.addEventListener('click', what);
+    acts.appendChild(b);
+  }
+  inside.append(list, acts);
+  row.append(main, mk('span', 'sync ' + cls, text), run, open, inside);
+  if (movable === linkEntries[i].url && !row.classList.contains('alone')) row.appendChild(moveButtons(i));
+  return row;
+}
 
 // A save's answer, or an undo's: the file as it is now.
 function showSaved(d) {
@@ -314,22 +477,28 @@ function renderLinks() {
 // ── Another order (#301): by dragging a row's handle, or its arrow keys, or the buttons it opens ──
 let movable = '';           // the playlist whose buttons are open
 function moveLink(i, to, control) {
-  const name = nameOf(linkEntries[i]);
-  if (to !== i && linkEntries[to]) {
-    const [e] = linkEntries.splice(i, 1);
-    linkEntries.splice(to, 0, e);
-    e.moved = saveSeq + 1;          // by the save that is next
+  const name = titleOfRow(linkEntries[i]), at = linkEntries[to];
+  if (to !== i && at) {
+    const c = combinedWith(linkEntries[i]);
+    const going = c ? linkEntries.filter(e => isIn(c.parts, e)) : [linkEntries[i]];        // all its links go along
+    linkEntries = linkEntries.filter(e => !going.includes(e));
+    let place = linkEntries.indexOf(at);
+    // Below a combined row is below its other links too, when they are together
+    if (to > i) do place += 1; while (linkEntries[place] && inLinks(linkEntries[place]) && !isShown(linkEntries[place]));
+    linkEntries.splice(place, 0, ...going);
+    for (const e of going) e.moved = saveSeq + 1;       // by the save that is next
+    to = linkEntries.findIndex(e => going.includes(e) && isShown(e));
     drawLinks($('link-list'));
     saveEntries();
   }
   $('link-list').children[to].querySelector(control).focus();
-  const shown = linkEntries.filter(inLinks);
+  const shown = linkEntries.filter(isShown);
   announce(`“${name}” is ${shown.indexOf(linkEntries[to]) + 1} of ${shown.length}`);
 }
 function nameOf(e) { return e.label || (e.record && e.record.name) || shortUrl(e.url); }
 // Where a step leads among the rows that are shown: a group hides the others.
 function stepFrom(i, step) {
-  const shown = linkEntries.map((e, n) => n).filter(n => inLinks(linkEntries[n]));
+  const shown = linkEntries.map((e, n) => n).filter(n => isShown(linkEntries[n]));
   return shown[Math.max(0, Math.min(shown.length - 1, shown.indexOf(i) + step))];
 }
 function moveButtons(i) {
@@ -337,7 +506,7 @@ function moveButtons(i) {
   for (const [cls, text, step] of [['move-up', 'Up', -1], ['move-down', 'Down', 1], ['move-top', 'To the top', -Infinity]]) {
     const b = mk('button', 'btn btn-sm ' + cls, text);
     b.type = 'button';
-    b.setAttribute('aria-label', `${text}: ${nameOf(linkEntries[i])}`);
+    b.setAttribute('aria-label', `${text}: ${titleOfRow(linkEntries[i])}`);
     // Not disabled: the one that was just pressed would lose the keyboard's place
     b.setAttribute('aria-disabled', String(stepFrom(i, step) === i));
     b.addEventListener('click', () => moveLink(i, stepFrom(i, step), '.' + cls));
@@ -349,7 +518,7 @@ function moveHandle(i, row) {
   const grip = mk('button', 'link-grip');
   grip.type = 'button';
   grip.appendChild(icon('grip'));
-  grip.setAttribute('aria-label', `Move “${nameOf(linkEntries[i])}”`);
+  grip.setAttribute('aria-label', `Move “${titleOfRow(linkEntries[i])}”`);
   grip.setAttribute('aria-expanded', String(movable === linkEntries[i].url));
   grip.addEventListener('keydown', ev => {
     const step = { ArrowUp: -1, ArrowDown: 1, Home: -Infinity, End: Infinity }[ev.key];
@@ -430,6 +599,16 @@ function linkCover(e) {
   img.addEventListener('error', () => { box.appendChild(brandMark(e.provider, 20)); img.replaceWith(box); });
   return img;
 }
+function linkSwitch(id, name, on, turn) {
+  const sw = mk('label', 'switch'), cb = mk('input');
+  cb.type = 'checkbox';
+  cb.name = id;
+  cb.checked = on;
+  cb.setAttribute('aria-label', `Include “${name}” in downloads`);
+  cb.addEventListener('change', () => { turn(cb.checked); saveEntries(); });
+  sw.append(cb, mk('span'));
+  return sw;
+}
 function drawLinks(root) {
   root.textContent = '';
   renderLinkView();
@@ -440,27 +619,18 @@ function drawLinks(root) {
     // the first save of a visit, switches and labels changed a stale copy:
     // the button's count didn't move and links.txt never heard about it.
     const entry = () => linkEntries[i] || e;
+    if (isShown(e) && combinedWith(e)) { root.appendChild(combinedRow(combinedWith(e), i)); return; }
     const row = mk('div', 'link-row' + (e.enabled ? '' : ' off'));
-    row.hidden = !inLinks(e);           // there all the same: a row's place is its entry's
+    row.hidden = !isShown(e);           // there all the same: a row's place is its entry's
     row.setAttribute('role', 'listitem');
     const name = nameOf(e);
-    if (linkEntries.filter(inLinks).length > 1) row.appendChild(moveHandle(i, row));
+    if (linkEntries.filter(isShown).length > 1) row.appendChild(moveHandle(i, row));
     else row.classList.add('alone');
 
-    const sw = mk('label', 'switch');
-    const cb = mk('input');
-    cb.type = 'checkbox';
-    cb.name = 'enabled-' + i;
-    cb.checked = e.enabled;
-    cb.setAttribute('aria-label', `Include “${name}” in downloads`);
-    cb.addEventListener('change', () => {
-      entry().enabled = cb.checked;
-      row.classList.toggle('off', !cb.checked);
-      saveEntries();
-    });
-    sw.appendChild(cb);
-    sw.appendChild(mk('span'));
-    row.appendChild(sw);
+    row.appendChild(linkSwitch('enabled-' + i, name, e.enabled, on => {
+      entry().enabled = on;
+      row.classList.toggle('off', !on);
+    }));
     row.appendChild(linkCover(e));
 
     const main = mk('div', 'link-main');
@@ -887,7 +1057,7 @@ function renderStartButton() {
   const picked = pickedLinks();
   const from = PROVIDER_ORDER.filter(p => picked.some(e => e.provider === p)).map(p => PROVIDER_BRANDS[p].label);
   setText($('btn-start-label'), picked.length
-    ? `${isBusy() ? 'Queue' : 'Download'} ${plural(picked.length, 'playlist')}` : 'No playlists selected');
+    ? `${isBusy() ? 'Queue' : 'Download'} ${plural(new Set(picked.map(e => combinedWith(e) || e)).size, 'playlist')}` : 'No playlists selected');
   setText($('btn-start-from'), !picked.length ? '' : linkGroup ? `in ${linkGroup}` : `from ${listJoin(from)}`);
   $('btn-start-from').classList.toggle('group', !!linkGroup);
   $('btn-start').disabled = launching || picked.length === 0;

@@ -5,7 +5,7 @@
   "design": true,
   "research": true,
   "designParts": true,
-  "syncedAt": "2026-12-29",
+  "syncedAt": "2027-01-02",
   "files": {
     ".claude/skills/mmp-issues/blocked-sheet.mjs": "6fc2106e8f2ce305",
     ".claude/skills/mmp-issues/board-cache.mjs": "eb829bd81ea2400d",
@@ -39,7 +39,7 @@
     ".claude/skills/mmp-sprint/repo.mjs": "8a1ecdb21b659366",
     ".claude/hooks/repo.mjs": "0492a049be00c3de",
     ".claude/skills/mmp-issues/SKILL.md": "e29e936d3f6f4fcf",
-    ".claude/skills/mmp-sprint/SKILL.md": "a257625875e53fd5",
+    ".claude/skills/mmp-sprint/SKILL.md": "54b3f4fde0f2d791",
     ".claude/skills/mmp-workflow-sync/SKILL.md": "53c2310fb2582540",
     ".claude/skills/mmp-new-skill/SKILL.md": "8bf18030b7a3c634",
     ".claude/skills/mmp-untangle/SKILL.md": "9366e98195660f5d",

@@ -97,7 +97,7 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 
 | Tab | What it's for |
 |-----|---------------|
-| **Links** | Your playlists. Add by pasting a link, on any tab (it says first what is behind it, or why it isn't a playlist), rename with a label, switch one off without deleting it, take one off the list (**Undo**, or Ctrl+Z, puts the line back where it was), move one by its handle (drag it, use the arrow keys, or press it for buttons; comments in `links.txt` stay where they are), and see at a glance which are up to date (`Up to date · 182`, `14 of 182 to do`, `New`). Pick providers and a **Speed**, then **Download**. **Groups** (such as *Gym* or *Study*) show some playlists by themselves, and **Download** then takes only the ones in that group that are on; a playlist can be in several. *Spotify Liked Songs* brings those in [from a file](#spotifys-liked-songs). *Edit links.txt as text* is there for bulk changes. |
+| **Links** | Your playlists. Add by pasting a link, on any tab (it says first what is behind it, or why it isn't a playlist), rename with a label, switch one off without deleting it, take one off the list (**Undo**, or Ctrl+Z, puts the line back where it was), move one by its handle (drag it, use the arrow keys, or press it for buttons; comments in `links.txt` stay where they are), and see at a glance which are up to date (`Up to date · 182`, `14 of 182 to do`, `New`). Pick providers and a **Speed**, then **Download**. **Groups** (such as *Gym* or *Study*) show some playlists by themselves, and **Download** then takes only the ones in that group that are on; a playlist can be in several. **Combine** makes [one playlist of several](#several-playlists-as-one). *Spotify Liked Songs* brings those in [from a file](#spotifys-liked-songs). *Edit links.txt as text* is there for bulk changes. |
 | **Live** | The run in progress: one section per provider with its download rate or rate-limit countdown and, once five songs are through, about how long is left (from how fast this run really goes), one row per playlist, and every track's state (downloaded, downloading, to do, failed with the reason, unavailable). **Refreshing the page mid-run rebuilds all of it**, and other tabs or devices can watch the same run. The browser's own tab shows how far it is (`42% · Multi-MP3`, with a ring for an icon), and how it ended until you look. |
 | **Library** | Every playlist with its cover, progress, size and failures. **Resume**, **Retry failed**, **Reset**, search, sort (name, size, last change, failures), show one service, one group or only those with failures, **pin** the ones that matter most (they stay at the top, and go first among their service's playlists in every run), **Save as spreadsheet** (every song with its artist, playlist, service, status and link, as a CSV for Excel or Numbers), and **Failed tracks**: everything that couldn't be downloaded, why, and YouTube/SoundCloud search links to find it by hand. Click a playlist to play it in the browser. |
 | **History** | Past runs: result, tracks done/failed/left, speed, and how long they took. Open one to see, for each playlist, which songs were new, came from YouTube, failed, or left the playlist, with a **Retry failed** of its own. |
@@ -168,6 +168,10 @@ The key can only do these two things. The page keeps a fingerprint of it, never 
 | `GET` | `/api/groups` | The groups of playlists |
 | `PUT` | `/api/groups` | Make a group, or change the one called `was`: `{"name": …, "was": …, "playlists": [{"provider": …, "key": …}]}` |
 | `DELETE` | `/api/groups` | Delete the group called `?name=…`; its playlists stay |
+| `GET` | `/api/combined` | The combined playlists, each with its playlists and counts |
+| `POST` | `/api/combined/look` | How many songs these would be as one, and how many are in more than one: `{"playlists": [{"provider": …, "key": …}]}` |
+| `PUT` | `/api/combined` | Combine playlists, or change the combination called `was`: `{"name": …, "was": …, "playlists": [{"provider": …, "key": …}]}`. Not during a run |
+| `DELETE` | `/api/combined` | Take the one called `?name=…` apart; no song is deleted |
 | `PUT` | `/api/library/pin` | Pin a playlist, or unpin it: `{"provider": …, "key": …, "pinned": true}` |
 | `GET` | `/api/library.csv` | Every song on record, as a spreadsheet |
 | `GET` | `/api/listen` | Every playlist with the songs that are there, to play |
@@ -179,6 +183,12 @@ The key can only do these two things. The page keeps a fingerprint of it, never 
 | `POST` / `DELETE` | `/api/system/youtube/window` | Opens a browser window to sign in to YouTube, and closes it |
 | `GET` | `/api/system/app` | Whether a newer Multi-MP3 is out, what is new in it, and how this copy is updated. `?check=true` asks GitHub now |
 | `POST` | `/api/system/update-app` | Get it now: the Windows and the Mac app only. The app closes and opens again |
+| `GET` / `DELETE` | `/api/iphone` | What is going on with the iPhone / forget how it ended |
+| `POST` | `/api/iphone/look` | What sending a playlist would change on the iPhone: `{folder}`. Writes nothing there |
+| `POST` | `/api/iphone/send` | Do what that look said: `{look, delete}`. `delete` also takes the songs off it that left the playlist |
+| `POST` | `/api/iphone/stop` | Stop after the songs in hand |
+| `GET` / `POST` | `/api/iphone/auto` | Which iPhones are updated when they are plugged in, and how that went / switch one: `{id, on}` |
+| `POST` | `/api/iphone/left` | Songs that left their playlists meanwhile: take them off the iPhone or keep them, `{id, delete}` |
 | `GET` / `POST` | `/api/system/music-app` | Do new songs go into Apple's Music app on this Mac / switch it: `{on: true}` |
 | `GET` | `/api/system/space` | How much space the songs, removed songs, unfinished downloads and the rest use, and what is free. `?again=true` counts anew |
 | `GET` | `/api/system/removed` | What is in `_removed/`, and how much of it left over 30, 90 or 365 days ago |
@@ -257,6 +267,7 @@ How to get them there: [from a Mac](docs/getting-started.md#onto-your-iphone-fro
 - **Sort title:** `(0001) Song`. Apple Music sorts by this, so a playlist sorted by title plays in playlist order, while the title you see stays clean.
 - **Album:** for SoundCloud, YouTube and Apple Music, the playlist is the album (with one album artist, so it doesn't split up), and the position is the track number. Spotify songs keep their real album and artwork.
 - **Volume:** every track is evened out to −14 LUFS, so a loud club master doesn't follow a quiet upload at twice the volume. It's done the way mp3gain and aacgain do it, by adjusting the file's own gain values in 1.5 dB steps: **lossless**, nothing is re-encoded, and it works in every player (Apple Music ignores ReplayGain tags, and Sound Check isn't run on files copied over with CopyTrans). The change is recorded in a `MULTIMP3_GAIN` tag and checked with ffmpeg before the file is replaced. Set `LEVEL_VOLUME=0` to turn it off, `LEVEL_TARGET_LUFS` to change the target: songs you have move to the new one the next time their playlist runs.
+- **Cover:** the one the song has where the playlist is from, also when its audio had to come from YouTube.
 - **Lyrics** are put in the file when they are found: see [Lyrics](#lyrics).
 - **Don't like the volume?** Set `LEVEL_VOLUME=0` in `.env`, restart, and press **Remove levelling** on the System tab. Every song gets back exactly the volume it was downloaded with.
 
@@ -280,6 +291,17 @@ It can't see what you like later. Choose a newer file for that: new songs go at 
 ### Playlists that are gone
 
 When a playlist was deleted or made private, the run says so once and later runs skip it. Its files stay where they are, and the Library shows *Gone at YouTube, deleted or made private. Files kept, runs skip it*. **Check again** there (or a run with only that playlist) looks whether it's back.
+
+### Several playlists as one
+
+**Combine**, on the Links tab, makes one playlist of several, also of different services: one folder, one numbering
+and one `.m3u8`, in the order you tick them. Files that are there already only move, so nothing is downloaded again.
+New songs join the part they belong to, and a song that is in two of them is kept once (the other file waits in
+`.doubles/`). Links, the Library and Listen show it as one; its page has a heading for each playlist.
+
+Open its row on Links to **Change** it (the name, the order, which playlists) or to **Take apart**: each playlist then
+gets its own folder and numbers back, and no song is deleted. Neither works during a run. *Send to iPhone* doesn't
+send a combined playlist yet.
 
 ### Songs removed from a playlist
 
@@ -325,6 +347,7 @@ Everything is optional. Settings go in a file called `.env`: copy `.env-example`
 | `UPDATE_CHECK` | 1 | Ask GitHub, at most once a day, whether a newer Multi-MP3 is out. System shows it. `0` turns it off, and updating by itself too |
 | `AUTO_UPDATE` | 1 | The Windows and the Mac app [update by themselves](#updating) when nobody uses them. `0` leaves it to the button on System |
 | `SPOTDL_BIN` / `SPOTDL_PYTHON` | found by itself | Where spotdl and its environment's Python are |
+| `RUSTUNES_BIN` | — | Where the program that talks to an iPhone is. With it, a playlist's page has Send to iPhone |
 <!-- /settings -->
 
 A value that makes no sense, like `SOUNDCLOUD_WORKERS=300`, is replaced by the default. The start of the run's log and *System* say so, and show what is in use. The port is the `ports` line in `docker-compose.yml`, or `web.ps1`'s `-Port`.
@@ -461,7 +484,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── playlist_file.py          # the .m3u8 beside each playlist's folder
 │   ├── naming.py                 # "(0001) Song.m4a", clean titles and tags
 │   ├── tidy.py                   # each folder matches its playlist; _removed/
-│   ├── finisher.py               # writes tags, lyrics and volume, in the background
+│   ├── finisher.py               # writes tags, lyrics, covers and volume, in the background
 │   ├── lyrics.py                 # each song's lyrics, from LRCLIB
 │   ├── acoustid.py               # is a song found on YouTube the right one? by its sound
 │   ├── loudness.py               # lossless volume levelling (global gain); aac.py does .m4a, unlevel.py undoes it
@@ -470,6 +493,9 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── link_check.py             # What a link leads to, before it is added
 │   ├── liked.py                  # Spotify's Liked Songs, from a file
 │   ├── link_kinds.py             # A channel, an artist, Liked Songs: links that aren't a playlist
+│   ├── combined.py               # Which playlists are combined into one
+│   ├── combined_page.py          # What the pages show of them
+│   ├── combining.py              # Their songs in one folder, with one numbering and one .m3u8
 │   ├── groups.py                 # Groups of playlists, to show or download by themselves
 │   ├── pins.py                   # Pinned playlists: on top, and first in a run
 │   ├── spreadsheet.py            # The library as a CSV
@@ -555,5 +581,7 @@ MIT, see [LICENSE](LICENSE). Some things in this repository were made by others 
 | `.claude/skills/impeccable` | [pbakaus/impeccable](https://github.com/pbakaus/impeccable), with [modern-screenshot](https://github.com/qq15725/modern-screenshot) | [Apache 2.0](.claude/skills/impeccable/LICENSE) ([notices](.claude/skills/impeccable/NOTICE.md)), [MIT](.claude/skills/impeccable/scripts/modern-screenshot.LICENSE) |
 | `.claude/skills/python-testing-patterns` | [wshobson/agents](https://github.com/wshobson/agents) | [MIT](.claude/skills/python-testing-patterns/LICENSE) |
 | `.claude/skills/reverse-engineer-anything` | [morluto/rea](https://github.com/morluto/rea) | [MIT](.claude/skills/reverse-engineer-anything/LICENSE) |
+
+The Windows and the Mac app also fetch [rustunes](https://github.com/TC6IDM/rustunes), our fork of [fbiba/rustunes](https://github.com/fbiba/rustunes) (MIT), which talks to an iPhone. On Windows it comes with the [Cygwin](https://cygwin.com/licensing.html) library (LGPL 3) as MSYS2 builds it. All its licences are in `.tools/rustunes/licenses`.
 
 The skills are tools for working on the code with Claude Code: the app doesn't use them. The logos of Spotify, Apple Music, YouTube and SoundCloud belong to those companies, which have nothing to do with this project.

@@ -1,4 +1,4 @@
-"""Bringing a song's file up to date: its tags, its lyrics and an even volume.
+"""Bringing a song's file up to date: its tags, its lyrics, its cover and an even volume.
 
 finish_file does one file, in a single atomic rewrite. The Finisher is a pool
 that does them in the background, so that downloads don't wait for it. What the
@@ -21,9 +21,19 @@ from pathlib import Path
 from typing import Any
 
 from src import aac, loudness
+from src.covers import which_picture
 from src.naming import plan_for_file, title_counts
 from src.settings import read_env
-from src.songfile import FINISHING, read_tag, replace_file, tags_differ, temp_path, write_tags
+from src.songfile import (
+    FINISHING,
+    read_cover,
+    read_tag,
+    replace_file,
+    tags_differ,
+    temp_path,
+    write_cover,
+    write_tags,
+)
 from src.state import DONE, PlaylistState
 
 
@@ -63,7 +73,8 @@ def _in_memory(path: Path) -> bytearray:
 
 
 def finish_file(path: Path, tags: dict[str, str], *, level: bool,
-                target: float = loudness.DEFAULT_TARGET_LUFS, stopped: Callable[[], bool] | None = None) -> Finished:
+                target: float = loudness.DEFAULT_TARGET_LUFS, stopped: Callable[[], bool] | None = None,
+                cover: bytes | None = None) -> Finished:
     """Bring one song's tags and volume up to date in a single atomic rewrite.
 
     The new version is built next to the file and swapped in only when it is
@@ -71,11 +82,13 @@ def finish_file(path: Path, tags: dict[str, str], *, level: bool,
     decodes exactly as much louder or quieter as intended. A song levelled to
     another target starts from the volume it has now. Raises StoppedError, with
     the file as it was, once `stopped` says so while the volume is being measured.
+    `cover` takes the place of the picture in the file; None leaves that one.
     """
     gain = loudness.read_gain(path)
     was = None if gain is None else loudness.read_target(path)
     need_level = level and was != target
-    if not need_level and not tags_differ(path, tags):
+    new_cover = cover if cover and cover != read_cover(path) else None
+    if not need_level and not new_cover and not tags_differ(path, tags):
         return Finished(gain, False, target=was)
 
     before = path.stat()
@@ -86,7 +99,7 @@ def finish_file(path: Path, tags: dict[str, str], *, level: bool,
         except loudness.MeasureError as e:
             # The tags still go in, but no new gain: unmarked, it is tried again.
             need_level, problem = False, str(e)
-            if not tags_differ(path, tags):
+            if not new_cover and not tags_differ(path, tags):
                 return Finished(gain, False, problem, was)
     applied, all_tags, buf = 0, dict(tags), bytearray()
     if need_level:
@@ -117,6 +130,8 @@ def finish_file(path: Path, tags: dict[str, str], *, level: bool,
                 all_tags[f"TXXX:{loudness.GAIN_TAG}"] = \
                     loudness.gain_text(gain or 0, None, "left as is: level check failed", target)
         write_tags(tmp, all_tags)
+        if new_cover:
+            write_cover(tmp, new_cover)
     if need_level:
         gain, was = (gain or 0) + applied, target
     return Finished(gain, True, problem, was)
@@ -151,6 +166,8 @@ MAX_TRIES = 3
 Lyrics = Callable[[str, dict[str, Any], Path], str | None]
 # Asks whether a file is the song it should be (src/acoustid.py): the same
 Listen = Callable[[str, dict[str, Any], Path], dict[str, str] | None]
+# Fetches a picture by its address (src/covers.py)
+Covers = Callable[[str], bytes | None]
 _LOOKUP_WAIT = 60.0
 _WARNINGS = 5                   # failures told one by one; a full disk would tell thousands
 
@@ -158,6 +175,13 @@ _WARNINGS = 5                   # failures told one by one; a full disk would te
 def _passes(e: Exception) -> bool:
     """Is it the moment's fault, not the file's? Open in a player, a full disk."""
     return isinstance(e, OSError) or any(isinstance(a, OSError) for a in (e.__cause__, *e.args))
+
+
+def _own_cover(t: dict[str, Any]) -> str:
+    """Where the playlist's own service has this song's cover, when the file came from somewhere else: a search
+    of YouTube, a link a person gave, Spotify's copy of it. A song found on YouTube showed a frame of the music
+    video (#396). "": its own cover is in the file already, or nobody knows it."""
+    return str(t.get("cover_url") or "") if t.get("match") or t.get("spotify_id") else ""
 
 
 class Finisher:
@@ -171,10 +195,11 @@ class Finisher:
 
     def __init__(self, logger: logging.Logger, cancel: threading.Event | None = None,
                  level: bool | None = None, workers: int | None = None, lyrics: Lyrics | None = None,
-                 listen: Listen | None = None) -> None:
+                 listen: Listen | None = None, covers: Covers | None = None) -> None:
         self.logger = logger
         self.lyrics = lyrics
         self.listen = listen
+        self.covers = covers
         self._closing: float | None = None      # since when the run waits for nothing but this
         self.cancel = cancel or threading.Event()
         wanted = loudness.enabled() if level is None else level
@@ -186,7 +211,8 @@ class Finisher:
         self._pool = ThreadPoolExecutor(max_workers=workers or default_workers(),
                                         thread_name_prefix="finish")
         self._lock = threading.Lock()
-        self._queued: set[tuple[str, str, str]] = set()
+        self._round = 0
+        self._queued: set[tuple[int, str, str, str]] = set()
         self._futures: list[Future[None]] = []
         self.done = 0
         self.levelled = 0
@@ -205,7 +231,7 @@ class Finisher:
         unlevelled = self.level and (t.get("gain") is None or self.target != (
             loudness.DEFAULT_TARGET_LUFS if t.get("target") is None else t["target"]))
         wordless = self.lyrics is not None and t.get("lyrics") is None
-        lacking = unlevelled or wordless or self._unheard(t)
+        lacking = unlevelled or wordless or self._unheard(t) or self._miscovered(t)
         if not lacking and t.get("tagged") == plan_for_file(st, t, titles).sig:
             return False
         stuck = t.get("stuck")
@@ -216,6 +242,11 @@ class Finisher:
         match = t.get("match") or {}
         # One from a link a person gave (src/chosen.py) isn't questioned
         return self.listen is not None and bool(match) and not match.get("heard") and not match.get("by_hand")
+
+    def _miscovered(self, t: dict[str, Any]) -> bool:
+        """Is there another picture in the file than the song's own? `cover` says which one went in."""
+        url = _own_cover(t)
+        return self.covers is not None and bool(url) and t.get("cover") != which_picture(url)
 
     def _attempt(self, st: PlaylistState, t: dict[str, Any], titles: Counter[str] | None) -> str:
         """What a try was about: this file, as it is now, with these tags and this volume."""
@@ -244,7 +275,7 @@ class Finisher:
     def submit(self, st: PlaylistState, key: str, titles: Counter[str] | None = None) -> None:
         if self.cancel.is_set():
             return
-        ident = (st.provider, st.key, key)
+        ident = (self._round, st.provider, st.key, key)
         with self._lock:
             if ident in self._queued:
                 return
@@ -277,8 +308,9 @@ class Finisher:
             words, tags = self._lyrics_for(st, t, path), dict(plan.tags)
             if words:
                 tags["USLT"] = words
+            cover = self._cover_for(t)
             result = finish_file(path, tags, level=self.level, target=self.target,
-                                 stopped=self.cancel.is_set)
+                                 stopped=self.cancel.is_set, cover=cover)
         except loudness.StoppedError:
             return                      # as if its turn had never come
         except Exception as e:
@@ -292,6 +324,8 @@ class Finisher:
         st.note(key, tagged=plan.sig, gain=result.gain, target=result.target)
         if words is not None:
             st.note(key, lyrics=bool(words))
+        if cover:
+            st.note(key, cover=which_picture(_own_cover(t)))
         if result.problem:
             self._trouble(st, t, titles, f"Couldn't measure the volume of {path.name}", result.problem)
         elif t.get("stuck"):
@@ -326,6 +360,13 @@ class Finisher:
             return own                  # a copy of a song that has them, or spotdl's from before
         return None if self._late() else self.lyrics(st.provider, t, path)
 
+    def _cover_for(self, t: dict[str, Any]) -> bytes | None:
+        """The picture to put in; None to leave the one that is there. One that couldn't be fetched isn't
+        noted, so the next run asks again."""
+        if self.covers is None or not self._miscovered(t) or self._late():
+            return None
+        return self.covers(_own_cover(t))
+
     def _late(self) -> bool:
         return self._closing is not None and time.monotonic() - self._closing > _LOOKUP_WAIT
 
@@ -342,6 +383,14 @@ class Finisher:
                 self.doubted += 1
             self.logger.warning(f"🔎 {path.name} in {st.folder} may be the wrong song: it sounds like "
                                 f"“{heard['as']}”. The file stays. Listen to it to be sure")
+
+    def catch_up(self) -> None:
+        """Wait until nothing is being written, and go on after that. The files can be moved then
+        (src/combining.py), and a song can have its turn again under its new number."""
+        while pending := [f for f in self._futures if not f.done()]:        # after Stop, each ends at once
+            wait(pending, timeout=0.25)
+        with self._lock:
+            self._round += 1
 
     def close(self) -> None:
         """Wait for everything queued (or, after Stop, only what's running)."""

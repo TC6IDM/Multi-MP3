@@ -315,6 +315,7 @@ class PlaylistState:
                                    if t.get("status") == DONE), default=0),
                 "reset_at": self.data.get("reset_at"),
                 "gone_at": self.gone_at,
+                "combined": self.combined.get("folder") or "",      # where its songs are, when not in its own
             }
 
     @property
@@ -327,6 +328,19 @@ class PlaylistState:
     def cover(self) -> str:
         """Which picture .icons/ has for the playlist, or "" if nobody wrote it down."""
         return str(self.data.get("cover") or "")
+
+    @property
+    def combined(self) -> dict[str, Any]:
+        """The combination whose folder its songs are in: name, folder, album_artist (src/combining.py)."""
+        return dict(self.data.get("combined") or {})
+
+    def note_combined(self, now: dict[str, Any] | None) -> None:
+        """The caller saves."""
+        with self._lock:
+            if now:
+                self.data["combined"] = now
+            else:
+                self.data.pop("combined", None)
 
     def note_cover(self, picture: str) -> None:
         with self._lock:
@@ -389,8 +403,9 @@ class PlaylistState:
                 # the number in the filename when it isn't the playlist
                 # position (albums use the album track number), whether the
                 # song swears (a recovered one mustn't be the clean cut), and
-                # what else Spotify says that names the recording.
-                for extra in ("url", "duration_ms", "file_index", "explicit", "disc", "isrc", "year"):
+                # what else Spotify says that names the recording. And where its
+                # cover is ("": asked, it has none), for a file from elsewhere (#396).
+                for extra in ("url", "duration_ms", "file_index", "explicit", "disc", "isrc", "year", "cover_url"):
                     if e.get(extra) is not None:
                         t[extra] = e[extra]
                 fresh[key] = t
@@ -430,6 +445,7 @@ class PlaylistState:
                     t.pop("gain", None)
                     t.pop("target", None)
                     t.pop("lyrics", None)
+                    t.pop("cover", None)
                     t.pop("spotify_id", None)
                     t.pop("match", None)
                     t.pop("close", None)
