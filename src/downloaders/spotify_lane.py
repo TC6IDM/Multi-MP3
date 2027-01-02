@@ -396,6 +396,9 @@ class SpotifyLane:
         own_folder = self.downloader.folder_for(songs, ln.kind)
         ln.name = self.downloader.list_name(songs, ln.kind, ln.name)
         ln.tracks = self.downloader.tracks_from_songs(songs, ln.kind)
+        if ln.searched and ln.kind not in ("album", "track"):
+            for t in ln.tracks:         # the page has only the playlist's own picture, no song's
+                t["cover_url"] = None
         before = self.store.open(PROVIDER, ln.url)
         if ln.searched and not before.is_new and not ln.listed:
             # The page is only good for what it adds. Its name for the playlist could

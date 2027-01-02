@@ -255,6 +255,43 @@ def write_tags(path: Path, tags: dict[str, str]) -> None:
         _write_id3(path, tags)
 
 
+def read_cover(path: Path) -> bytes | None:
+    """The picture in this file. None when it has none, or can't be read."""
+    try:
+        if _is_mp4(path):
+            from mutagen.mp4 import MP4
+
+            atoms: Any = MP4(path).tags or {}
+            return bytes(atoms["covr"][0]) if atoms.get("covr") else None
+        from mutagen.id3 import ID3
+
+        pictures = ID3(path, translate=False).getall("APIC")
+        return bytes(pictures[0].data) if pictures else None
+    except Exception:
+        return None
+
+
+def write_cover(path: Path, picture: bytes) -> None:
+    """Make this JPEG or PNG the song's only picture, leaving every other tag alone."""
+    jpeg = picture.startswith(b"\xff\xd8\xff")
+    if _is_mp4(path):
+        from mutagen.mp4 import MP4, MP4Cover
+
+        mp4: Any = MP4(path)
+        if mp4.tags is None:
+            mp4.add_tags()
+        mp4.tags["covr"] = [MP4Cover(picture, MP4Cover.FORMAT_JPEG if jpeg else MP4Cover.FORMAT_PNG)]
+        mp4.save()
+        return
+    from mutagen.id3 import APIC
+
+    id3, version = _open_id3(path)
+    id3.delall("APIC")
+    # encoding 0 (Latin-1), the one every version of the tag has; 3: the front cover
+    id3.add(APIC(encoding=0, mime="image/jpeg" if jpeg else "image/png", type=3, desc="", data=picture))
+    id3.save(path, v2_version=version)
+
+
 def _write_mp4(path: Path, tags: dict[str, str]) -> None:
     from mutagen.mp4 import MP4
 
@@ -270,13 +307,13 @@ def _write_mp4(path: Path, tags: dict[str, str]) -> None:
     mp4.save()
 
 
-def _write_id3(path: Path, tags: dict[str, str]) -> None:
-    """Saved in the tag's own version. The library is ID3v2.3, which is what
+def _open_id3(path: Path) -> tuple[Any, int]:
+    """The tags, and the version to save them in: their own. The library is ID3v2.3, which is what
     iTunes writes, and iTunes puts its sort title (TSOT) in v2.3 tags too —
     but mutagen's v2.3 conversion strips TSOT as v2.4-only, so tags are read
     untranslated and written back as they came.
     """
-    from mutagen.id3 import ID3, TXXX, USLT, Frames, ID3NoHeaderError
+    from mutagen.id3 import ID3, ID3NoHeaderError
 
     try:
         id3 = ID3(path, translate=False)
@@ -285,6 +322,13 @@ def _write_id3(path: Path, tags: dict[str, str]) -> None:
             id3, version = ID3(path), 4      # v2.2 frames can't be written as v2.3
     except ID3NoHeaderError:
         id3, version = ID3(), 3
+    return id3, version
+
+
+def _write_id3(path: Path, tags: dict[str, str]) -> None:
+    from mutagen.id3 import TXXX, USLT, Frames
+
+    id3, version = _open_id3(path)
     for frame_id, value in tags.items():
         id3.delall(frame_id)
         if not value:

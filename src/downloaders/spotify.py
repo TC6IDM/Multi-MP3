@@ -214,6 +214,7 @@ class SpotifyDownloader(BaseDownloader):
                 "duration_ms": int(float(s.get("duration") or 0) * 1000),
                 "file_index": file_index, "explicit": bool(s.get("explicit")),
                 "disc": disc, "isrc": s.get("isrc") or None, "year": s.get("year") or None,
+                "cover_url": s.get("cover_url") or None,
             })
         return out
 

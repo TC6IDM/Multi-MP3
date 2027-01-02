@@ -3,6 +3,7 @@ import shutil
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,7 @@ from src import aac, acoustid, health, lyrics, pins, removed, run_report
 from src.chosen import ChosenLinks
 from src.combined import folders as combined_folders
 from src.combining import settle_safely
+from src.covers import song_cover
 from src.dedupe import DoneIndex
 from src.downloaders.applemusic import AppleMusicDownloader
 from src.downloaders.soundcloud import SoundCloudDownloader
@@ -77,7 +79,8 @@ class Coordinator:
         # Tags and volume, in the background while the lanes download.
         self.finisher = Finisher(logger, self.cancel,
                                  lyrics=lyrics.LyricsFinder(logger).for_track if lyrics.enabled() else None,
-                                 listen=acoustid.Recogniser(logger).for_track if acoustid.enabled() else None)
+                                 listen=acoustid.Recogniser(logger).for_track if acoustid.enabled() else None,
+                                 covers=partial(song_cover, logger=logger))
         # One per provider, made when first needed: a song SoundCloud or Spotify
         # can't deliver is fetched from YouTube, on top of YouTube's own lane.
         self._limiters: dict[str, AdaptiveRateLimiter] = {}
@@ -249,7 +252,7 @@ class Coordinator:
         """One playlist saved under two links: what the first record says of the song, in each."""
         t = first.track(key) or {}
         same = {k: t[k] for k in ("match", "chosen", "drm", "title", "track_title", "track_artist",
-                                "tagged", "gain", "target", "lyrics") if k in t}
+                                "tagged", "gain", "target", "lyrics", "cover") if k in t}
         for st in others:
             st.mark(key, DONE, file=path, **same)
         for st in [first, *others]:

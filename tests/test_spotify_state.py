@@ -20,6 +20,7 @@ from src.lanes import ui_tracks
 from src.match import Candidate, Scored
 from src.models import CODE_FAILED, CODE_OK, CODE_PARTIAL, LinkResult
 from src.preview import _exact
+from src.songfile import read_cover
 from src.state import DONE, FAILED, IGNORED, PENDING, StateStore
 from src.tidy import tidy_playlist
 from src.tui import DownloadProgress
@@ -661,8 +662,11 @@ def test_recovery_stops_when_youtube_stops_answering(tmp_path, caplog, answers, 
 
 def test_a_recovered_song_is_recorded_with_where_it_came_from(tmp_path):
     # Only SoundCloud's were, so nothing could ask later whether it is the right song (#46)
-    lane = make_coord(tmp_path)._spotify_lane()
-    tracks = SpotifyDownloader.tracks_from_songs(songs(), "playlist")
+    coord = make_coord(tmp_path)
+    lane = coord._spotify_lane()
+    listed = [{**s, "cover_url": f"https://i.scdn.co/image/{s['song_id']}"} for s in songs()]
+    coord.finisher.covers = lambda url: b"\xff\xd8\xff" + url.encode()
+    tracks = SpotifyDownloader.tracks_from_songs(listed, "playlist")
     lane.downloader.prepare_state(lane.store, LINK, "PL", "PL", tracks)
     found = Scored(Candidate("https://youtu.be/x", "A - Song 1", "A"), 0.9)
 
@@ -680,6 +684,9 @@ def test_a_recovered_song_is_recorded_with_where_it_came_from(tmp_path):
     lane._settle(ln)
     assert st.track("id1")["status"] == DONE and st.track("id1")["match"] == found.record()
     assert not any(t.get("match") for t in st.ordered() if t["key"] != "id1")
+    coord.finisher.close()
+    # and shows Spotify's cover, not a frame of the video (#396)
+    assert read_cover(st.file_path(st.track("id1"))) == b"\xff\xd8\xffhttps://i.scdn.co/image/id1"
 
 
 def _cut(path, tracks, tmp_path, **kwargs):

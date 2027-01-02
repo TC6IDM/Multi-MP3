@@ -393,6 +393,27 @@ SONG_ARTISTS = "multimp3_artists"   # and in a read_playlist's entry: the song's
 PLACEHOLDER = re.compile(r"^\[(?:deleted|private|unavailable) video\]$", re.I)
 
 
+# What YouTube shows for a video that is gone; and a WebP can't go in a song's file (src/covers.py)
+_NO_COVER = re.compile(r"/no_thumbnail|\.webp(?:\?|$)")
+
+
+def _cover_of(provider: str, entry: dict[str, Any]) -> str | None:
+    """Where the song's own service has its cover, when the playlist says so. Not for SoundCloud, where it
+    can be the uploader's portrait: that one is looked up with the titles (soundcloud.py)."""
+    if provider == "soundcloud":
+        return None
+    shown = [t for t in entry.get("thumbnails") or [] if t.get("url") and not _NO_COVER.search(t["url"])]
+    biggest: dict[str, Any] = max(shown, key=lambda t: t.get("width") or 0, default={})
+    return entry.get("thumbnail") or biggest.get("url")
+
+
+def to_look_up(t: dict[str, Any]) -> bool:
+    """Is there something the playlist didn't say about this song (backfill)? Its cover only counts when the
+    file came from elsewhere: asking for a whole library's would cost SoundCloud's budget for nothing."""
+    return (not t.get("title") or t.get("duration_ms") is None
+            or bool(t.get("matched")) and t.get("cover_url") is None)
+
+
 def _sentence(miss: str) -> str:
     return miss[:1].upper() + miss[1:] or "Not found on YouTube"
 
@@ -842,6 +863,7 @@ class YtDlpEngine:
             "_type": "url", "url": info.get("webpage_url") or link,
             "id": info.get("id"), "title": info.get("title"),
             "uploader": info.get("uploader"), "ie_key": info.get("extractor_key"),
+            "thumbnails": info.get("thumbnails"),
         }
         return {**info, "_type": "playlist", "entries": [entry]}
 
@@ -892,7 +914,7 @@ class YtDlpEngine:
                                 f"shows. Those can't be fetched yet")
             tracks = [{"entry": {"id": t.get("id")}, **t} for t in with_known(tracks, st.ordered(), numbered=True)]
         self._describe(pl, info, len(tracks))
-        if self.p.backfill and any(not t["title"] or t["duration_ms"] is None for t in tracks):
+        if self.p.backfill and any(map(to_look_up, tracks)):
             try:
                 self.p.backfill(self, tracks)
             except Exception as e:
@@ -958,6 +980,8 @@ class YtDlpEngine:
                 # name (src/match.py). 0 = asked, the source didn't say.
                 "duration_ms": (int(duration * 1000) if isinstance(duration, (int, float)) and duration > 0
                                 else known.get("duration_ms")),
+                "cover_url": _cover_of(st.provider, entry) or known.get("cover_url"),
+                "matched": bool(known.get("match")),        # only for to_look_up
                 "entry": entry,
             })
         return tracks

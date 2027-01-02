@@ -71,9 +71,9 @@ def test_a_playlist_is_read_in_order_with_every_artist(shows):
     assert info["thumbnail"] == "https://is1-ssl.mzstatic.com/a.jpg/600x600bb.jpg"
     assert info["entries"] == [
         {"id": "7", "url": "https://x/7", "title": "Song 7", SONG_ARTISTS: ["Drake", "Don Toliver"],
-         "duration": 200.007, "explicit": True},
+         "duration": 200.007, "explicit": True, "thumbnail": None},
         {"id": "3", "url": "https://x/3", "title": "Song 3", SONG_ARTISTS: ["B"],
-         "duration": 200.003, "explicit": False}]
+         "duration": 200.003, "explicit": False, "thumbnail": None}]
 
 
 def test_a_link_to_one_song_is_that_song_alone(shows):
@@ -161,6 +161,16 @@ def test_every_song_comes_from_youtube_with_apples_names(tmp_path, shows):
     assert all(t["status"] == DONE and t["match"] for t in st.ordered()) and not engine._failures
     again = Matcher()
     assert run(tmp_path, again)[0] == CODE_OK and not again.wanted
+
+
+def test_a_song_keeps_apples_cover_on_record(tmp_path, shows):
+    art = {"artwork": {"dictionary": {"url": "https://is1-ssl.mzstatic.com/one.jpg/{w}x{h}bb.{f}"}}}
+    shows(page([song(1, **art), song(2)]))
+    _, st, _ = run(tmp_path, Matcher())
+    # The playlist's picture is nobody's cover. An album's is every song's: the page gives those none
+    assert [t.get("cover_url") for t in st.ordered()] == ["https://is1-ssl.mzstatic.com/one.jpg/600x600bb.jpg", None]
+    album = read_playlist("https://music.apple.com/us/album/x/99")
+    assert album["entries"][1]["thumbnail"] == "https://is1-ssl.mzstatic.com/a.jpg/600x600bb.jpg"
 
 
 def test_a_song_youtube_doesnt_have_says_so_and_one_it_didnt_answer_for_stays_to_do(tmp_path, shows):

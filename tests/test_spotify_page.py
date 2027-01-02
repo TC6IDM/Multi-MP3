@@ -162,6 +162,24 @@ def test_a_playlist_arrives_without_spotdl(tmp_path, monkeypatch, caplog):
     assert len(fakes.searched) == 3         # it has them all: nothing is searched for twice
 
 
+def test_the_pages_picture_is_only_an_albums_songs_own(tmp_path, monkeypatch):
+    fakes = Fakes(tmp_path, monkeypatch)
+    picture = {"visualIdentity": {"image": [{"url": "https://i.scdn.co/image/x"}]}}
+
+    def read(kind):
+        entity = {"name": kind, **picture, "trackList": [entry(1)]}
+        monkeypatch.setattr(spotify_page, "read_songs", lambda link: songs_from(page(entity), kind))
+        link = f"https://open.spotify.com/{kind}/37i9dQZF1DXcBWIGoYBM5M"
+        seen = []
+
+        def look(coord, lane):
+            monkeypatch.setattr(spotify_lane, "save_cover", lambda *a: seen.append(coord.store.open("spotify", link)))
+        fakes.run(look, [link])
+        return seen[0].ordered()[0].get("cover_url")
+    assert read("playlist") is None and read("artist") is None      # the list's, or the singer's portrait
+    assert read("album") == "https://i.scdn.co/image/x"
+
+
 def test_spotdl_gets_a_second_try_after_a_dropped_connection(tmp_path, monkeypatch, caplog):
     fakes = Fakes(tmp_path, monkeypatch)
 

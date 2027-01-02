@@ -403,8 +403,9 @@ class PlaylistState:
                 # the number in the filename when it isn't the playlist
                 # position (albums use the album track number), whether the
                 # song swears (a recovered one mustn't be the clean cut), and
-                # what else Spotify says that names the recording.
-                for extra in ("url", "duration_ms", "file_index", "explicit", "disc", "isrc", "year"):
+                # what else Spotify says that names the recording. And where its
+                # cover is ("": asked, it has none), for a file from elsewhere (#396).
+                for extra in ("url", "duration_ms", "file_index", "explicit", "disc", "isrc", "year", "cover_url"):
                     if e.get(extra) is not None:
                         t[extra] = e[extra]
                 fresh[key] = t
@@ -444,6 +445,7 @@ class PlaylistState:
                     t.pop("gain", None)
                     t.pop("target", None)
                     t.pop("lyrics", None)
+                    t.pop("cover", None)
                     t.pop("spotify_id", None)
                     t.pop("match", None)
                     t.pop("close", None)

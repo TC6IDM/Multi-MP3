@@ -35,6 +35,28 @@ def test_an_error_instead_of_tracks_is_not_an_answer(tmp_path, monkeypatch):
     assert all("duration_ms" not in t for t in tracks)
 
 
+def test_backfill_notes_where_the_songs_own_cover_is(tmp_path, monkeypatch):
+    art = "https://i1.sndcdn.com/artworks-abc-large.jpg"
+    first, second = _backfill(tmp_path, monkeypatch, [
+        {"id": 1, "title": "New", "artwork_url": art},
+        {"id": 2, "artwork_url": None, "user": {"avatar_url": "https://i1.sndcdn.com/avatars-x-large.jpg"}}])
+    assert first["cover_url"] == "https://i1.sndcdn.com/artworks-abc-t500x500.jpg"
+    assert second["cover_url"] == ""            # the uploader's portrait isn't the song's; not asked for again
+
+
+def test_of_the_songs_it_knows_only_those_from_youtube_are_asked_about(tmp_path, monkeypatch):
+    d, asked = SoundCloudDownloader(tmp_path, logging.getLogger("t")), []
+    monkeypatch.setattr(d, "_client_id", lambda refresh=False: "id")
+    monkeypatch.setattr(d, "_http_get", lambda url, timeout: asked.append(re.search(r"ids=([\d,]+)", url)[1]) or "[]")
+    monkeypatch.setattr(soundcloud.time, "sleep", lambda s: None)
+    known = {"title": "T", "duration_ms": 5}
+    tracks = [{"id": "1", **known}, {"id": "2", **known, "matched": True},
+              {"id": "3", **known, "matched": True, "cover_url": "https://x/y.jpg"}, {"id": "4", "title": ""}]
+    for _ in range(2):
+        d._backfill_titles(Engine(), tracks)
+    assert asked == ["2,4", "4"] and tracks[1] == {"id": "2", **known, "matched": True, "cover_url": ""}
+
+
 class Engine:
     def __init__(self):
         self.cancel = threading.Event()

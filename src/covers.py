@@ -1,10 +1,11 @@
-"""The picture each playlist has in the Library."""
+"""The picture each playlist has in the Library, and the one a song has at its own service."""
 
 from __future__ import annotations
 
 import base64
 import logging
 import threading
+from contextlib import suppress
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
@@ -27,6 +28,30 @@ def _fetch(url: str) -> bytes:
     return bytes(data)
 
 
+def _kind(data: bytes) -> str:
+    return next((kind for start, kind in _TYPES.items() if data.startswith(start)), "")
+
+
+def which_picture(url: str) -> str:
+    """The same for one picture each time. Only the path says which it is: YouTube signs the rest anew."""
+    with suppress(ValueError):
+        return urlsplit(url).path
+    return url
+
+
+def song_cover(url: str, logger: logging.Logger) -> bytes | None:
+    """A song's own cover, to put in its file (src/finisher.py). Only JPEG and PNG:
+    an .m4a has no place for a WebP. None when it can't be had. Never raises."""
+    try:
+        if urlsplit(url).scheme != "https":
+            return None
+        data = _fetch(url)
+    except Exception as e:
+        logger.debug(f"Cover fetch failed: {e}")
+        return None
+    return data if _kind(data) in ("jpeg", "png") else None
+
+
 def as_data_uri(url: str | None, logger: logging.Logger) -> str:
     """A picture the page can show without asking another site for it, or "". For a
     playlist that has no folder yet. Never raises."""
@@ -37,7 +62,7 @@ def as_data_uri(url: str | None, logger: logging.Logger) -> str:
     except Exception as e:
         logger.debug(f"Cover fetch failed: {e}")
         return ""
-    kind = next((kind for start, kind in _TYPES.items() if data.startswith(start)), "")
+    kind = _kind(data)
     return f"data:image/{kind};base64,{base64.b64encode(data).decode()}" if kind else ""
 
 
@@ -51,15 +76,14 @@ def save_cover(st: PlaylistState, url: str | None, logger: logging.Logger,
     """
     if not url or not st.folder or (cancel is not None and cancel.is_set()):
         return
-    parts = urlsplit(url)
-    if parts.scheme != "https":         # every provider's are; urlopen would open a file:// as well
+    picture = which_picture(url)
+    if urlsplit(url).scheme != "https":         # every provider's are; urlopen would open a file:// as well
         logger.debug(f"Not fetching a cover from {url}")
         return
     target = icon_for(st.root, st.folder)
-    # Only the path says which picture it is: YouTube signs the rest anew each time.
-    if target.exists() and st.cover in ("", parts.path):
+    if target.exists() and st.cover in ("", picture):
         if not st.cover:                # from before the record knew: taken for the one there is
-            st.note_cover(parts.path)
+            st.note_cover(picture)
         return
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -68,6 +92,6 @@ def save_cover(st: PlaylistState, url: str | None, logger: logging.Logger,
         tmp = target.with_name(target.name + ".tmp")
         tmp.write_bytes(data)
         tmp.replace(target)
-        st.note_cover(parts.path)
+        st.note_cover(picture)
     except Exception as e:
         logger.debug(f"Cover fetch failed: {e}")

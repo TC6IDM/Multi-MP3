@@ -267,6 +267,7 @@ How to get them there: [from a Mac](docs/getting-started.md#onto-your-iphone-fro
 - **Sort title:** `(0001) Song`. Apple Music sorts by this, so a playlist sorted by title plays in playlist order, while the title you see stays clean.
 - **Album:** for SoundCloud, YouTube and Apple Music, the playlist is the album (with one album artist, so it doesn't split up), and the position is the track number. Spotify songs keep their real album and artwork.
 - **Volume:** every track is evened out to −14 LUFS, so a loud club master doesn't follow a quiet upload at twice the volume. It's done the way mp3gain and aacgain do it, by adjusting the file's own gain values in 1.5 dB steps: **lossless**, nothing is re-encoded, and it works in every player (Apple Music ignores ReplayGain tags, and Sound Check isn't run on files copied over with CopyTrans). The change is recorded in a `MULTIMP3_GAIN` tag and checked with ffmpeg before the file is replaced. Set `LEVEL_VOLUME=0` to turn it off, `LEVEL_TARGET_LUFS` to change the target: songs you have move to the new one the next time their playlist runs.
+- **Cover:** the one the song has where the playlist is from, also when its audio had to come from YouTube.
 - **Lyrics** are put in the file when they are found: see [Lyrics](#lyrics).
 - **Don't like the volume?** Set `LEVEL_VOLUME=0` in `.env`, restart, and press **Remove levelling** on the System tab. Every song gets back exactly the volume it was downloaded with.
 
@@ -483,7 +484,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── playlist_file.py          # the .m3u8 beside each playlist's folder
 │   ├── naming.py                 # "(0001) Song.m4a", clean titles and tags
 │   ├── tidy.py                   # each folder matches its playlist; _removed/
-│   ├── finisher.py               # writes tags, lyrics and volume, in the background
+│   ├── finisher.py               # writes tags, lyrics, covers and volume, in the background
 │   ├── lyrics.py                 # each song's lyrics, from LRCLIB
 │   ├── acoustid.py               # is a song found on YouTube the right one? by its sound
 │   ├── loudness.py               # lossless volume levelling (global gain); aac.py does .m4a, unlevel.py undoes it

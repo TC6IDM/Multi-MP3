@@ -12,7 +12,9 @@ Music.
 A song that a Spotify playlist has is also copied into the SoundCloud and YouTube
 playlists that have it (#50). There the ids say nothing, so the title, the artist
 and the length all have to agree, and any doubt means downloading it. Never the
-other way round: Spotify's has the real album and cover, an upload's hasn't.
+other way round: Spotify's has the real album and cover, an upload's hasn't. The
+copy then gets the cover its own playlist's service has for the song, like every
+file that came from elsewhere (#396, src/finisher.py).
 """
 
 from __future__ import annotations
