@@ -51,6 +51,7 @@ function changes(s) {
   if (s.out.length) said.push(`Out of the playlist, because ${s.out.length === 1 ? 'it' : 'they'} left it here: ${names(s.out)}.`);
   if (s.kept) said.push(`${songs(s.kept)} you added on the iPhone ${s.kept === 1 ? 'stays' : 'stay'}, after these.`);
   if (s.too_big.length) said.push(`Too big for this, over 64 MB: ${names(s.too_big)}.`);
+  if (s.cover) said.push('The playlist gets the cover it has here.');
   if (!said.length) said.push('The playlist gets the name and the order it has here.');
   if (s.size && s.free !== null) said.push(`${size(s.free)} is free on the iPhone.`);
   return el('ul', { role: 'list' }, ...said.map(text => el('li', {}, text)));
@@ -86,6 +87,7 @@ const ways = {
     const said = [s.stopped ? `${s.sent} of ${songs(s.total)} went over. Press Update on iPhone for the rest.` : s.sent ? `${songs(s.sent)} went over.` : 'No song had to be sent.'];
     if (s.deleted) said.push(`${songs(s.deleted)} deleted from it.`);
     if (s.refused.length) said.push(`Didn’t make it: ${names(s.refused)}.`);
+    if (s.same_artist.length) said.push(`The artist stays as it was there for ${names(s.same_artist)}: the iPhone would change it for the artist’s other songs too.`);
     if (!s.stopped) said.push('You can unplug it. On System you can have it updated whenever it is plugged in.');
     return [s.stopped ? 'Stopped' : `“${s.name}” is on your iPhone${s.refused.length ? `, without ${songs(s.refused.length)}` : ''}`, el('p', {}, said.join(' ')), actions(act('Close', close))];
   },

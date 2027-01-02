@@ -12,6 +12,7 @@ and whoever does it tells `arrived` and `settled` what went well.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 from contextlib import suppress
@@ -19,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from src.layout import STATE_DIR, phone_file
+from src.layout import STATE_DIR, icon_for, phone_file
 from src.match import tokens
 from src.naming import known, plain_name, song_for
 from src.songfile import audio_hash, read_tag, seconds
@@ -47,12 +48,14 @@ class PhoneList:
     name: str
     songs: tuple[str, ...]
     can_change: bool = True
+    cover: str = ""                 # the number of its own one; "" when the phone makes one of its songs'
 
 
 @dataclass
 class Library:
     songs: dict[str, PhoneSong]
     lists: dict[str, PhoneList]
+    covers: bool = False            # can this rustunes give a playlist its cover?
 
     def __post_init__(self) -> None:
         self._by_title: dict[str, list[PhoneSong]] = {}
@@ -66,9 +69,9 @@ class Library:
                                     (t.get("duration_ms") or 0) / 1000)
                  for t in tracks["data"]["tracks"] if not (t.get("availability") or {}).get("placeholder")}
         lists = {p["playlist_id"]: PhoneList(p["playlist_id"], str(p.get("name") or ""), tuple(p["track_ids"]),
-                                             bool(p.get("can_change")))
+                                             bool(p.get("can_change")), str(p.get("cover") or ""))
                  for p in playlists["playlists"]}
-        return cls(songs, lists)
+        return cls(songs, lists, bool(playlists.get("covers")))
 
     def find(self, title: str, artist: str, path: Path) -> list[PhoneSong]:
         """The ones that are this song, the closest in length first."""
@@ -116,6 +119,9 @@ class Plan:
     taken_out: list[str] = field(default_factory=list)      # ours once; out of the list, but not off the phone
     also_in: list[str] = field(default_factory=list)        # other playlists there with a song that is replaced
     reorder: bool = False
+    picture: Path | None = None     # the cover it has here, when the one there may be ours to set
+    cover: str = ""                 # which picture that is
+    new_cover: bool = False         # the phone hasn't got it
 
     @property
     def size(self) -> int:
@@ -127,7 +133,7 @@ class Plan:
         if not self.on_phone:
             return "new"
         return "changed" if (self.send or self.replace or self.retag or self.taken_out
-                             or self.reorder or self.rename) else "same"
+                             or self.reorder or self.rename or self.new_cover) else "same"
 
     def order(self, arrived: dict[str, str] | None = None) -> list[str]:
         """The playlist's songs by their numbers on the phone; `arrived` has the new ones, by song key.
@@ -173,6 +179,7 @@ class OnPhone:
         there = self._playlist(me, name, library)
         self._forget(library)
         plan = Plan(me, name, on_phone=there.id if there else "", rename=bool(there and there.name != name))
+        self._cover(plan, st, there, library)
         inside = set(there.songs) if there else set()
         taken = {k["id"]: key for key, k in self.songs.items()}
         seen: set[str] = set()
@@ -203,6 +210,18 @@ class OnPhone:
         old = {s.phone for s in plan.replace}
         plan.also_in = [p.id for p in library.lists.values() if p.id != plan.on_phone and old & set(p.songs)]
         return plan
+
+    def _cover(self, plan: Plan, st: PlaylistState, there: PhoneList | None, library: Library) -> None:
+        """One that somebody put on the playlist there themselves stays, and so does none if they took ours off."""
+        noted = self.playlists.get(plan.playlist, {})
+        sent, number = noted.get("cover"), noted.get("cover_there")
+        if not library.covers or (there and there.cover and there.cover != number):
+            return
+        picture = icon_for(st.root, st.folder)
+        with suppress(OSError):
+            plan.cover = hashlib.sha256(picture.read_bytes()).hexdigest()[:16]
+            plan.picture = picture
+            plan.new_cover = plan.cover != sent
 
     def _forget(self, library: Library) -> None:
         """What the phone no longer lists isn't there. On disk it stays until something is noted."""
@@ -276,9 +295,11 @@ class OnPhone:
                 self.left = left
                 self._save()
 
-    def settled(self, plan: Plan, playlist_id: str, songs: list[str], ask: dict[str, str] | None = None) -> None:
+    def settled(self, plan: Plan, playlist_id: str, songs: list[str], ask: dict[str, str] | None = None,
+                cover: str = "") -> None:
         """The playlist is on the phone, with these songs. Also for a plan with nothing to do: the songs that
         were found there by name are then known by their number. `ask`: what left it, to ask a person about later.
+        `cover`: the number there of the plan's picture, if that went with it.
         Noted together, or a cable that came out in between would have them forgotten."""
         undone = {s.key for s in plan.send + plan.replace + plan.retag}
         with self._lock:
@@ -291,11 +312,15 @@ class OnPhone:
                     self._note(plan, s, s.phone)
             kept = set(plan.kept)
             here = set(songs)
+            before = self.playlists.get(plan.playlist, {})
             self.playlists[plan.playlist] = {
                 "id": playlist_id, "name": plan.name, "songs": [i for i in songs if i not in kept],
                 # A song's number can be another playlist's copy, so its key says what is in this one
                 "keys": [s.key for s in plan.songs
                          if s.phone in here or self.songs.get(s.key, {}).get("id") in here]}
+            covered: dict[str, Any] = {"cover": plan.cover, "cover_there": cover} if cover else {
+                k: before[k] for k in ("cover", "cover_there") if k in before}
+            self.playlists[plan.playlist].update(covered)
             self.left.update(ask or {})
             self._save()
 

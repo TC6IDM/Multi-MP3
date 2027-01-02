@@ -46,6 +46,7 @@ _AT_ONCE = 10
 MAX_SIZE = 64 * 1024 * 1024         # rustunes refuses a longer file
 _SPARE = 200 * 1024 * 1024          # a phone without any room left is no good to anybody
 _LOOKED_FOR = 600.0                 # seconds a look is somebody's, before an update by itself may go first
+_AGAIN = 5.0                        # seconds before a reading that failed is tried once more
 _LOOK_LIMIT = 300.0                 # seconds. Only for looking: a transfer is never killed
 _NOT_FOUND = ("No iPhone found. Plug it into the computer Multi-MP3 runs on and unlock it."
               + (" This needs Apple Devices or iTunes on that computer." if sys.platform == "win32" else ""))
@@ -62,11 +63,13 @@ _LOCKED = "The iPhone is locked. Unlock it, keep its screen on, and try again."
 _NO_TRUST = "The iPhone doesn’t trust this computer yet. Unlock it, tap Trust, and try again."
 _WHY = (
     (r"itunesprefs is not on|rustunes init", _NEVER),
-    (r"no iphone|no paired iphone|no device", _NOT_FOUND),
+    (r"no iphone|no paired iphone|no device|bad device", _NOT_FOUND),
     (r"pairing|not paired|trust", _NO_TRUST),
     (r"locked|passcode|went to sleep", _LOCKED),
     (r"timed? ?out|disconnect|connection|broken pipe|reset by peer",
      "The connection to the iPhone was lost. Plug it in again and press the button: it goes on where it was."),
+    (r"another rustunes run", "The iPhone is being updated already. Wait until that is done."),
+    (r"capture|evidence", "The iPhone was busy with its music. Wait a moment and press the button again."),
     (r"no space|not enough space|disk full", "The iPhone is full. Make some room on it and try again."),
 )
 
@@ -77,6 +80,14 @@ class PhoneError(Exception):
 
 class NoRecordError(PhoneError):
     """rustunes has no record of this phone yet, and adds nothing to it without."""
+
+
+class SharedArtistError(PhoneError):
+    """Other songs on the phone have this song's artist, so it can't get another one."""
+
+
+class ChangingError(PhoneError):
+    """The phone wrote its library just while that was copied."""
 
 
 class BusyError(PhoneError):
@@ -113,7 +124,21 @@ def _plain(error: dict[str, Any]) -> str:
 
 def _run(*args: str, say: Callable[[dict[str, Any]], None] | None = None,
          limit: float | None = None) -> dict[str, dict[str, Any]]:
-    """Runs rustunes and returns its reports by kind."""
+    """Runs rustunes and returns its reports by kind. Once more when the phone wrote its library just while that was
+    copied (twice on 2027-01-02, both right after a change), but only what does no harm twice: a
+    second "create" could make a second playlist."""
+    try:
+        return _run_once(*args, say=say, limit=limit)
+    except ChangingError:
+        if args[:2] in (("playlist", "create"),) or args[0] == "delete":
+            raise
+        _logger.info("🔁 iPhone: it was busy with its music, so this is tried once more")
+        time.sleep(_AGAIN)
+        return _run_once(*args, say=say, limit=limit)
+
+
+def _run_once(*args: str, say: Callable[[dict[str, Any]], None] | None = None,
+              limit: float | None = None) -> dict[str, dict[str, Any]]:
     command = rustunes_command()
     if command is None:
         raise PhoneError("The part of Multi-MP3 that talks to an iPhone isn’t here.")
@@ -162,7 +187,13 @@ def _run(*args: str, say: Callable[[dict[str, Any]], None] | None = None,
         if result.get("outcome") == "blocked":
             why = "The iPhone isn’t ready for new songs. Open the Music app on it once, then try again."
             raise NoRecordError(why) if "mp3_journal_required" in held else PhoneError(why)
-        why = _plain(result.get("error") or {})
+        error = result.get("error") or {}
+        why = _plain(error)
+        _logger.warning(f"⚠️ iPhone: {args[0]} {args[1]}: {error.get('message')}: {error.get('causes')}")
+        if any(re.search("changed across capture|premature EOF", str(c)) for c in error.get("causes") or []):
+            raise ChangingError(why)
+        if any("artist group" in str(c) for c in error.get("causes") or []):
+            raise SharedArtistError(why)
         raise NotReadyError(why) if why in (_NOT_FOUND, _NO_TRUST, _LOCKED) else PhoneError(why)
     return reports
 
@@ -382,6 +413,7 @@ class IPhone:
                       out=[library.songs[i].title for i in plan.taken_out if i in library.songs],
                       leaving=[library.songs[i].title for i in leaving], kept=len(plan.kept),
                       too_big=_titles(too_big), size=plan.size, free=free,
+                      cover=plan.new_cover,
                       beside="" if record.playlists else APPLES_OWN,      # nothing of ours is on it (any more)
                       fits=free is None or not plan.size or plan.size + _SPARE <= free)
 
@@ -465,7 +497,7 @@ class IPhone:
             return False            # somebody deleted it there, so it doesn't come back by itself
         did["better"] += len(plan.replace)
         plan.send = [s for s in plan.send if s.size <= MAX_SIZE]
-        if not (plan.send or plan.retag or plan.taken_out or plan.reorder or plan.rename):
+        if not (plan.send or plan.retag or plan.taken_out or plan.reorder or plan.rename or plan.new_cover):
             return False
         size = sum(s.size for s in plan.send)
         free = self._free(phone) if size else None
@@ -559,17 +591,12 @@ class IPhone:
 
         with self._lock:
             self._said.update(title="", finishing=True)
-        if not self._stop.is_set():
-            for s in plan.retag:
-                _run("metadata", "set", s.phone, "--title", read_tag(s.path, "TIT2") or s.title,
-                     *(["--artist", artist] if (artist := read_tag(s.path, "TPE1") or s.artist) else []),
-                     "--yes", "--device", phone)
-                record.arrived(plan, s, s.phone)
         order = plan.order(arrived)
         there = library.lists.get(plan.on_phone)
-        playlist = plan.on_phone
-        if order and (there is None or list(there.songs) != order or plan.rename):
-            playlist = self._write_playlist(phone, plan.on_phone, plan.name, order, rename=plan.rename)
+        playlist, covered = plan.on_phone, ""
+        if order and (there is None or list(there.songs) != order or plan.rename or plan.new_cover):
+            playlist, covered = self._write_playlist(phone, plan.on_phone, plan.name, order, rename=plan.rename,
+                                                     picture=plan.picture)
         # The better copy takes the old one's place in the other playlists too, or they would lose the song
         instead = {s.phone: arrived[s.key] for s in plan.replace if s.key in arrived}
         for list_id in plan.also_in:
@@ -581,11 +608,33 @@ class IPhone:
         if gone:
             _run("delete", *gone, "--yes", "--device", phone)
         if playlist:
-            record.settled(plan, playlist, order, ask)
+            record.settled(plan, playlist, order, ask, cover=covered)
+        # Last: one that was refused held up the whole playlist
+        same_artist = []
+        for s in [] if self._stop.is_set() else plan.retag:
+            if not self._retag(phone, s, library):
+                same_artist.append(s.title)
+            record.arrived(plan, s, s.phone)
         self._say(**where, state="done", sent=len(arrived), total=len(todo), songs=len(order),
-                  refused=refused, deleted=len(gone) - len(instead) if leaving and not self._stop.is_set() else 0,
+                  refused=refused, same_artist=same_artist,
+                  deleted=len(gone) - len(instead) if leaving and not self._stop.is_set() else 0,
                   stopped=self._stop.is_set() and len(arrived) + len(refused) < len(todo))
         _logger.info(f"✅ iPhone: {len(arrived)} of {len(todo)} songs sent for {plan.name}")
+
+    @staticmethod
+    def _retag(phone: str, song: Song, library: Library) -> bool:
+        """The title and artist it has here. False when the artist there has to stay: the phone has each artist once,
+        so another name for this song's would be another name for all of theirs, and rustunes refuses that."""
+        title, artist = read_tag(song.path, "TIT2") or song.title, read_tag(song.path, "TPE1") or song.artist
+        try:
+            _run("metadata", "set", song.phone, "--title", title, *(["--artist", artist] if artist else []),
+                 "--yes", "--device", phone)
+        except SharedArtistError:
+            there = library.songs.get(song.phone)
+            if there is None or there.title != title:
+                _run("metadata", "set", song.phone, "--title", title, "--yes", "--device", phone)
+            return False
+        return True
 
     def _push(self, folder: str, phone: str, say: Callable[[dict[str, Any]], None]) -> dict[str, dict[str, Any]]:
         """The first time rustunes meets a phone with music on it, it reads all of that once, and keeps a record
@@ -618,15 +667,34 @@ class IPhone:
         return next((i for i in found if i != song.phone), None)
 
     @staticmethod
-    def _write_playlist(phone: str, list_id: str, name: str, songs: Iterable[str], rename: bool = False) -> str:
+    def _write_playlist(phone: str, list_id: str, name: str, songs: Iterable[str], rename: bool = False,
+                        picture: Path | None = None) -> tuple[str, str]:
+        """Its number there, and the picture's if that went along. That goes with every change, not only when it is
+        a new one: nobody knows yet whether the phone keeps a cover that a change doesn't name (#397)."""
         # resolve(): a Mac's temporary folder is behind a link, and rustunes follows none
         with tempfile.TemporaryDirectory(prefix="multi-mp3-iphone-") as tmp:
             numbers = Path(tmp) / "songs.txt"
             numbers.write_text("\n".join(songs) + "\n", encoding="utf-8")
             what = ["update", list_id, *(["--rename", name] if rename else [])] if list_id else ["create", name]
-            said = _run("playlist", *what, "--tracks-from", rustunes_path(numbers.resolve()), "--yes",
-                        "--device", phone)
-        return str(said.get("playlist_write", {}).get("playlist_id") or list_id)
+            cover = _square(picture, Path(tmp) / "cover.jpg") if picture else None
+            said = _run("playlist", *what, "--tracks-from", rustunes_path(numbers.resolve()),
+                        *(["--cover", rustunes_path(cover.resolve())] if cover else []), "--yes", "--device", phone)
+        wrote = said.get("playlist_write", {})
+        return str(wrote.get("playlist_id") or list_id), str(wrote.get("cover") or "")
+
+
+def _square(picture: Path, to: Path) -> Path | None:
+    """The cover as the phone shows it: square, and a JPEG, whatever the service gave us (YouTube's are wide, and can
+    be WebP). None when that doesn't work: the playlist is worth more than its picture."""
+    if not (ffmpeg := shutil.which("ffmpeg")):
+        return None
+    with suppress(OSError, subprocess.SubprocessError):
+        subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-i", str(picture), "-frames:v", "1", "-vf",
+                        "crop='min(iw,ih)':'min(iw,ih)',scale=600:600", "-pix_fmt", "yuvj420p", "-q:v", "2", str(to)],
+                       check=True, capture_output=True, env=subprocess_env(), timeout=60)
+        return to
+    _logger.warning(f"⚠️ iPhone: the cover {picture.name} can't be used, so the playlist goes without it")
+    return None
 
 
 def _library(phone: str, say: Callable[[dict[str, Any]], None] | None = None) -> Library:

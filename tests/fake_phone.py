@@ -42,6 +42,12 @@ def main() -> None:
         say(type="result", ok=False, outcome="failed", exit_code=1, error={"message": why, "causes": []})
         at.write_text(json.dumps(phone), encoding="utf-8")
         sys.exit(1)
+    if phone.get("busy_once") == args[0]:       # seen right after a change: it was still writing its library
+        phone["busy_once"] = None
+        say(type="result", ok=False, outcome="failed", exit_code=1,
+            error={"message": "catalog capture retained", "causes": ["catalog files changed across capture"]})
+        at.write_text(json.dumps(phone), encoding="utf-8")
+        sys.exit(1)
     match args[:2]:
         case ["device", "list"]:
             report("devices", devices=phone.get("devices", [{"udid": "UDID-1", "name": "Test iPhone"}]))
@@ -55,17 +61,29 @@ def main() -> None:
                 say(type="progress", phase="index_audio", done=i, total=4, current={"reused": False})
                 time.sleep(phone["first_look"])
             report("playlists", playlists=[
-                {"playlist_id": i, "name": p["name"], "track_ids": p["songs"], "can_change": p.get("can_change", True)}
-                for i, p in phone["lists"].items()])
+                {"playlist_id": i, "name": p["name"], "track_ids": p["songs"], "can_change": p.get("can_change", True),
+                 "cover": p.get("cover")}
+                for i, p in phone["lists"].items()], covers=not phone.get("old_tool"))
         case ["playlist", what]:
             songs = here(option("--tracks-from") or "").read_text(encoding="utf-8").split()
             assert all(s in phone["songs"] for s in songs) and len(set(songs)) == len(songs)
             id_ = number() if what == "create" else args[2]
             name = args[2] if what == "create" else option("--rename") or phone["lists"][id_]["name"]
-            phone["lists"][id_] = {"name": name, "songs": songs}
-            report("playlist_write", outcome="completed", playlist_id=id_, songs=len(songs))
+            phone["lists"][id_] = {**phone["lists"].get(id_, {}), "name": name, "songs": songs}
+            if cover := option("--cover"):
+                picture = here(cover).read_bytes()
+                assert picture.startswith(b"\xff\xd8") and not phone.get("old_tool")
+                phone["lists"][id_]["cover"] = number()
+            report("playlist_write", outcome="completed", playlist_id=id_, songs=len(songs),
+                   cover=phone["lists"][id_].get("cover") if cover else None)
+        case ["metadata", "set"] if phone.get("shared_artist") and "--artist" in args:
+            say(type="result", ok=False, outcome="failed", exit_code=1, error={
+                "message": "track 0x1", "causes": ['the track is not the representative of its artist group "Abba"']})
+            at.write_text(json.dumps(phone), encoding="utf-8")
+            sys.exit(1)
         case ["metadata", "set"]:
-            phone["songs"][args[2]].update(title=option("--title"), artist=option("--artist"))
+            song = phone["songs"][args[2]]
+            song.update(title=option("--title") or song["title"], artist=option("--artist") or song["artist"])
         case ["push", _] if phone.get("unread"):
             say(type="notice", code="sync_blocked", holds=[{"path": "0001.m4a", "code": phone["unread"]}])
             say(type="result", ok=False, outcome="blocked", exit_code=3)

@@ -13,6 +13,7 @@ from starlette.testclient import TestClient
 import web_app
 from src import iphone, on_phone, tools
 from src.iphone import IPhone, PhoneError
+from src.layout import icon_for
 from src.songfile import read_tag, seconds, write_tags
 from src.state import DONE, StateStore
 
@@ -156,6 +157,30 @@ def test_another_title_is_told_without_sending_the_song(tmp_path, sound, phone):
     send(app, tmp_path, st)
     assert titles(phone) == ["One (Live)"] and len(has(phone)["songs"]) == 1
     assert look(app, tmp_path, st)["change"] == "same"
+
+
+def test_an_artist_the_phone_shares_stays_and_the_rest_goes_on(tmp_path, sound, phone):
+    """Seen on a real iPhone, 2027-01-02: it held up the playlist's name and order as well."""
+    st, app = save(tmp_path, sound, ["One", "Two"]), IPhone()
+    send(app, tmp_path, st)
+    has(phone, shared_artist=True)
+    t = st.track("One")
+    write_tags(st.file_path(t), {"TIT2": "Uno", "TPE1": "Somebody else"})
+    st.note("One", my_title="Uno", my_artist="Somebody else", tagged="new")
+    st.update_meta(name="Renamed", folder="Music")
+    done = send(app, tmp_path, st)
+    assert (done["state"], done["same_artist"]) == ("done", ["Uno"])
+    assert titles(phone, "Renamed") == ["Uno", "Two"]
+    assert {s["artist"] for s in has(phone)["songs"].values()} == {"Abba"}
+    assert look(app, tmp_path, st)["change"] == "same"          # said once, not at every look
+
+
+@pytest.mark.parametrize("what", ["library", "playlist"])
+def test_a_reading_that_fails_is_tried_once_more(tmp_path, sound, phone, monkeypatch, what):
+    monkeypatch.setattr(iphone, "_AGAIN", 0)
+    st, app = save(tmp_path, sound, ["One"]), IPhone()
+    has(phone, busy_once=what)
+    assert look(app, tmp_path, st)["state"] == "ready"
 
 
 def test_stop_ends_after_the_songs_in_hand_and_the_next_press_goes_on(tmp_path, sound, phone, monkeypatch):
@@ -417,6 +442,73 @@ def test_windows_folders_are_told_the_way_rustunes_reads_them(tmp_path, monkeypa
     monkeypatch.setattr(tools.sys, "platform", "darwin")
     assert tools.rustunes_path("/Users/me/é.m4a") == "/Users/me/é.m4a"
     assert tools.rustunes_env().get("XDG_STATE_HOME") is None
+
+
+def picture(st, colour="red"):
+    """The playlist's cover in the Library: wide, like YouTube's."""
+    at = icon_for(st.root, st.folder)
+    at.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color={colour}:s=640x360", "-frames:v", "1",
+                    str(at)], check=True)
+    return at
+
+
+def cover(phone):
+    return next(iter(has(phone)["lists"].values())).get("cover")
+
+
+def test_a_playlist_gets_its_cover_and_again_when_that_changes(tmp_path, sound, phone):
+    st, app = save(tmp_path, sound, ["One"]), IPhone()
+    picture(st)
+    assert look(app, tmp_path, st)["cover"] is True
+    send(app, tmp_path, st)
+    first = cover(phone)
+    said = look(app, tmp_path, st)
+    assert first and (said["change"], said["cover"]) == ("same", False)
+    st = save(tmp_path, sound, ["One", "Two"])
+    send(app, tmp_path, st)
+    assert cover(phone) not in (None, first)        # goes along with another change too
+    first = cover(phone)
+    picture(st, "blue")
+    said = look(app, tmp_path, st)
+    assert (said["change"], said["cover"], said["add"]) == ("changed", True, [])
+    send(app, tmp_path, st)
+    assert cover(phone) != first and look(app, tmp_path, st)["change"] == "same"
+
+
+def test_a_cover_somebody_put_on_the_phone_stays(tmp_path, sound, phone):
+    has(phone, lists={"0a": {"name": "Music", "songs": [], "cover": "7"}})
+    st, app = save(tmp_path, sound, ["One"]), IPhone()
+    picture(st)
+    assert look(app, tmp_path, st)["cover"] is False
+    send(app, tmp_path, st)
+    assert cover(phone) == "7" and titles(phone) == ["One"]
+
+
+@pytest.mark.parametrize("theirs", ["7", None])
+def test_a_cover_somebody_changed_on_the_phone_stays_changed(tmp_path, sound, phone, theirs):
+    st, app = save(tmp_path, sound, ["One"]), IPhone()
+    picture(st)
+    send(app, tmp_path, st)
+    now = has(phone)
+    next(iter(now["lists"].values()))["cover"] = theirs
+    has(phone, **now)
+    assert look(app, tmp_path, st)["change"] == "same"
+
+
+def test_a_playlist_goes_without_a_cover_that_is_no_picture(tmp_path, sound, phone):
+    st, app = save(tmp_path, sound, ["One"]), IPhone()
+    picture(st).write_bytes(b"not a picture")
+    assert send(app, tmp_path, st)["state"] == "done"
+    assert titles(phone) == ["One"] and not cover(phone)
+
+
+def test_an_older_rustunes_is_not_asked_for_covers(tmp_path, sound, phone):
+    has(phone, old_tool=True, lists={"0a": {"name": "Other", "songs": []}})
+    st, app = save(tmp_path, sound, ["One"]), IPhone()
+    picture(st)
+    assert look(app, tmp_path, st)["cover"] is False
+    assert send(app, tmp_path, st)["state"] == "done"
 
 
 def test_windows_without_apples_service_is_told_what_to_get(tmp_path, sound, phone, monkeypatch):
