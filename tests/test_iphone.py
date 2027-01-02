@@ -186,6 +186,21 @@ def test_a_phone_rustunes_has_no_record_of_is_read_once(tmp_path, sound, phone):
     assert [a[0] for a in has(phone)["asked"] if a[0] in ("push", "pull")] == ["push", "pull", "push"]
 
 
+def test_a_first_look_may_take_long_but_not_be_silent(tmp_path, sound, phone, monkeypatch):
+    """The owner's phone had 3.7 GB of music to read first. At five minutes it was given up on, in the middle."""
+    st, app = save(tmp_path, sound, ["Waterloo"]), IPhone()
+    has(phone, first_look=1)
+    monkeypatch.setattr(iphone, "_LOOK_LIMIT", 2.5)             # four seconds in all
+    app.look(tmp_path / "songs", "Music", st)
+    read = set()
+    while app.about()["state"] == "looking":
+        read.add(app.about().get("reading"))
+        time.sleep(0.05)
+    assert app.about()["state"] == "ready" and read >= {25, 50, 75}
+    has(phone, first_look=30)
+    assert "didn’t answer" in look(app, tmp_path, st)["error"]
+
+
 @pytest.mark.parametrize("code, reads", [("another_reason", 0), ("mp3_journal_required", 1)])
 def test_reading_is_no_way_around_another_refusal(tmp_path, sound, phone, code, reads):
     st = save(tmp_path, sound, ["Waterloo"])

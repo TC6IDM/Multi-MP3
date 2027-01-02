@@ -127,14 +127,21 @@ def _run(*args: str, say: Callable[[dict[str, Any]], None] | None = None,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except OSError as e:
         raise PhoneError(f"The program that talks to the iPhone didn’t start: {e.strerror or e}") from e
-    clock = threading.Timer(limit, proc.kill) if limit else None
-    if clock:
-        clock.daemon = True
-        clock.start()
+    heard, over = time.monotonic(), threading.Event()
+
+    def watch() -> None:
+        # Of silence, not in all: the first look at a phone with 3.7 GB of music took longer than five minutes
+        while limit and not over.wait(min(limit / 4, 5)):
+            if time.monotonic() - heard > limit:
+                proc.kill()
+
+    if limit:
+        threading.Thread(target=watch, name="iphone-clock", daemon=True).start()
     try:
         with proc:
             assert proc.stdout is not None
             for line in proc.stdout:
+                heard = time.monotonic()
                 try:
                     said = json.loads(line)
                 except ValueError:
@@ -148,8 +155,7 @@ def _run(*args: str, say: Callable[[dict[str, Any]], None] | None = None,
                 elif said.get("code") == "sync_blocked":
                     held |= {str(h.get("code")) for h in said.get("holds") or []}
     finally:
-        if clock:
-            clock.cancel()
+        over.set()
     if result is None:
         raise PhoneError("The iPhone didn’t answer. Unlock it, unplug it and plug it in again.")
     if not result.get("ok"):
@@ -322,6 +328,12 @@ class IPhone:
     def _where(said: dict[str, Any]) -> dict[str, Any]:
         return {k: said[k] for k in ("folder", "name") if k in said}
 
+    def _reading(self, said: dict[str, Any]) -> None:
+        """The first time rustunes meets a phone it reads every song on it, whatever it was asked."""
+        if said.get("phase") == "index_audio" and not (said.get("current") or {}).get("reused") and said.get("total"):
+            with self._lock:
+                self._said["reading"] = int(100 * (said.get("done") or 0) / said["total"])
+
     def stop(self) -> None:
         """After the songs in hand."""
         self._stop.set()
@@ -351,7 +363,7 @@ class IPhone:
                 raise PhoneError("More than one iPhone is plugged in. Unplug all but the one these songs are for.")
             phone, called = phones[0]
             free = self._free(phone)
-            library = _library(phone)
+            library = _library(phone, self._reading)
             record = OnPhone(output_dir, phone)
             plan = record.plan(st, library)
             if not plan.songs:
@@ -583,8 +595,8 @@ class IPhone:
         except NoRecordError:
             _logger.info("⏳ iPhone: reading what is on it. This is needed once")
         with self._lock:
-            self._said["reading"] = True
-        _run("pull", "--device", phone)
+            self._said["reading"] = 0
+        _run("pull", "--device", phone, say=self._reading)
         with self._lock:
             self._said.pop("reading", None)
         return _run("push", folder, "--device", phone, say=say)
@@ -617,9 +629,9 @@ class IPhone:
         return str(said.get("playlist_write", {}).get("playlist_id") or list_id)
 
 
-def _library(phone: str) -> Library:
-    tracks = _run("library", "list", "--json", "--device", phone, limit=_LOOK_LIMIT).get("library_list")
-    lists = _run("playlist", "list", "--json", "--device", phone, limit=_LOOK_LIMIT).get("playlists")
+def _library(phone: str, say: Callable[[dict[str, Any]], None] | None = None) -> Library:
+    tracks = _run("library", "list", "--json", "--device", phone, say=say, limit=_LOOK_LIMIT).get("library_list")
+    lists = _run("playlist", "list", "--json", "--device", phone, say=say, limit=_LOOK_LIMIT).get("playlists")
     if tracks is None or lists is None:
         raise PhoneError("The iPhone didn’t say what is on it. Unplug it, plug it in again and try once more.")
     return Library.read(tracks, lists)

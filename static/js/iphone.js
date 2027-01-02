@@ -56,7 +56,7 @@ function changes(s) {
   return el('ul', { role: 'list' }, ...said.map(text => el('li', {}, text)));
 }
 const ways = {
-  looking: () => ['Looking at your iPhone…', el('p', {}, 'Keep it plugged into the computer Multi-MP3 runs on, and unlocked.')],
+  looking: () => ['Looking at your iPhone…', el('p', { className: 'now' }), el('p', {}, 'Keep it plugged into the computer Multi-MP3 runs on, and unlocked.')],
   ready(s) {
     if (s.change === 'same') return [`“${s.name}” is up to date on ${s.phone}`,
       el('p', {}, s.too_big.length ? `Left out, over 64 MB: ${names(s.too_big)}.` : 'All its songs are there, in this order.'), actions(act('Close', close))];
@@ -107,9 +107,11 @@ function draw(s) {
     drawn = now;
     if (had) (body.querySelector('button') || button).focus();
   }
+  const reading = 'reading' in s && `Reading the music on your iPhone first, ${s.reading}%. This takes a few minutes, only this once…`;
+  if (s.state === 'looking') { body.querySelector('.now').textContent = reading || ''; body.querySelector('.now').hidden = !reading; }
   if (s.state === 'sending') {
     body.querySelector('.now').textContent = s.stopping ? 'Stopping after the songs in hand…' : s.finishing ? 'Putting the playlist in order…'
-      : s.reading ? 'Reading the music on your iPhone first. This takes a few minutes, only this once…'
+      : reading ? reading
       : s.total ? `${Math.min(s.done + 1, s.total)} of ${s.total}${s.title ? ' · ' + s.title : ''}` : 'Changing the playlist…';
     const bar = body.querySelector('.bar');
     bar.setAttribute('aria-valuenow', s.percent);

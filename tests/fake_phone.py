@@ -51,6 +51,9 @@ def main() -> None:
         case ["library", "list"]:
             report("library_list", data={"tracks": [dict(t, id=i) for i, t in phone["songs"].items()]})
         case ["playlist", "list"]:
+            for i in range(1, 5 if phone.get("first_look") else 1):        # it reads every song, once
+                say(type="progress", phase="index_audio", done=i, total=4, current={"reused": False})
+                time.sleep(phone["first_look"])
             report("playlists", playlists=[
                 {"playlist_id": i, "name": p["name"], "track_ids": p["songs"], "can_change": p.get("can_change", True)}
                 for i, p in phone["lists"].items()])
