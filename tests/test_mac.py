@@ -43,10 +43,10 @@ def test_a_change_to_anything_in_the_app_is_released():
 
 def test_what_is_fetched_is_pinned():
     urls, sums = re.findall(r"_URL=\$(\w+)/", SETUP), re.findall(r"_SHA256=([0-9a-f]{64})$", SETUP, re.M)
-    assert len(urls) == len(sums) == len(set(sums)) == 5
+    assert len(urls) == len(sums) == len(set(sums)) == 7
     for where in set(urls):
         base = re.search(rf"^{where}=(\S+)$", SETUP, re.M)
-        assert base and re.fullmatch(r"https://github\.com/\S+/releases/download/v?[\d.-]+", base[1])
+        assert base and re.fullmatch(r"https://github\.com/\S+/releases/download/(?:v|multi-mp3-)?[\d.-]+", base[1])
     # The same uv as on Windows
     windows = re.search(r"/uv/releases/download/([\d.]+)/", (ROOT / "setup.ps1").read_text(encoding="utf-8"))
     assert windows and f"/uv/releases/download/{windows[1]}\n" in SETUP
@@ -79,9 +79,10 @@ STAND_INS = {
             'work="$(mktemp -d)"; mkdir "$work/in"\n'
             'case "$url" in */uv-*) cp "$FAKE_UV" "$work/in/uv" ;; '
             '*ffmpeg*) touch "$work/in/ffmpeg" "$work/in/ffprobe" ;; '
-            '*) touch "$work/in/fpcalc" ;; esac\n'
-            'tar -cf "$to" -C "$work" in; echo "$url" > "$to.url"',
-    "shasum": 'case "$(cat "$3.url")" in */uv-*) n=UV ;; *ffmpeg*) n=FFMPEG ;; *) n=FPCALC ;; esac\n'
+            '*rustunes*) touch "$work/in/rustunes" ;; *) touch "$work/in/fpcalc" ;; esac\n'
+            'tar -cf "$to" -C "$work/in" .; echo "$url" > "$to.url"',
+    "shasum": 'case "$(cat "$3.url")" in */uv-*) n=UV ;; *ffmpeg*) n=FFMPEG ;; '
+              '*rustunes*) n=RUSTUNES ;; *) n=FPCALC ;; esac\n'
               'if [ -n "$TAMPERED" ]; then echo "0000  $3"; exit; fi\n'
               'echo "$(grep -m 1 "\\b${n}_SHA256=" setup.sh | cut -d = -f 2)  $3"',
 }
@@ -121,8 +122,9 @@ def test_the_set_up_fetches_everything_once_and_keeps_the_settings(mac):
     music = "/tmp/Zoë's \\ music"
     done, asked = mac("--music", music)
     assert done.returncode == 0, done.stderr
-    assert sum(a.startswith("https://") for a in asked) == 3 and any(a.startswith("sync --locked") for a in asked)
+    assert sum(a.startswith("https://") for a in asked) == 4 and any(a.startswith("sync --locked") for a in asked)
     assert all(os.access(mac.here / ".tools" / name, os.X_OK) for name in ("uv", "ffmpeg", "ffprobe", "fpcalc"))
+    assert (mac.here / ".tools" / "rustunes" / "rustunes").is_file()
     assert dotenv_values(mac.here / ".env")["OUTPUT_DIR"] == music
     shutil.rmtree(music)
     done, asked = mac("--music", "/somewhere/else")

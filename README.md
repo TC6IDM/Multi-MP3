@@ -561,4 +561,6 @@ MIT, see [LICENSE](LICENSE). Some things in this repository were made by others 
 | `.claude/skills/python-testing-patterns` | [wshobson/agents](https://github.com/wshobson/agents) | [MIT](.claude/skills/python-testing-patterns/LICENSE) |
 | `.claude/skills/reverse-engineer-anything` | [morluto/rea](https://github.com/morluto/rea) | [MIT](.claude/skills/reverse-engineer-anything/LICENSE) |
 
+The Windows and the Mac app also fetch [rustunes](https://github.com/TC6IDM/rustunes), our fork of [fbiba/rustunes](https://github.com/fbiba/rustunes) (MIT), which talks to an iPhone. On Windows it comes with the [Cygwin](https://cygwin.com/licensing.html) library (LGPL 3) as MSYS2 builds it. All its licences are in `.tools/rustunes/licenses`.
+
 The skills are tools for working on the code with Claude Code: the app doesn't use them. The logos of Spotify, Apple Music, YouTube and SoundCloud belong to those companies, which have nothing to do with this project.

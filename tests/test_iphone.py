@@ -11,7 +11,7 @@ import pytest
 from starlette.testclient import TestClient
 
 import web_app
-from src import iphone, on_phone
+from src import iphone, on_phone, tools
 from src.iphone import IPhone, PhoneError
 from src.songfile import read_tag, seconds, write_tags
 from src.state import DONE, StateStore
@@ -37,8 +37,11 @@ def phone(tmp_path, monkeypatch):
     at = tmp_path / "phone.json"
     at.write_text(json.dumps({"songs": {}, "lists": {}}), encoding="utf-8")
     monkeypatch.setenv("FAKE_PHONE", str(at))
+    monkeypatch.setenv("RUSTUNES_BIN", FAKE[-1])
     monkeypatch.setattr(iphone, "rustunes_command", lambda: FAKE)
     monkeypatch.setattr(iphone, "_other_program", lambda: None)
+    monkeypatch.setattr(iphone, "_service_is_there", lambda: True)
+    monkeypatch.setattr(tools, "_PHONE_HOME", tmp_path / "iphone")
     return at
 
 
@@ -172,6 +175,34 @@ def test_stop_ends_after_the_songs_in_hand_and_the_next_press_goes_on(tmp_path, 
     assert titles(phone) == ["1st", "2nd", "3rd", "4th", "5th"]
 
 
+def test_a_phone_rustunes_has_no_record_of_is_read_once(tmp_path, sound, phone):
+    """The owner's phone had 325 songs from CopyTrans: rustunes sends nothing to it before it has read them."""
+    st = save(tmp_path, sound, ["Waterloo"])
+    has(phone, unread="mp3_journal_required")
+    said = send(iphone.IPhone(), tmp_path, st)
+    assert said["state"] == "done" and titles(phone) == ["Waterloo"] and "reading" not in said
+    assert [a[0] for a in has(phone)["asked"] if a[0] in ("push", "pull")] == ["push", "pull", "push"]
+
+
+@pytest.mark.parametrize("code, reads", [("another_reason", 0), ("mp3_journal_required", 1)])
+def test_reading_is_no_way_around_another_refusal(tmp_path, sound, phone, code, reads):
+    st = save(tmp_path, sound, ["Waterloo"])
+    has(phone, unread=code, unread_after=code)
+    said = send(iphone.IPhone(), tmp_path, st)
+    assert said["state"] == "failed" and "isn’t ready" in said["error"]
+    assert [a[0] for a in has(phone)["asked"]].count("pull") == reads
+
+
+def test_what_the_phone_needs_is_filled_in(tmp_path, sound, phone):
+    """An upload without an album was left out. The file here stays as it is."""
+    st = save(tmp_path, sound, ["Waterloo"])
+    before = st.file_path(st.ordered()[0]).read_bytes()
+    assert send(iphone.IPhone(), tmp_path, st)["sent"] == 1
+    song, = has(phone)["songs"].values()
+    assert (song["title"], song["artist"], song["album"]) == ("Waterloo", "Abba", "Music")
+    assert st.file_path(st.ordered()[0]).read_bytes() == before
+
+
 def test_a_song_that_does_not_arrive_is_named(tmp_path, sound, phone):
     has(phone, refuses=["Two"])
     app, st = IPhone(), save(tmp_path, sound, ["One", "Two", "Three"])
@@ -282,7 +313,7 @@ def test_chapters_are_left_out_and_every_tag_stays(tmp_path, sound):
     file.save()
     assert iphone._has_chapters(with_marks) and not iphone._has_chapters(sound)
     song = on_phone.Song("k", "One", "Abba", with_marks, 1, [])
-    sent = iphone._staged(song, tmp_path / "sent.m4a")
+    sent = iphone._staged(song, tmp_path / "sent.m4a", "Music")
     assert not iphone._has_chapters(sent) and iphone._has_chapters(with_marks)
     assert [read_tag(sent, f) for f in ("TIT2", "TPE1", "TSOT", "TXXX:MULTIMP3_GAIN")] == ["One", "Abba", "One", "+2"]
     assert bytes(MP4(sent)["covr"][0]).startswith(b"\x89PNG")
@@ -336,6 +367,65 @@ def test_without_the_program_there_is_no_button(tmp_path, sound, client, monkeyp
     monkeypatch.setattr(iphone, "rustunes_command", lambda: None)
     assert "to-iphone" not in client.get("/playlist/Music").text
     assert client.post("/api/iphone/look", json={"folder": "Music"}).status_code == 409
+
+
+@pytest.mark.parametrize("system, name", [("win32", "usr/bin/rustunes.exe"), ("darwin", "rustunes")])
+def test_the_program_the_set_up_brings_is_found(tmp_path, monkeypatch, system, name):
+    monkeypatch.delenv("RUSTUNES_BIN", raising=False)
+    monkeypatch.setattr(tools, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(tools.sys, "platform", system)
+    assert tools.rustunes_command() is None
+    program = tmp_path / ".tools" / "rustunes" / name
+    program.parent.mkdir(parents=True)
+    program.write_bytes(b"")
+    assert tools.rustunes_command() == [str(program)]
+
+
+def test_windows_folders_are_told_the_way_rustunes_reads_them(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "_PHONE_HOME", tmp_path / "iphone")
+    monkeypatch.setattr(tools.sys, "platform", "win32")
+    assert tools.rustunes_path("C:\\My Songs\\é.m4a") == "/c/My Songs/é.m4a"
+    assert tools.rustunes_path("\\\\nas\\songs") == "//nas/songs"
+    env = tools.rustunes_env()
+    assert env["XDG_STATE_HOME"] == tools.rustunes_path(tmp_path / "iphone" / "state")
+    assert (tmp_path / "iphone" / "tmp").is_dir()
+    monkeypatch.setattr(tools.sys, "platform", "darwin")
+    assert tools.rustunes_path("/Users/me/é.m4a") == "/Users/me/é.m4a"
+    assert tools.rustunes_env().get("XDG_STATE_HOME") is None
+
+
+def test_windows_without_apples_service_is_told_what_to_get(tmp_path, sound, phone, monkeypatch):
+    monkeypatch.setattr(iphone, "_service_is_there", lambda: False)
+    assert "Apple Devices" in look(IPhone(), tmp_path, save(tmp_path, sound, ["One"]))["error"]
+
+
+def test_apples_service_is_looked_for_on_windows_only(monkeypatch):
+    def refused(*_, **__):
+        raise ConnectionRefusedError
+    monkeypatch.setattr(iphone.socket, "create_connection", refused)
+    monkeypatch.setattr(iphone.sys, "platform", "win32")
+    assert not iphone._service_is_there()
+    monkeypatch.setattr(iphone.sys, "platform", "darwin")
+    assert iphone._service_is_there()
+
+
+def test_what_the_set_up_brings_waits_for_the_first_real_send(monkeypatch):
+    monkeypatch.setattr(iphone, "rustunes_command", lambda: ["rustunes"])
+    monkeypatch.setattr(iphone, "in_docker", lambda: False)
+    monkeypatch.delenv("RUSTUNES_BIN", raising=False)
+    assert iphone.available() is iphone._IN_THE_APPS
+    monkeypatch.setenv("RUSTUNES_BIN", "rustunes")
+    assert iphone.available()
+
+
+def test_a_song_with_damaged_tags_does_not_hold_up_the_others(tmp_path, sound, phone):
+    st = save(tmp_path, sound, ["One", "Two"])
+    next(t for t in st.data["tracks"].values() if t["title"] == "One")["file"] = "(0001) One.mp3"
+    (tmp_path / "songs" / "Music" / "(0001) One.m4a").unlink()
+    (tmp_path / "songs" / "Music" / "(0001) One.mp3").write_bytes(b"ID3\x00\x00\x00\x00\x00\x00\x0asomething else")
+    st.save()
+    assert send(IPhone(), tmp_path, st)["state"] == "done"
+    assert "Two" in titles(phone)
 
 
 def test_docker_says_where_to_go(tmp_path, sound, client, monkeypatch):

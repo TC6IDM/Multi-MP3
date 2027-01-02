@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -27,13 +29,14 @@ from pathlib import Path
 from typing import Any
 
 import psutil
+from mutagen import MutagenError
 
 from src.maintenance import in_docker
 from src.naming import plain_name
 from src.on_phone import Library, OnPhone, Plan, Song
 from src.songfile import read_tag, write_tags
 from src.state import PlaylistState
-from src.tools import rustunes_command, subprocess_env
+from src.tools import rustunes_command, rustunes_env, rustunes_path, subprocess_env
 
 _logger = logging.getLogger("multi-mp3")
 _AT_ONCE = 10
@@ -42,6 +45,8 @@ _SPARE = 200 * 1024 * 1024          # a phone without any room left is no good t
 _LOOK_LIMIT = 300.0                 # seconds. Only for looking: a transfer is never killed
 _NOT_FOUND = ("No iPhone found. Plug it into the computer Multi-MP3 runs on and unlock it."
               + (" This needs Apple Devices or iTunes on that computer." if sys.platform == "win32" else ""))
+_NO_SERVICE = ("This computer has nothing to talk to an iPhone with yet. Get Apple’s free app “Apple Devices” from the "
+               "Microsoft Store, open it with the iPhone plugged in, and try again.")
 # What rustunes says, in the words of somebody with a phone and a cable. The first that fits
 _WHY = (
     (r"no iphone|no paired iphone|no device", _NOT_FOUND),
@@ -57,18 +62,23 @@ class PhoneError(Exception):
     """Says in a sentence why it didn't work."""
 
 
+class NoRecordError(PhoneError):
+    """rustunes has no record of this phone yet, and adds nothing to it without."""
+
+
 class BusyError(PhoneError):
     """The phone is being looked at, or written to."""
 
 
 IN_DOCKER = ("Docker can’t reach an iPhone. Use the Multi-MP3 app on the computer the iPhone is plugged into, "
              "with the same songs folder.")
-# The apps don't bring rustunes yet (#382). Until then Docker has no app to send people to
+# The set-up brings rustunes along (#382), but nothing has been sent to a real phone with it yet (#381). Until then
+# only somebody who names the program themselves (RUSTUNES_BIN) has the button, and Docker has no app to point at
 _IN_THE_APPS = False
 
 
 def available() -> bool:
-    return not in_docker() and rustunes_command() is not None
+    return not in_docker() and rustunes_command() is not None and bool(_IN_THE_APPS or os.getenv("RUSTUNES_BIN"))
 
 
 def offered() -> bool:
@@ -92,10 +102,11 @@ def _run(*args: str, say: Callable[[dict[str, Any]], None] | None = None,
         raise PhoneError("The part of Multi-MP3 that talks to an iPhone isn’t here.")
     reports: dict[str, dict[str, Any]] = {}
     result: dict[str, Any] | None = None
+    held: set[str] = set()
     try:
         proc = subprocess.Popen([*command, *args, "--message-format", "json"], stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
-                                errors="replace", env=subprocess_env(),
+                                errors="replace", env=rustunes_env(),
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except OSError as e:
         raise PhoneError(f"The program that talks to the iPhone didn’t start: {e.strerror or e}") from e
@@ -117,6 +128,8 @@ def _run(*args: str, say: Callable[[dict[str, Any]], None] | None = None,
                     result = said
                 elif said.get("type") == "progress" and say:
                     say(said)
+                elif said.get("code") == "sync_blocked":
+                    held |= {str(h.get("code")) for h in said.get("holds") or []}
     finally:
         if clock:
             clock.cancel()
@@ -124,7 +137,8 @@ def _run(*args: str, say: Callable[[dict[str, Any]], None] | None = None,
         raise PhoneError("The iPhone didn’t answer. Unlock it, unplug it and plug it in again.")
     if not result.get("ok"):
         if result.get("outcome") == "blocked":
-            raise PhoneError("The iPhone isn’t ready for new songs. Open the Music app on it once, then try again.")
+            why = "The iPhone isn’t ready for new songs. Open the Music app on it once, then try again."
+            raise NoRecordError(why) if "mp3_journal_required" in held else PhoneError(why)
         raise PhoneError(_plain(result.get("error") or {}))
     return reports
 
@@ -135,6 +149,18 @@ def _other_program() -> str | None:
         if "copytrans" in str(p.info["name"] or "").casefold():
             return "CopyTrans is open. Close it first: two programs can’t change the iPhone’s music at once."
     return None
+
+
+def _service_is_there() -> bool:
+    """Apple's own service, which every program reaches an iPhone through. Part of macOS; on Windows it comes with
+    Apple Devices or iTunes, and without it rustunes only says after 15 seconds that there was no answer."""
+    if sys.platform != "win32":
+        return True
+    try:
+        socket.create_connection(("127.0.0.1", 27015), timeout=3).close()
+    except OSError:
+        return False
+    return True
 
 
 # ── The copy that is sent ───────────────────────────────────────────────
@@ -161,15 +187,23 @@ def _has_chapters(path: Path) -> bool:
     return False
 
 
-def _staged(song: Song, to: Path) -> Path:
+def _staged(song: Song, to: Path, playlist: str) -> Path:
     """A copy to send. Its order on the phone is the playlist's own, so the number goes out of the sort title:
-    a song can be the 3rd in one playlist and the 40th in another, and the phone has it once."""
+    a song can be the 3rd in one playlist and the 40th in another, and the phone has it once. rustunes leaves
+    out a song without a title, an artist or an album, and some uploads have none."""
     if song.path.suffix.casefold() == ".m4a" and _has_chapters(song.path):
         _without_chapters(song.path, to)
     else:
         shutil.copyfile(song.path, to)
-    if title := read_tag(to, "TIT2"):
-        write_tags(to, {"TSOT": title})
+    title = read_tag(to, "TIT2") or song.title
+    tags = {"TSOT": title}
+    for frame, instead in (("TIT2", title), ("TPE1", song.artist or "Unknown Artist"), ("TALB", playlist)):
+        if not read_tag(to, frame):
+            tags[frame] = instead
+    try:
+        write_tags(to, tags)
+    except MutagenError as e:       # one damaged file held up its whole playlist
+        _logger.warning(f"⚠️ {song.path.name}: its tags can't be changed, so it is sent as it is ({e})")
     return to
 
 
@@ -268,6 +302,8 @@ class IPhone:
 
         def work() -> None:
             self._looked = None
+            if not _service_is_there():
+                raise PhoneError(_NO_SERVICE)
             phones = _run("device", "list", "--json", limit=_LOOK_LIMIT).get("devices", {}).get("devices") or []
             if not phones:
                 raise PhoneError(_NOT_FOUND)
@@ -341,7 +377,7 @@ class IPhone:
             with tempfile.TemporaryDirectory(prefix="multi-mp3-iphone-") as tmp:
                 names = {}
                 for i, s in enumerate(some):
-                    path = _staged(s, Path(tmp) / f"{start + i + 1:04d}{s.path.suffix}")
+                    path = _staged(s, Path(tmp) / f"{start + i + 1:04d}{s.path.suffix}", plan.name)
                     names[path.name] = s
 
                 def say(p: dict[str, Any], names: dict[str, Song] = names, start: int = start,
@@ -358,7 +394,7 @@ class IPhone:
                         if song:
                             self._said["title"] = song.title
 
-                said = _run("push", tmp, "--device", phone, say=say).get("sync", {})
+                said = self._push(rustunes_path(Path(tmp).resolve()), phone, say).get("sync", {})
             library = _library(phone)
             for s in some:
                 number = self._its_number(library, s, told.get(s.key), before, set(arrived.values()))
@@ -403,6 +439,20 @@ class IPhone:
                   stopped=self._stop.is_set() and len(arrived) + len(refused) < len(todo))
         _logger.info(f"✅ iPhone: {len(arrived)} of {len(todo)} songs sent for {plan.name}")
 
+    def _push(self, folder: str, phone: str, say: Callable[[dict[str, Any]], None]) -> dict[str, dict[str, Any]]:
+        """The first time rustunes meets a phone with music on it, it reads all of that once, and keeps a record
+        here. Only reads, but it took six minutes for 325 songs, so the page says what it is doing."""
+        try:
+            return _run("push", folder, "--device", phone, say=say)
+        except NoRecordError:
+            _logger.info("⏳ iPhone: reading what is on it. This is needed once")
+        with self._lock:
+            self._said["reading"] = True
+        _run("pull", "--device", phone)
+        with self._lock:
+            self._said.pop("reading", None)
+        return _run("push", folder, "--device", phone, say=say)
+
     @staticmethod
     def _its_number(library: Library, song: Song, told: str | None, before: set[str], others: set[str]) -> str | None:
         """Which song there is the one just sent. One that arrived and isn't recognised would go over again
@@ -421,11 +471,13 @@ class IPhone:
 
     @staticmethod
     def _write_playlist(phone: str, list_id: str, name: str, songs: Iterable[str], rename: bool = False) -> str:
+        # resolve(): a Mac's temporary folder is behind a link, and rustunes follows none
         with tempfile.TemporaryDirectory(prefix="multi-mp3-iphone-") as tmp:
             numbers = Path(tmp) / "songs.txt"
             numbers.write_text("\n".join(songs) + "\n", encoding="utf-8")
             what = ["update", list_id, *(["--rename", name] if rename else [])] if list_id else ["create", name]
-            said = _run("playlist", *what, "--tracks-from", str(numbers), "--yes", "--device", phone)
+            said = _run("playlist", *what, "--tracks-from", rustunes_path(numbers.resolve()), "--yes",
+                        "--device", phone)
         return str(said.get("playlist_write", {}).get("playlist_id") or list_id)
 
 

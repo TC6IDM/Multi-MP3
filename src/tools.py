@@ -3,9 +3,11 @@
 import functools
 import os
 import shutil
+import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+_PHONE_HOME = Path.home() / "AppData/Local/Multi-MP3/iphone"        # on Windows, for rustunes_env
 
 
 def use_own_tools() -> None:
@@ -59,11 +61,33 @@ def rustunes_command() -> list[str] | None:
     env_bin = os.getenv("RUSTUNES_BIN", "").strip()
     if env_bin:
         return [env_bin]
-    for name in ("rustunes.exe", "rustunes"):
-        candidate = PROJECT_ROOT / ".tools" / name
+    for name in ("usr/bin/rustunes.exe", "rustunes"):
+        candidate = PROJECT_ROOT / ".tools" / "rustunes" / name
         if candidate.is_file():
             return [str(candidate)]
     return None
+
+
+def rustunes_path(path: str | Path) -> str:
+    """A path as rustunes reads it. On Windows it runs on Cygwin's Unix layer, where C:\\Songs is /c/Songs."""
+    text = str(path)
+    if sys.platform == "win32":
+        text = text.replace("\\", "/")
+        if text[1:2] == ":":
+            text = f"/{text[0].lower()}{text[2:]}"
+    return text
+
+
+def rustunes_env() -> dict[str, str]:
+    """What rustunes gets to see. On Windows it is told where its folders are: its record of what it put on a
+    phone goes beside the YouTube sign-in, in the user's own folder, so an update of the app leaves it alone."""
+    env = subprocess_env()
+    if sys.platform == "win32":
+        for name, part in (("HOME", ""), ("XDG_STATE_HOME", "state"), ("XDG_CACHE_HOME", "cache"),
+                           ("XDG_CONFIG_HOME", "config"), ("TMPDIR", "tmp")):
+            (_PHONE_HOME / part).mkdir(parents=True, exist_ok=True)
+            env[name] = rustunes_path(_PHONE_HOME / part)
+    return env
 
 
 def spotdl_command() -> str | None:

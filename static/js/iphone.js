@@ -107,6 +107,7 @@ function draw(s) {
   }
   if (s.state === 'sending') {
     body.querySelector('.now').textContent = s.stopping ? 'Stopping after the songs in hand…' : s.finishing ? 'Putting the playlist in order…'
+      : s.reading ? 'Reading the music on your iPhone first. This takes a few minutes, only this once…'
       : s.total ? `${Math.min(s.done + 1, s.total)} of ${s.total}${s.title ? ' · ' + s.title : ''}` : 'Changing the playlist…';
     const bar = body.querySelector('.bar');
     bar.setAttribute('aria-valuenow', s.percent);

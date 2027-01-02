@@ -2,9 +2,15 @@
 
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
+
+
+def here(path: str) -> Path:
+    """/c/Songs is C:\\Songs: the real one runs on Cygwin's Unix layer there."""
+    return Path(re.sub(r"^/([a-z])/", r"\1:/", path) if sys.platform == "win32" else path)
 
 
 def main() -> None:
@@ -49,7 +55,7 @@ def main() -> None:
                 {"playlist_id": i, "name": p["name"], "track_ids": p["songs"], "can_change": p.get("can_change", True)}
                 for i, p in phone["lists"].items()])
         case ["playlist", what]:
-            songs = Path(option("--tracks-from") or "").read_text(encoding="utf-8").split()
+            songs = here(option("--tracks-from") or "").read_text(encoding="utf-8").split()
             assert all(s in phone["songs"] for s in songs) and len(set(songs)) == len(songs)
             id_ = number() if what == "create" else args[2]
             name = args[2] if what == "create" else option("--rename") or phone["lists"][id_]["name"]
@@ -57,11 +63,18 @@ def main() -> None:
             report("playlist_write", outcome="completed", playlist_id=id_, songs=len(songs))
         case ["metadata", "set"]:
             phone["songs"][args[2]].update(title=option("--title"), artist=option("--artist"))
+        case ["push", _] if phone.get("unread"):
+            say(type="notice", code="sync_blocked", holds=[{"path": "0001.m4a", "code": phone["unread"]}])
+            say(type="result", ok=False, outcome="blocked", exit_code=3)
+            at.write_text(json.dumps(phone), encoding="utf-8")
+            sys.exit(3)
+        case ["pull", *_]:
+            phone["unread"] = phone.get("unread_after")
         case ["push", folder]:
             sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
             from src.songfile import read_tag, seconds
 
-            files, skipped = sorted(Path(folder).iterdir()), []
+            files, skipped = sorted(here(folder).iterdir()), []
             for i, f in enumerate(files):
                 title, id_ = read_tag(f, "TIT2"), number()
                 say(type="progress", phase="insert", done=i, total=len(files), bytes_done=0,
@@ -71,7 +84,8 @@ def main() -> None:
                     skipped.append({"path": f.name, "code": "x", "reason": "not this one"})
                     continue
                 phone["songs"][id_] = {"title": title, "artist": read_tag(f, "TPE1"),
-                                       "sort_title": read_tag(f, "TSOT"), "size": f.stat().st_size,
+                                       "sort_title": read_tag(f, "TSOT"), "album": read_tag(f, "TALB"),
+                                       "size": f.stat().st_size,
                                        "duration_ms": round((seconds(f) or 0) * 1000)}
             report("sync", outcome="completed", skipped=skipped)
         case ["delete", *_]:
