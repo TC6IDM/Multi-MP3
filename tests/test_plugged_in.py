@@ -189,7 +189,7 @@ def test_the_cable_comes_out_half_way(tmp_path, sound, phone, auto, monkeypatch)
 
 def test_it_gives_up_until_it_is_plugged_in_again(tmp_path, sound, phone, auto, cable):  # noqa: F811
     save(tmp_path, sound, ["One", "Two", "Three"])
-    has(phone, fails={"library list": "something odd"})
+    has(phone, fails={"playlist list": "something odd"})
     for _ in range(plugged_in._TRIES + 2):
         now = tick(auto, tmp_path)
     assert now["failed"] and [a[:2] for a in has(phone)["asked"]].count(["device", "list"]) == 1 + plugged_in._TRIES

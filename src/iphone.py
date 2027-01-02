@@ -5,7 +5,7 @@ has written to). Each step is one run of that program, which prints what it does
 and what has to change is src/on_phone.py's.
 
 Nothing is written before a person has seen what it would be (`look`, then `send` with the number of that look).
-Songs go over ten at a time, and what arrived is noted after each ten: Stop waits for the ten in hand, because a
+Songs go over in groups, and what arrived is noted after each: Stop waits for the group in hand, because a
 transfer that is cut off half way has to be settled on the phone first. A song is only ever deleted from the
 phone when its better copy is there, or when the person ticked the box that names it.
 """
@@ -24,7 +24,7 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -42,7 +42,8 @@ from src.state import PlaylistState, StateStore
 from src.tools import rustunes_command, rustunes_env, rustunes_path, subprocess_env
 
 _logger = logging.getLogger("multi-mp3")
-_AT_ONCE = 10
+_AT_ONCE = 50                       # the whole library is read around each group: most of the time went there (#400)
+_SIZE_AT_ONCE = 200 * 1024 * 1024   # Stop waits for the group in hand
 MAX_SIZE = 64 * 1024 * 1024         # rustunes refuses a longer file
 _SPARE = 200 * 1024 * 1024          # a phone without any room left is no good to anybody
 _LOOKED_FOR = 600.0                 # seconds a look is somebody's, before an update by itself may go first
@@ -548,10 +549,10 @@ class IPhone:
         arrived: dict[str, str] = {}
         refused: list[str] = []
         size, sent = max(1, sum(s.size for s in todo)), 0
-        for start in range(0, len(todo), _AT_ONCE):
+        start = 0
+        for some in _groups(todo):
             if self._stop.is_set():
                 break
-            some = todo[start:start + _AT_ONCE]
             before = set(library.songs)
             told: dict[str, str] = {}
             with tempfile.TemporaryDirectory(prefix="multi-mp3-iphone-") as tmp:
@@ -588,6 +589,7 @@ class IPhone:
             sent += sum(s.size for s in some)
             with self._lock:
                 self._said.update(done=start + len(some), percent=min(99, round(100 * sent / size)))
+            start += len(some)
 
         with self._lock:
             self._said.update(title="", finishing=True)
@@ -698,11 +700,24 @@ def _square(picture: Path, to: Path) -> Path | None:
 
 
 def _library(phone: str, say: Callable[[dict[str, Any]], None] | None = None) -> Library:
-    tracks = _run("library", "list", "--json", "--device", phone, say=say, limit=_LOOK_LIMIT).get("library_list")
     lists = _run("playlist", "list", "--json", "--device", phone, say=say, limit=_LOOK_LIMIT).get("playlists")
+    # An older rustunes leaves the songs out, and each reading copies the phone's whole library
+    tracks = {"data": lists} if lists and "tracks" in lists else _run(
+        "library", "list", "--json", "--device", phone, say=say, limit=_LOOK_LIMIT).get("library_list")
     if tracks is None or lists is None:
         raise PhoneError("The iPhone didn’t say what is on it. Unplug it, plug it in again and try once more.")
     return Library.read(tracks, lists)
+
+
+def _groups(songs: list[Song]) -> Iterator[list[Song]]:
+    group: list[Song] = []
+    for s in songs:
+        if group and (len(group) == _AT_ONCE or sum(g.size for g in group) + s.size > _SIZE_AT_ONCE):
+            yield group
+            group = []
+        group.append(s)
+    if group:
+        yield group
 
 
 def _titles(songs: list[Song]) -> list[str]:

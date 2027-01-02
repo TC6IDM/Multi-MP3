@@ -284,9 +284,9 @@ def test_what_does_not_fit_is_said_before_anything_is_sent(tmp_path, sound, phon
 
 @pytest.mark.parametrize("step, says, why", [
     ("device list", "no iPhone connected over USB", "No iPhone found"),
-    ("library list", "the phone refused this computer's pairing record", "tap Trust"),
-    ("library list", "the device is passcode protected", "is locked"),
-    ("library list", "iTunes_Control/iTunes/iTunesPrefs is not on the iPhone", "No computer has put music on"),
+    ("playlist list", "the phone refused this computer's pairing record", "tap Trust"),
+    ("playlist list", "the device is passcode protected", "is locked"),
+    ("playlist list", "iTunes_Control/iTunes/iTunesPrefs is not on the iPhone", "No computer has put music on"),
     ("push", "connection reset by peer", "goes on where it was"),
     ("push", "the moon is in the way", "the moon is in the way"),
 ])

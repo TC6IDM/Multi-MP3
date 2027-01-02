@@ -63,7 +63,8 @@ def main() -> None:
             report("playlists", playlists=[
                 {"playlist_id": i, "name": p["name"], "track_ids": p["songs"], "can_change": p.get("can_change", True),
                  "cover": p.get("cover")}
-                for i, p in phone["lists"].items()], covers=not phone.get("old_tool"))
+                for i, p in phone["lists"].items()], covers=not phone.get("old_tool"),
+                **({} if phone.get("old_tool") else {"tracks": [dict(t, id=i) for i, t in phone["songs"].items()]}))
         case ["playlist", what]:
             songs = here(option("--tracks-from") or "").read_text(encoding="utf-8").split()
             assert all(s in phone["songs"] for s in songs) and len(set(songs)) == len(songs)
