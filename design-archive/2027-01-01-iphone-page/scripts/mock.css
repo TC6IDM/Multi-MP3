@@ -1,0 +1,74 @@
+/* The iPhone tab, drawn over the real page. Only the app's own tokens. */
+.ip-head { margin-bottom: 18px; }
+.ip-lede { color: var(--text-2); margin: 6px 0 0; }
+.ip-off { margin: 0 0 20px; background: var(--surface); }
+.ip-off .icon { color: var(--text-2); }
+.ip-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ip-tools input[type="search"] { flex: 0 1 280px; margin-left: auto; min-width: 0; }
+.ip-h { font-size: 1.05rem; margin: 26px 0 4px; }
+.ip-row { display: grid; grid-template-columns: 32px 48px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.ip-row .lib-pick { width: 32px; }
+.ip-row .lib-name:hover { text-decoration: none; }
+.ip-row.leaves .lib-name { color: var(--text-2); text-decoration: line-through; text-decoration-color: var(--text-3); }
+.ip-meta { font-size: 0.84rem; color: var(--text-3); }
+.ip-say { display: inline-flex; gap: 7px; align-items: center; font-size: 0.88rem; color: var(--text-2); min-width: 0; }
+.ip-say .icon { flex: none; width: 15px; height: 15px; }
+.ip-say.ok .icon { color: var(--ok); } .ip-say.new, .ip-say.run { color: var(--accent); } .ip-say.warn { color: var(--warn); } .ip-say.dim { color: var(--text-3); }
+.ip-bar { margin-top: 28px; }
+.ip-sum, .ip-now { display: grid; min-width: 0; }
+.ip-sum strong, .ip-now strong { font: 650 1rem/1.35 var(--font-ui); }
+.ip-sum .muted, .ip-now .muted { font-size: 0.88rem; color: var(--text-2); }
+.ip-bar .progress { flex: 1 1 200px; }
+.ip-bar .btn { margin-left: auto; }
+.ip-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 48px; }
+.ip-side { grid-template-columns: 48px minmax(0, 1fr) auto; }
+.ip-side.moved .lib-name { color: var(--accent); }
+.ip-side.moved:has(.warn) .lib-name { color: var(--warn); }
+.ip-room { margin: 4px 0 22px; }
+.ip-room-bar { display: flex; gap: 2px; height: 26px; border-radius: var(--r-sm); overflow: hidden; }
+.ip-room i.have { background: var(--text-3); } .ip-room i.send { background: var(--accent); } .ip-room i.free { background: var(--track); }
+.ip-room-key { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 8px; font-size: 0.88rem; color: var(--text-2); }
+.ip-room-key i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 7px; }
+.ip-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 22px 18px; margin-top: 20px; }
+.ip-tile { display: grid; gap: 2px; align-content: start; min-width: 0; }
+.ip-art { position: relative; margin-bottom: 6px; }
+.ip-art .cover { width: 100%; height: auto; aspect-ratio: 1; border-radius: var(--r); }
+.ip-art .cover .icon { width: 34px; height: 34px; }
+.ip-tile:not(.on) .ip-art .cover { opacity: 0.4; }
+.ip-tile:not(.on) .lib-name { color: var(--text-2); }
+.ip-tick { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--bg); border: 2px solid var(--text-3); }
+.ip-tile.on .ip-tick { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.ip-tile.none .ip-tick { display: none; }
+.ip-tile.on.own .ip-tick { background: var(--raised); border-color: var(--raised); color: var(--text-2); }
+.ip-tick .icon { width: 16px; height: 16px; }
+.ip-tile .ip-say { align-items: flex-start; } .ip-tile .ip-say .icon { margin-top: 3px; }
+.ip-count { color: var(--text-2); font-size: 0.9rem; margin: 14px 0 8px; }
+.ip-song { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 48px; gap: 2px 20px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.ip-song.plain { grid-template-columns: minmax(0, 1fr) 48px; }
+.ip-title { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-in { font-size: 0.9rem; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ip-in.dim { color: var(--text-3); }
+.ip-len { font-size: 0.88rem; color: var(--text-3); text-align: right; font-variant-numeric: tabular-nums; }
+.ip-row.opens { grid-template-columns: 32px 48px minmax(0, 1fr) auto 32px; }
+.ip-row .up .icon { transform: rotate(180deg); }
+.ip-inside { padding-left: 104px; }
+dialog.ip-ask { width: min(540px, calc(100vw - 32px)); }
+dialog.ip-ask p { margin: 10px 0 0; } .ip-names { color: var(--text-2); }
+dialog.ip-ask .dialog-actions { flex-wrap: wrap; margin-top: 20px; }
+.ip-line { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.ip-line .icon { width: 17px; height: 17px; margin-top: 3px; color: var(--text-2); } .ip-line.new .icon { color: var(--accent); } .ip-line.warn .icon { color: var(--warn); }
+.ip-line b, .ip-line .ip-meta { display: block; }
+.ip-box { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 12px; padding: 12px 0 0; font-size: 0.92rem; color: var(--text-2); }
+.ip-box input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); }
+@media (max-width: 700px) {
+  .ip-tools input[type="search"] { flex: 1 1 150px; } .ip-tools select { flex: 1 1 100%; }
+  .ip-row { grid-template-columns: 30px 44px minmax(0, 1fr); gap: 2px 10px; } .ip-row .cover { width: 44px; height: 44px; }
+  .ip-row > :is(.lib-pick, .cover) { grid-row: 1 / span 2; } .ip-row > .ip-say { grid-column: 3; }
+  .ip-row:not(.ip-side) .ip-meta { display: none; }
+  .ip-side { grid-template-columns: 44px minmax(0, 1fr) auto; } .ip-side > .cover { grid-row: auto; }
+  .ip-row.opens { grid-template-columns: 30px 44px minmax(0, 1fr) 32px; } .ip-row.opens > .icon-btn { grid-column: 4; grid-row: 1 / span 2; }
+  .ip-two { grid-template-columns: minmax(0, 1fr); }
+  .ip-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 14px; }
+  .ip-inside { padding-left: 42px; }
+  .ip-song:not(.plain) { grid-template-columns: minmax(0, 1fr) 44px; } .ip-song .ip-in { grid-column: 1; grid-row: 2; font-size: 0.84rem; } .ip-song .ip-len { grid-row: 1; grid-column: 2; }
+  .ip-bar { gap: 10px 14px; } .ip-sum { flex: 1 1 0; } .run-bar.ip-bar .btn { flex: 0 0 auto; } .ip-now { flex: 1 1 60%; } .ip-bar .progress { order: 3; flex-basis: 100%; }
+}
