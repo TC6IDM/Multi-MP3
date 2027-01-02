@@ -16,7 +16,7 @@ def here(path: str) -> Path:
 def main() -> None:
     at = Path(os.environ["FAKE_PHONE"])
     phone = json.loads(at.read_text(encoding="utf-8"))
-    args = [a for a in sys.argv[1:] if a not in ("--json", "--yes")]
+    args = [a for a in sys.argv[1:] if a not in ("--json", "--yes", "--song-covers")]
     for option in ("--device", "--message-format"):
         if option in args:
             i = args.index(option)
@@ -97,6 +97,8 @@ def main() -> None:
             from src.songfile import read_tag, seconds
 
             files, skipped = sorted(here(folder).iterdir()), []
+            albums, own = {s.get("album") for s in phone["songs"].values()}, "--song-covers" in sys.argv
+            assert not (own and phone.get("old_tool"))
             for i, f in enumerate(files):
                 title, id_ = read_tag(f, "TIT2"), number()
                 say(type="progress", phase="insert", done=i, total=len(files), bytes_done=0,
@@ -108,6 +110,7 @@ def main() -> None:
                 phone["songs"][id_] = {"title": title, "artist": read_tag(f, "TPE1"),
                                        "sort_title": read_tag(f, "TSOT"), "album": read_tag(f, "TALB"),
                                        "size": f.stat().st_size,
+                                       "own_cover": own or read_tag(f, "TALB") not in albums,
                                        "duration_ms": round((seconds(f) or 0) * 1000)}
             report("sync", outcome="completed", skipped=skipped)
         case ["delete", *_]:

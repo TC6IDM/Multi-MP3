@@ -575,7 +575,7 @@ class IPhone:
                         if song:
                             self._said["title"] = song.title
 
-                said = self._push(rustunes_path(Path(tmp).resolve()), phone, say).get("sync", {})
+                said = self._push(rustunes_path(Path(tmp).resolve()), phone, say, library.covers).get("sync", {})
             library = _library(phone)
             for s in some:
                 number = self._its_number(library, s, told.get(s.key), before, set(arrived.values()))
@@ -586,6 +586,8 @@ class IPhone:
                     refused.append(s.title)
             for left_out in said.get("skipped") or []:
                 _logger.warning(f"⚠️ iPhone: {left_out.get('path')} was left out: {left_out.get('reason')}")
+            if bare := said.get("covers_left_out"):
+                _logger.warning(f"⚠️ iPhone: {bare} songs went over without their cover")
             sent += sum(s.size for s in some)
             with self._lock:
                 self._said.update(done=start + len(some), percent=min(99, round(100 * sent / size)))
@@ -638,11 +640,14 @@ class IPhone:
             return False
         return True
 
-    def _push(self, folder: str, phone: str, say: Callable[[dict[str, Any]], None]) -> dict[str, dict[str, Any]]:
+    def _push(self, folder: str, phone: str, say: Callable[[dict[str, Any]], None],
+              covers: bool) -> dict[str, dict[str, Any]]:
         """The first time rustunes meets a phone with music on it, it reads all of that once, and keeps a record
         here. Only reads, but it took six minutes for 325 songs, so the page says what it is doing."""
+        # A playlist's songs often have its name as their album, and without this only the first one's cover went over
+        push = ("push", folder, *(["--song-covers"] if covers else []), "--device", phone)
         try:
-            return _run("push", folder, "--device", phone, say=say)
+            return _run(*push, say=say)
         except NoRecordError:
             _logger.info("⏳ iPhone: reading what is on it. This is needed once")
         with self._lock:
@@ -650,7 +655,7 @@ class IPhone:
         _run("pull", "--device", phone, say=self._reading)
         with self._lock:
             self._said.pop("reading", None)
-        return _run("push", folder, "--device", phone, say=say)
+        return _run(*push, say=say)
 
     @staticmethod
     def _its_number(library: Library, song: Song, told: str | None, before: set[str], others: set[str]) -> str | None:

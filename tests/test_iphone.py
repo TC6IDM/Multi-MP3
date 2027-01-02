@@ -503,6 +503,15 @@ def test_a_playlist_goes_without_a_cover_that_is_no_picture(tmp_path, sound, pho
     assert titles(phone) == ["One"] and not cover(phone)
 
 
+def test_songs_of_one_album_each_keep_their_own_cover(tmp_path, sound, phone):
+    """Eight of ten went without on 2027-01-02: a playlist's songs often have its name as their album."""
+    app = IPhone()
+    send(app, tmp_path, save(tmp_path, sound, ["One"]))
+    send(app, tmp_path, save(tmp_path, sound, ["One", "Two", "Three"]))
+    songs = has(phone)["songs"].values()
+    assert len({s["album"] for s in songs}) == 1 and [s["own_cover"] for s in songs] == [True] * 3
+
+
 def test_an_older_rustunes_is_not_asked_for_covers(tmp_path, sound, phone):
     has(phone, old_tool=True, lists={"0a": {"name": "Other", "songs": []}})
     st, app = save(tmp_path, sound, ["One"]), IPhone()

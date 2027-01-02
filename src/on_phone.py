@@ -55,7 +55,7 @@ class PhoneList:
 class Library:
     songs: dict[str, PhoneSong]
     lists: dict[str, PhoneList]
-    covers: bool = False            # can this rustunes give a playlist its cover?
+    covers: bool = False            # can this rustunes give a playlist its cover, and each song of one album its own?
 
     def __post_init__(self) -> None:
         self._by_title: dict[str, list[PhoneSong]] = {}
