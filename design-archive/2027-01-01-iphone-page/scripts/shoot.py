@@ -1,8 +1,10 @@
 """Photographs every picture of the pick page from the real app on the demo library (port 8082), with the
 option drawn in by mock.js. From the repo:
   uv run --extra web --extra browser python -X utf8 design-archive/2027-01-01-iphone-page/scripts/shoot.py
+With "d" after it: only Q1's option d, the owner's pick.
 """
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -10,7 +12,7 @@ from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
 KIT = HERE.parent / "kit"
-VIEWS = {"Q1": ("abc", [("plan-phone", "phone", "dark"), ("plan-desk", "desk", "dark"), ("sync-phone", "phone", "dark"),
+VIEWS = {"Q1": (sys.argv[1:] or "abcd", [("plan-phone", "phone", "dark"), ("plan-desk", "desk", "dark"), ("sync-phone", "phone", "dark"),
                         ("sync-desk", "desk", "dark"), ("off-phone", "phone", "dark"), ("plan-light", "desk", "light")]),
          "Q2": ("ab", [("songs-phone", "phone", "dark"), ("songs-desk", "desk", "dark")]),
          "Q3": ("ab", [("plain-phone", "phone", "dark"), ("ask-phone", "phone", "dark"), ("ask-desk", "desk", "dark")])}
@@ -21,6 +23,8 @@ KIT.mkdir(exist_ok=True)
 with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
     browser = p.chromium.launch(channel="msedge")
     for q, (keys, views) in VIEWS.items():
+        if sys.argv[1:] and q != "Q1":
+            continue
         for view, dev, theme in views:
             for key in keys:
                 # The page's own rules refuse a script from outside: this one is ours, for the picture

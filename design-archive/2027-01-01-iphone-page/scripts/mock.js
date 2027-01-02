@@ -106,6 +106,7 @@ const layouts = {
     root.append(room(), tools('Playlists'), el('div', 'ip-tiles', ...[...LISTS.slice(0, 7), OWN, LISTS[7]].map(tile)));
   },
 };
+layouts.d = (root, state) => { root.append(room()); layouts.a(root, state); };       // the owner's pick: A with C's bar
 const SONGS = [
   ['Burning Motel', 'Kito Vance', ['GYM ROTATION'], '3:41'], ['Distant Tides (Live)', 'Selma Okafor', ['Late Night Drive', 'Lo-fi Study Mix'], '4:08'],
   ['Electric Parade', 'DJ Saffron', ['GYM ROTATION'], '2:57'], ['Golden Weather', 'Mara Ellis', ['Café Électrique'], '3:22'],
