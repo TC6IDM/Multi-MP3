@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import uuid
 from collections.abc import Callable, Iterable
 from contextlib import suppress
@@ -31,27 +32,32 @@ from typing import Any
 import psutil
 from mutagen import MutagenError
 
+from src import on_phone
+from src.layout import phone_file
 from src.maintenance import in_docker
 from src.naming import plain_name
 from src.on_phone import Library, OnPhone, Plan, Song
 from src.songfile import read_tag, write_tags
-from src.state import PlaylistState
+from src.state import PlaylistState, StateStore
 from src.tools import rustunes_command, rustunes_env, rustunes_path, subprocess_env
 
 _logger = logging.getLogger("multi-mp3")
 _AT_ONCE = 10
 MAX_SIZE = 64 * 1024 * 1024         # rustunes refuses a longer file
 _SPARE = 200 * 1024 * 1024          # a phone without any room left is no good to anybody
+_LOOKED_FOR = 600.0                 # seconds a look is somebody's, before an update by itself may go first
 _LOOK_LIMIT = 300.0                 # seconds. Only for looking: a transfer is never killed
 _NOT_FOUND = ("No iPhone found. Plug it into the computer Multi-MP3 runs on and unlock it."
               + (" This needs Apple Devices or iTunes on that computer." if sys.platform == "win32" else ""))
-_NO_SERVICE = ("This computer has nothing to talk to an iPhone with yet. Get Apple’s free app “Apple Devices” from the "
+NO_SERVICE = ("This computer has nothing to talk to an iPhone with yet. Get Apple’s free app “Apple Devices” from the "
                "Microsoft Store, open it with the iPhone plugged in, and try again.")
 # What rustunes says, in the words of somebody with a phone and a cable. The first that fits
+_LOCKED = "The iPhone is locked. Unlock it, keep its screen on, and try again."
+_NO_TRUST = "The iPhone doesn’t trust this computer yet. Unlock it, tap Trust, and try again."
 _WHY = (
     (r"no iphone|no paired iphone|no device", _NOT_FOUND),
-    (r"pairing|not paired|trust", "The iPhone doesn’t trust this computer yet. Unlock it, tap Trust, and try again."),
-    (r"locked|passcode|went to sleep", "The iPhone is locked. Unlock it, keep its screen on, and try again."),
+    (r"pairing|not paired|trust", _NO_TRUST),
+    (r"locked|passcode|went to sleep", _LOCKED),
     (r"timed? ?out|disconnect|connection|broken pipe|reset by peer",
      "The connection to the iPhone was lost. Plug it in again and press the button: it goes on where it was."),
     (r"no space|not enough space|disk full", "The iPhone is full. Make some room on it and try again."),
@@ -68,6 +74,10 @@ class NoRecordError(PhoneError):
 
 class BusyError(PhoneError):
     """The phone is being looked at, or written to."""
+
+
+class NotReadyError(PhoneError):
+    """Somebody has to pick the phone up first: plug it in, unlock it, or tap Trust."""
 
 
 IN_DOCKER = ("Docker can’t reach an iPhone. Use the Multi-MP3 app on the computer the iPhone is plugged into, "
@@ -139,11 +149,20 @@ def _run(*args: str, say: Callable[[dict[str, Any]], None] | None = None,
         if result.get("outcome") == "blocked":
             why = "The iPhone isn’t ready for new songs. Open the Music app on it once, then try again."
             raise NoRecordError(why) if "mp3_journal_required" in held else PhoneError(why)
-        raise PhoneError(_plain(result.get("error") or {}))
+        why = _plain(result.get("error") or {})
+        raise NotReadyError(why) if why in (_NOT_FOUND, _NO_TRUST, _LOCKED) else PhoneError(why)
     return reports
 
 
-def _other_program() -> str | None:
+def phones_there() -> list[tuple[str, str]]:
+    """The number and the name of each iPhone that answers."""
+    found = _run("device", "list", "--json", limit=_LOOK_LIMIT).get("devices", {}).get("devices") or []
+    if not found:
+        raise NotReadyError(_NOT_FOUND)
+    return [(str(p["udid"]), str(p.get("name") or "iPhone")) for p in found]
+
+
+def other_program() -> str | None:
     """CopyTrans and this at the same time would write into one library."""
     for p in psutil.process_iter(["name"]):
         if "copytrans" in str(p.info["name"] or "").casefold():
@@ -241,6 +260,19 @@ class IPhone:
         self._busy = False
         self._said: dict[str, Any] = {"state": "idle"}
         self._looked: tuple[str, Path, str, Plan, Library, list[str]] | None = None
+        self._looked_at = 0.0
+
+    @property
+    def busy(self) -> bool:
+        return self._busy
+
+    def close(self, wait: float) -> None:
+        """The server is closing. The songs in hand arrive first: a transfer that is cut off has to be settled on
+        the phone, and what arrived wouldn't be on record."""
+        self.stop()
+        until = time.monotonic() + wait
+        while self._busy and time.monotonic() < until:
+            time.sleep(0.1)
 
     def about(self) -> dict[str, Any]:
         with self._lock:
@@ -250,13 +282,16 @@ class IPhone:
         with self._lock:
             self._said = said
 
-    def _start(self, work: Callable[[], None], **said: Any) -> None:
+    def _claim(self, **said: Any) -> None:
         with self._lock:
             if self._busy:
                 raise BusyError("The iPhone is busy with another playlist. Wait until it is done.")
             self._busy = True
             self._said = said
         self._stop.clear()
+
+    def _start(self, work: Callable[[], None], **said: Any) -> None:
+        self._claim(**said)
 
         def go() -> None:
             try:
@@ -295,7 +330,7 @@ class IPhone:
 
     def look(self, output_dir: Path, folder: str, st: PlaylistState) -> None:
         """What would change on the phone. Only reads."""
-        if other := _other_program():
+        if other := other_program():
             raise PhoneError(other)
         name = str(st.data.get("name") or folder)
         where = {"folder": folder, "name": name}
@@ -303,13 +338,11 @@ class IPhone:
         def work() -> None:
             self._looked = None
             if not _service_is_there():
-                raise PhoneError(_NO_SERVICE)
-            phones = _run("device", "list", "--json", limit=_LOOK_LIMIT).get("devices", {}).get("devices") or []
-            if not phones:
-                raise PhoneError(_NOT_FOUND)
+                raise PhoneError(NO_SERVICE)
+            phones = phones_there()
             if len(phones) > 1:
                 raise PhoneError("More than one iPhone is plugged in. Unplug all but the one these songs are for.")
-            phone = str(phones[0]["udid"])
+            phone, called = phones[0]
             free = self._free(phone)
             library = _library(phone)
             plan = OnPhone(output_dir, phone).plan(st, library)
@@ -321,9 +354,10 @@ class IPhone:
             elsewhere = {i for p in library.lists.values() if p.id != plan.on_phone for i in p.songs}
             leaving = [i for i in plan.taken_out if i not in elsewhere and i in library.songs]
             number = uuid.uuid4().hex
+            self._looked_at = time.monotonic()
             self._looked = (number, output_dir, phone, plan, library, leaving)
             self._say(**where, state="ready", look=number, change=plan.state,
-                      phone=str(phones[0].get("name") or "iPhone"), songs=len(plan.songs),
+                      phone=called, songs=len(plan.songs),
                       add=_titles(plan.send), replace=_titles(plan.replace), retag=_titles(plan.retag),
                       out=[library.songs[i].title for i in plan.taken_out if i in library.songs],
                       leaving=[library.songs[i].title for i in leaving], kept=len(plan.kept),
@@ -344,7 +378,7 @@ class IPhone:
 
     def send(self, look: str, delete: bool = False) -> None:
         """Do what that look said. `delete`: also take the songs that left the playlist off the phone."""
-        if other := _other_program():
+        if other := other_program():
             raise PhoneError(other)
         looked = self._looked
         if looked is None or looked[0] != look:
@@ -358,16 +392,109 @@ class IPhone:
 
         def work() -> None:
             self._looked = None         # a second press would send it twice
-            self._send(OnPhone(output_dir, phone), phone, plan, library, leaving if delete else [], where)
+            record = OnPhone(output_dir, phone)
+            record.name = str(about.get("phone") or record.name)
+            self._send(record, phone, plan, library, leaving if delete else [], where)
 
         self._start(work, **where, state="sending", done=0, total=total, title="", percent=0)
 
+    # ── Without anybody looking (#390) ──────────────────────────────────
+
+    def bring_up_to_date(self, output_dir: Path, phone: str, name: str,
+                         go_on: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Every playlist that somebody sent to this phone before, as it is here now. Nobody has seen what it would
+        do, so it deletes nothing: songs that left a playlist stay on the phone and are kept to ask about, and a
+        better file of a song that is there waits for a press on the button, because its old copy would go.
+        Returns what it did. `go_on` is asked before each playlist."""
+        with self._lock:
+            if self._said.get("state") == "ready" and time.monotonic() - self._looked_at < _LOOKED_FOR:
+                raise BusyError("Somebody is looking at what would change on the iPhone.")
+        did: dict[str, Any] = {"sent": 0, "lists": [], "refused": [], "better": 0, "missing": [], "full": [],
+                               "whole": True, "stopped": False}
+        self._claim(state="sending", by_itself=True, done=0, total=0, title="", percent=0)
+        try:
+            self._looked = None             # the phone is about to change under it
+            record, store = OnPhone(output_dir, phone), StateStore(output_dir)
+            record.name = name
+            library = _library(phone)
+            for playlist in list(record.playlists):
+                if self._stop.is_set() or not go_on():
+                    did["whole"] = False
+                    break
+                provider, _, key = playlist.partition(":")
+                st = store.load(provider, key)
+                if st is not None and self._one_by_itself(record, phone, st, library, did):
+                    library = _library(phone)
+            did["stopped"] = self._stop.is_set()
+            record.answered(record.left_over(library))
+        finally:
+            with self._lock:
+                self._busy = False
+                self._said = {"state": "idle"}
+        return did
+
+    def _one_by_itself(self, record: OnPhone, phone: str, st: PlaylistState, library: Library,
+                       did: dict[str, Any]) -> bool:
+        """Did it change something on the phone?"""
+        if record.missing_here(st):
+            did["missing"].append(str(st.data.get("name") or st.folder))
+            return False
+        plan = record.plan(st, library)
+        if not plan.on_phone or not plan.songs:
+            return False            # somebody deleted it there, so it doesn't come back by itself
+        did["better"] += len(plan.replace)
+        plan.send = [s for s in plan.send if s.size <= MAX_SIZE]
+        if not (plan.send or plan.retag or plan.taken_out or plan.reorder or plan.rename):
+            return False
+        size = sum(s.size for s in plan.send)
+        free = self._free(phone) if size else None
+        if free is not None and size + _SPARE > free:
+            did["full"].append(plan.name)
+            return False
+        where = {"folder": st.folder, "name": plan.name, "by_itself": True}
+        self._say(**where, state="sending", done=0, total=len(plan.send), title="", percent=0)
+        left = {i: library.songs[i].title for i in plan.taken_out if i in library.songs}
+        self._send(record, phone, plan, library, [], where, better=False, ask=left)
+        done = self.about()
+        did["sent"] += done["sent"]
+        did["refused"] += done["refused"]
+        did["lists"].append(plan.name)
+        return True
+
+    def answer(self, output_dir: Path, which: str, delete: bool) -> None:
+        """Keep or delete what left the playlists meanwhile. Only what is in no playlist there by now."""
+        record = on_phone.phones(output_dir).get(which)
+        if record is None:
+            raise PhoneError("Nothing was sent to that iPhone yet.")
+        if not delete:
+            with self._lock:
+                if self._busy:
+                    raise BusyError("The iPhone is being updated. Wait until it is done.")
+            record.answered({})
+            return
+        if other := other_program():
+            raise PhoneError(other)
+
+        def work() -> None:
+            phone = next((p for p, _ in phones_there() if phone_file(output_dir, p).stem == which), None)
+            if phone is None:
+                raise NotReadyError(_NOT_FOUND)
+            now = OnPhone(output_dir, phone)
+            gone = now.left_over(_library(phone))
+            if gone:
+                _run("delete", *gone, "--yes", "--device", phone)
+            now.answered({})
+            self._say(state="deleted", deleted=list(gone.values()))
+            _logger.info(f"✅ iPhone: {len(gone)} songs deleted that had left their playlists")
+
+        self._start(work, state="deleting")
+
     def _send(self, record: OnPhone, phone: str, plan: Plan, library: Library, leaving: list[str],
-              where: dict[str, Any]) -> None:
-        todo = plan.send + plan.replace
+              where: dict[str, Any], better: bool = True, ask: dict[str, str] | None = None) -> None:
+        todo = plan.send + (plan.replace if better else [])
         arrived: dict[str, str] = {}
         refused: list[str] = []
-        size, sent = max(1, plan.size), 0
+        size, sent = max(1, sum(s.size for s in todo)), 0
         for start in range(0, len(todo), _AT_ONCE):
             if self._stop.is_set():
                 break
@@ -433,7 +560,7 @@ class IPhone:
         if gone:
             _run("delete", *gone, "--yes", "--device", phone)
         if playlist:
-            record.settled(plan, playlist, order)
+            record.settled(plan, playlist, order, ask)
         self._say(**where, state="done", sent=len(arrived), total=len(todo), songs=len(order),
                   refused=refused, deleted=len(gone) - len(instead) if leaving and not self._stop.is_set() else 0,
                   stopped=self._stop.is_set() and len(arrived) + len(refused) < len(todo))

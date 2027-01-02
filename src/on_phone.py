@@ -151,6 +151,8 @@ class OnPhone:
         self._lock = threading.Lock()
         self.songs: dict[str, dict[str, Any]] = {}
         self.playlists: dict[str, dict[str, Any]] = {}
+        self.name = ""                      # what the phone calls itself
+        self.left: dict[str, str] = {}      # number -> title: out of our playlists while nobody looked (#390)
         # A damaged one costs nothing: the songs are found on the phone by their names
         with suppress(OSError, ValueError, AttributeError):
             kept = json.loads(self.path.read_text(encoding="utf-8"))
@@ -158,6 +160,9 @@ class OnPhone:
             if isinstance(songs, dict) and isinstance(playlists, dict):
                 self.songs = {k: v for k, v in songs.items() if isinstance(v, dict) and v.get("id")}
                 self.playlists = {k: v for k, v in playlists.items() if isinstance(v, dict) and v.get("id")}
+                self.name = str(kept.get("name") or "")
+                left = kept.get("left")
+                self.left = {str(k): str(v) for k, v in left.items()} if isinstance(left, dict) else {}
 
     # ── Looking ─────────────────────────────────────────────────────────
 
@@ -204,6 +209,7 @@ class OnPhone:
         with self._lock:
             self.songs = {k: s for k, s in self.songs.items() if s["id"] in library.songs}
             self.playlists = {k: p for k, p in self.playlists.items() if p["id"] in library.lists}
+            self.left = {i: title for i, title in self.left.items() if i in library.songs}
 
     def _playlist(self, me: str, name: str, library: Library) -> PhoneList | None:
         known_as = library.lists.get(str(self.playlists.get(me, {}).get("id")))
@@ -251,9 +257,29 @@ class OnPhone:
             self._note(plan, song, phone_id)
             self._save()
 
-    def settled(self, plan: Plan, playlist_id: str, songs: list[str]) -> None:
+    def missing_here(self, st: PlaylistState) -> list[str]:
+        """Songs of this playlist that went to the phone and have no file here now: a drive that is half there, a
+        file somebody moved. They didn't leave the playlist, and only a person can tell that they may go there too."""
+        sent = set(self.playlists.get(f"{st.provider}:{st.key}", {}).get("keys") or [])
+        return [str(t.get("title") or "") for t in st.ordered() if song_key(st, t) in sent
+                and not ((f := st.file_path(t)) and f.is_file())]
+
+    def left_over(self, library: Library) -> dict[str, str]:
+        """What left our playlists while nobody looked, and is in no playlist there: to keep or to delete."""
+        inside = {i for p in library.lists.values() for i in p.songs}
+        return {i: title for i, title in self.left.items() if i in library.songs and i not in inside}
+
+    def answered(self, left: dict[str, str]) -> None:
+        """These are still to be asked about; the others were kept, deleted, or are in a playlist again."""
+        with self._lock:
+            if left != self.left:
+                self.left = left
+                self._save()
+
+    def settled(self, plan: Plan, playlist_id: str, songs: list[str], ask: dict[str, str] | None = None) -> None:
         """The playlist is on the phone, with these songs. Also for a plan with nothing to do: the songs that
-        were found there by name are then known by their number."""
+        were found there by name are then known by their number. `ask`: what left it, to ask a person about later.
+        Noted together, or a cable that came out in between would have them forgotten."""
         undone = {s.key for s in plan.send + plan.replace + plan.retag}
         with self._lock:
             for s in plan.songs:
@@ -270,6 +296,7 @@ class OnPhone:
                 # A song's number can be another playlist's copy, so its key says what is in this one
                 "keys": [s.key for s in plan.songs
                          if s.phone in here or self.songs.get(s.key, {}).get("id") in here]}
+            self.left.update(ask or {})
             self._save()
 
     def _elsewhere(self, key: str, playlist: str) -> bool:
@@ -283,8 +310,18 @@ class OnPhone:
                                 "audio": song.audio or audio_hash(song.path), "stamp": song.stamp}
 
     def _save(self) -> None:
-        said = {"version": _VERSION, "songs": self.songs, "playlists": self.playlists}
+        said = {"version": _VERSION, "name": self.name, "songs": self.songs, "playlists": self.playlists,
+                "left": self.left}
         write_safely(self.path, json.dumps(said, ensure_ascii=False).encode("utf-8"))
+
+
+def phones(output_dir: Path) -> dict[str, OnPhone]:
+    """Every iPhone something was sent to, by the name of its file."""
+    found = {}
+    for path in sorted((output_dir / STATE_DIR).glob("iphone-*.json")):
+        found[path.stem] = record = OnPhone.__new__(OnPhone)
+        record._read(path)
+    return found
 
 
 def since_last_time(output_dir: Path, st: PlaylistState) -> str:

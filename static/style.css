@@ -732,6 +732,11 @@ p + .run-playlist:not(:first-child) { padding-top: 12px; }
 .key-new label { display: block; margin-bottom: 6px; }
 .key-new input { flex: 0 1 440px; min-width: 0; }
 .sys-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#auto-iphones { margin: 0; padding: 0; list-style: none; }
+#auto-iphones .notice { margin: 12px 0 4px; }
+.auto-phone { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px 14px; padding: 6px 0; }
+.auto-name { font: 600 1rem/1.35 var(--font-ui); cursor: pointer; overflow-wrap: anywhere; }
+.sys-block .auto-phone p { margin: 2px 0 0; }
 .result { font-size: 0.88rem; color: var(--text-2); }
 .result.ok { color: var(--ok); }
 .result.bad { color: var(--bad); }

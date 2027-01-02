@@ -9,6 +9,7 @@
 
 import AppKit
 import ServiceManagement
+import UserNotifications
 
 let name = "Multi-MP3"
 let port: UInt16 = 8080
@@ -133,13 +134,14 @@ func takeOver(_ image: URL) throws {
     try? files.removeItem(at: kept)
 }
 
-final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
     private var icon: NSStatusItem?
     private var login = NSMenuItem()
     private var window: NSWindow?
     private var progress = NSTextField(labelWithString: "")
     private var server: Process?
     private var serverInput = Pipe()       // closing it is what stops the server: see src/desktop.py
+    private var said = Data()               // what the server printed, up to the end of a line
     private var stopping = false
     private var hidden = CommandLine.arguments.contains("--hidden")
 
@@ -341,9 +343,16 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func startServer() {
         let process = Process()
         process.executableURL = inHome(".venv/bin/python")
-        process.arguments = ["-m", "src.desktop", "--port", String(port), "--updates"]
+        process.arguments = ["-m", "src.desktop", "--port", String(port), "--updates", "--notices"]
         process.currentDirectoryURL = home
         process.standardInput = serverInput
+        let output = Pipe()
+        output.fileHandleForReading.readabilityHandler = { from in
+            let more = from.availableData
+            if more.isEmpty { from.readabilityHandler = nil; return }       // it ended
+            DispatchQueue.main.async { self.heard(more) }
+        }
+        process.standardOutput = output
         process.terminationHandler = { ended in
             let code = ended.terminationStatus
             DispatchQueue.main.async { self.serverEnded(code) }
@@ -355,6 +364,42 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         server = process
         if !hidden { openWhenItAnswers(tries: 240) }
+    }
+
+    /// A line of JSON is a message to show (src/desktop.py). A program it started can have printed something else
+    private func heard(_ more: Data) {
+        said.append(more)
+        while let end = said.firstIndex(of: 10) {
+            let line = Data(said[said.startIndex..<end])
+            said = Data(said[said.index(after: end)...])
+            if let notice = (try? JSONSerialization.jsonObject(with: line)) as? [String: String],
+               let title = notice["title"], let text = notice["text"] {
+                show(title, text)
+            }
+        }
+    }
+
+    private func show(_ title: String, _ text: String) {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.requestAuthorization(options: [.alert]) { allowed, _ in      // macOS asks only the first time
+            guard allowed else { return }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = text
+            center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        done([.banner, .list])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler done: @escaping () -> Void) {
+        DispatchQueue.main.async { NSWorkspace.shared.open(URL(string: "/#system", relativeTo: page)!) }
+        done()
     }
 
     private func openWhenItAnswers(tries: Int) {

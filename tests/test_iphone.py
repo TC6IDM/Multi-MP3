@@ -39,7 +39,7 @@ def phone(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_PHONE", str(at))
     monkeypatch.setenv("RUSTUNES_BIN", FAKE[-1])
     monkeypatch.setattr(iphone, "rustunes_command", lambda: FAKE)
-    monkeypatch.setattr(iphone, "_other_program", lambda: None)
+    monkeypatch.setattr(iphone, "other_program", lambda: None)
     monkeypatch.setattr(iphone, "_service_is_there", lambda: True)
     monkeypatch.setattr(tools, "_PHONE_HOME", tmp_path / "iphone")
     return at
@@ -262,7 +262,7 @@ def test_no_phone_two_phones_and_another_program(tmp_path, sound, phone, monkeyp
     assert "Plug it" in look(app, tmp_path, st)["error"]
     has(phone, devices=[{"udid": "a"}, {"udid": "b"}])
     assert "More than one" in look(app, tmp_path, st)["error"]
-    monkeypatch.setattr(iphone, "_other_program", lambda: "CopyTrans is open.")
+    monkeypatch.setattr(iphone, "other_program", lambda: "CopyTrans is open.")
     with pytest.raises(PhoneError, match="CopyTrans"):
         app.look(tmp_path / "songs", "Music", st)
 
@@ -272,9 +272,9 @@ def test_copytrans_is_seen(monkeypatch):
         info = {"name": "CopyTransManagerv2.exe"}
 
     monkeypatch.setattr(iphone.psutil, "process_iter", lambda _: [Process()])
-    assert "CopyTrans" in (iphone._other_program() or "")
+    assert "CopyTrans" in (iphone.other_program() or "")
     monkeypatch.setattr(iphone.psutil, "process_iter", lambda _: [])
-    assert iphone._other_program() is None
+    assert iphone.other_program() is None
 
 
 def test_an_old_look_cannot_be_sent(tmp_path, sound, phone):
@@ -344,6 +344,13 @@ def test_the_page_sends_a_playlist(tmp_path, sound, phone, client):
     assert "Update on iPhone" in client.get("/playlist/Music").text
     assert client.post("/api/iphone/send", json={"look": "old"}).status_code == 409
     assert client.post("/api/iphone/stop").status_code == 200
+
+
+def test_the_guide_has_this_way_only_where_it_works(client, monkeypatch):
+    for computer in ("windows", "mac"):
+        assert "Update your iPhone" in client.get(f"/iphone?from={computer}").text
+    monkeypatch.setattr(iphone, "available", lambda: False)
+    assert "Update your iPhone" not in client.get("/iphone").text
 
 
 def test_a_playlist_without_a_file_is_not_sent(tmp_path, sound, phone):

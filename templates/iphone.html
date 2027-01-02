@@ -28,8 +28,21 @@
   </nav>
   <p class="where">Your songs are in <strong>{{ folder }}</strong>, one folder for each playlist.</p>
 
+  {% if direct %}
+  {# docs/getting-started.md gets this too once the apps have the button (src/iphone.py, _IN_THE_APPS) #}
+  <section aria-labelledby="g-direct">
+    <h2 id="g-direct">Straight from Multi-MP3</h2>
+    <ol>
+      <li>Connect the iPhone and unlock it. If it asks, tap <strong>Trust</strong> and enter its code.</li>
+      <li>Open a playlist from <a href="/#library">Library</a>, press <strong>Send to iPhone</strong>, and say yes to what it shows.</li>
+      <li>For every time you plug it in: open <a href="/#system">System</a>, find <strong>Update your iPhone</strong>, and switch it on. The playlists you sent then get their new songs by themselves.</li>
+    </ol>
+    <p>A message by the clock says when it is done. Songs that left a playlist are only deleted from the phone after you say so.</p>
+  </section>
+  {% endif %}
+
   {% if mac %}
-  <p>The songs go into Apple’s Music app on the Mac, and from there to the phone.</p>
+  <p>{% if direct %}Or: the{% else %}The{% endif %} songs go into Apple’s Music app on the Mac, and from there to the phone.</p>
 
   <section aria-labelledby="g-auto">
     <h2 id="g-auto">Into the Music app, by itself</h2>

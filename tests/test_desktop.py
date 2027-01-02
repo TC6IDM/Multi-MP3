@@ -115,6 +115,37 @@ def test_a_script_has_no_mistakes_in_it(script):
 
 
 @pytest.mark.slow
+@pytest.mark.skipif(os.name != "nt", reason="the icon is for Windows")
+def test_the_icon_shows_what_the_server_says(tmp_path):
+    """The real function of tray.ps1, with a made-up icon and a server that also prints something else (#390)."""
+    tray = (ROOT / "tray.ps1").read_text(encoding="utf-8")
+    shows = tray[tray.index("function Show-Notices"):tray.index("$script:opened")]
+    (tmp_path / "server.py").write_text(
+        "import sys; sys.path.insert(0, sys.argv[1])\nfrom src.desktop import notice\n"
+        "print('not JSON at all', flush=True); print('3', flush=True)\n"
+        "notice('Zoë’s iPhone is up to date', '12 songs went over.')\nnotice('Second', 'Text')\n", encoding="utf-8")
+    (tmp_path / "try.ps1").write_text("""$ErrorActionPreference = "Stop"
+$start = New-Object Diagnostics.ProcessStartInfo $env:PY, "-X utf8 `"$PSScriptRoot\\server.py`" `"$env:ROOT`""
+$start.UseShellExecute = $false; $start.CreateNoWindow = $true; $start.RedirectStandardOutput = $true
+$server = [Diagnostics.Process]::Start($start)
+$script:line = $server.StandardOutput.ReadLineAsync()
+$script:shown = @()
+$icon = New-Object PSObject
+$icon | Add-Member ScriptMethod ShowBalloonTip { $script:shown += "$($args[1])|$($args[2])" }
+""" + shows + """
+$until = (Get-Date).AddSeconds(40)
+while ($script:line -and (Get-Date) -lt $until) { Show-Notices; Start-Sleep -Milliseconds 50 }
+[IO.File]::WriteAllLines("$PSScriptRoot\\shown.txt", $script:shown)
+""", encoding="utf-8-sig")
+    done = subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(tmp_path / "try.ps1")],
+                          capture_output=True, text=True, timeout=90,
+                          env={**os.environ, "PY": sys.executable, "ROOT": str(ROOT)})
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "shown.txt").read_text(encoding="utf-8").splitlines() == [
+        "Zoë’s iPhone is up to date|12 songs went over.", "Second|Text"]
+
+
+@pytest.mark.slow
 @pytest.mark.skipif(os.name != "nt" or not PYTHON.exists() or not os.environ.get("CI"),
                     reason="shows an icon by the clock: only on a computer nobody sits at")
 def test_the_icon_runs_the_server_and_takes_it_along(env, port):

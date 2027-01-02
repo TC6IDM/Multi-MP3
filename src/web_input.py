@@ -195,6 +195,18 @@ class PhoneSend(BaseModel):
     delete: bool = False
 
 
+class PhoneSwitch(BaseModel):
+    """Is this iPhone updated by itself when it is plugged in (#390)?"""
+    id: str = Field(max_length=40)
+    on: bool
+
+
+class PhoneLeft(BaseModel):
+    """What is to happen to the songs on it that left their playlists meanwhile."""
+    id: str = Field(max_length=40)
+    delete: bool
+
+
 class Switch(BaseModel):
     """Something on System that is on or off."""
     on: bool

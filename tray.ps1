@@ -100,12 +100,15 @@ if (-not (Test-Path $python) -or ($half -and -not $Hidden)) {
     if (-not (Test-Path $python)) { exit 1 }
 }
 
-$start = New-Object Diagnostics.ProcessStartInfo $python, "-m src.desktop --port $Port --updates"
+$start = New-Object Diagnostics.ProcessStartInfo $python, "-m src.desktop --port $Port --updates --notices"
 $start.WorkingDirectory = $root
 $start.UseShellExecute = $false
 $start.CreateNoWindow = $true
 $start.RedirectStandardInput = $true        # closing it is what stops the server: see src/desktop.py
+$start.RedirectStandardOutput = $true       # a line for each message to show here
+$start.StandardOutputEncoding = [Text.Encoding]::UTF8
 $server = [Diagnostics.Process]::Start($start)
+$script:line = $server.StandardOutput.ReadLineAsync()
 
 $menu = New-Object Windows.Forms.ContextMenuStrip
 $open = $menu.Items.Add("Open $name")
@@ -137,7 +140,19 @@ $icon.Icon = New-Object Drawing.Icon $iconFile, ([Windows.Forms.SystemInformatio
 $icon.Text = $name
 $icon.ContextMenuStrip = $menu
 $icon.add_MouseClick({ if ($_.Button -eq "Left") { Open-Page } })
+$icon.add_BalloonTipClicked({ Open-Page "/#system" })
 $icon.Visible = $true
+
+function Show-Notices {
+    while ($script:line -and $script:line.IsCompleted) {
+        $said = try { $script:line.Result } catch { $null }
+        if ($null -eq $said) { $script:line = $null; return }
+        # A program it started can have printed something of its own
+        $notice = try { $said | ConvertFrom-Json } catch { $null }
+        if ($notice.title -and $notice.text) { $icon.ShowBalloonTip(10000, $notice.title, $notice.text, "None") }
+        $script:line = $server.StandardOutput.ReadLineAsync()
+    }
+}
 
 $script:opened = [bool]$Hidden
 $script:died = $false
@@ -146,6 +161,7 @@ $began = Get-Date
 $timer = New-Object Windows.Forms.Timer
 $timer.Interval = 500
 $timer.add_Tick({
+    Show-Notices
     if ($server.HasExited) {
         if ($server.ExitCode -eq 75) { $script:update = $true } else { $script:died = $true }       # updater.EXIT_CODE
         [Windows.Forms.Application]::Exit()

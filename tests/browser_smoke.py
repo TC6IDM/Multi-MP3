@@ -1126,6 +1126,32 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
     page.get_by_role("button", name="Do this from now on").wait_for()
     page.unroute("**/api/system/music-app")
 
+    problems.where = f"{view}, the iPhone that is updated by itself"     # (#390)
+    there = {"id": "iphone-1", "name": "Test iPhone", "on": False, "at": 1798850000, "said": "12 songs went over.",
+             "failed": False, "left": ["Slow Garden", "Paper Highway"]}
+    asked_phone = []
+
+    def auto_phone(route):
+        if route.request.method == "POST":
+            asked_phone.append(route.request.post_data_json)
+            there.update({"on": True} if "on" in asked_phone[-1] else {"left": []})
+        route.fulfill(json={"can": True, "why": "", "waiting": "", "phones": [there]})
+
+    page.route("**/api/iphone/auto", auto_phone)
+    page.route("**/api/iphone/left", auto_phone)
+    page.evaluate("loadAutoPhone()")
+    page.get_by_text("12 songs went over.").wait_for()
+    fits(page, problems)
+    page.get_by_text("Update Test iPhone when it is plugged in").click()
+    page.locator("#auto-iphones input:checked").wait_for()
+    page.get_by_role("button", name="Delete 2 songs").click()
+    page.get_by_text("Paper Highway").wait_for(state="detached")
+    if asked_phone != [{"id": "iphone-1", "on": True}, {"id": "iphone-1", "delete": True}]:
+        problems.add(f"the iPhone's switch asked for {asked_phone}")
+    page.unroute("**/api/iphone/auto")
+    page.unroute("**/api/iphone/left")
+    page.evaluate("loadAutoPhone()")
+
     problems.where = f"{view}, removed songs"
     visit(page, f"{base}/#system", TABS["system"], problems)
     page.locator("#space-facts dt", has_text="Unfinished downloads").wait_for()

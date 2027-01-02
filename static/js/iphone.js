@@ -84,7 +84,7 @@ const ways = {
     const said = [s.stopped ? `${s.sent} of ${songs(s.total)} went over. Press Update on iPhone for the rest.` : s.sent ? `${songs(s.sent)} went over.` : 'No song had to be sent.'];
     if (s.deleted) said.push(`${songs(s.deleted)} deleted from it.`);
     if (s.refused.length) said.push(`Didn’t make it: ${names(s.refused)}.`);
-    if (!s.stopped) said.push('You can unplug it.');
+    if (!s.stopped) said.push('You can unplug it. On System you can have it updated whenever it is plugged in.');
     return [s.stopped ? 'Stopped' : `“${s.name}” is on your iPhone${s.refused.length ? `, without ${songs(s.refused.length)}` : ''}`, el('p', {}, said.join(' ')), actions(act('Close', close))];
   },
   failed: s => ['That didn’t work', el('p', { className: 'bad' }, s.error), actions(act('Try again', look, true), act('Close', close))],

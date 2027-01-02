@@ -183,6 +183,8 @@ The key can only do these two things. The page keeps a fingerprint of it, never 
 | `POST` | `/api/iphone/look` | What sending a playlist would change on the iPhone: `{folder}`. Writes nothing there |
 | `POST` | `/api/iphone/send` | Do what that look said: `{look, delete}`. `delete` also takes the songs off it that left the playlist |
 | `POST` | `/api/iphone/stop` | Stop after the songs in hand |
+| `GET` / `POST` | `/api/iphone/auto` | Which iPhones are updated when they are plugged in, and how that went / switch one: `{id, on}` |
+| `POST` | `/api/iphone/left` | Songs that left their playlists meanwhile: take them off the iPhone or keep them, `{id, delete}` |
 | `GET` / `POST` | `/api/system/music-app` | Do new songs go into Apple's Music app on this Mac / switch it: `{on: true}` |
 | `GET` | `/api/system/space` | How much space the songs, removed songs, unfinished downloads and the rest use, and what is free. `?again=true` counts anew |
 | `GET` | `/api/system/removed` | What is in `_removed/`, and how much of it left over 30, 90 or 365 days ago |

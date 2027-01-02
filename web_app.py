@@ -76,6 +76,7 @@ from src.models import CODE_FAILED, CODE_OK, PROVIDERS
 from src.music_app import MusicApp
 from src.notify import configured, notify, ping, run_end, run_summary
 from src.page_files import PageFiles
+from src.plugged_in import PluggedIn
 from src.preview import Preview
 from src.settings import DEFAULT_SPEED, QUALITIES, SPEEDS, audio, effective, problems
 from src.site_guard import SafeHeaders, SiteGuard
@@ -98,8 +99,10 @@ from src.web_input import (
     LivePick,
     LiveSong,
     OneSong,
+    PhoneLeft,
     PhoneLook,
     PhoneSend,
+    PhoneSwitch,
     PickPlace,
     Pin,
     Places,
@@ -130,6 +133,7 @@ _job_thread: threading.Thread | None = None
 _unleveller = Unleveller()
 music = MusicApp()
 phone = iphone.IPhone()
+by_itself = PluggedIn(phone)        # once its switch is on (#390)
 updater = Updater()                 # the Windows and the Mac app only: src/desktop.py says so
 on_move: Callable[[], None] | None = None   # the songs are in another folder now: src/desktop.py's log goes along
 _fetching = threading.Event()       # one song by itself, from its row (#41, #293)
@@ -147,6 +151,8 @@ def _stop_for_good() -> None:
     _closing.set()
     _sign_in.cancel()                       # its profile would stay behind, with the sign-in
     _unleveller.stop(SHUTDOWN_SECONDS)      # never beside a run, so there is only one to wait for
+    by_itself.close()
+    phone.close(SHUTDOWN_SECONDS)
     mgr = JobManager()
     for job in mgr.queued():        # first, or the next one starts when this one ends
         mgr.cancel_job(job.job_id)
@@ -174,6 +180,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         logging.getLogger("uvicorn.error").info(
             "🔓 No login: anyone who can reach this port can use the page. "
             "Set WEB_USERNAME and WEB_PASSWORD to change that.")
+    by_itself.watch(lambda: DEFAULT_OUTPUT, _at_work)
     yield
     await asyncio.to_thread(_stop_for_good)
 
@@ -483,7 +490,8 @@ def show_iphone(request: Request, from_: str = Query("", alias="from")):
     one that is, so there it is the one that looks."""
     looks = "mac" if "Macintosh" in request.headers.get("user-agent", "") else "windows"
     here = looks if maintenance.in_docker() else "mac" if sys.platform == "darwin" else "windows"
-    return render_template("iphone.html", mac=(from_ or here) == "mac", folder=_songs_folder())
+    return render_template("iphone.html", mac=(from_ or here) == "mac", folder=_songs_folder(),
+                           direct=iphone.available())
 
 
 @app.get("/playlist/{name:path}", response_class=HTMLResponse)
@@ -979,6 +987,21 @@ def _refuse_while_running() -> None:
         raise HTTPException(status_code=409, detail="Wait for the current download to finish first.")
     _refuse_while_changing()
     _refuse_beside_another()
+
+
+def _at_work() -> bool:
+    """Is anything writing songs or records?"""
+    try:
+        _refuse_while_running()
+    except HTTPException:
+        return True
+    return False
+
+
+def _refuse_beside_the_phone() -> None:
+    """For what closes the app: a transfer that is cut off has to be settled on the phone."""
+    if phone.busy:
+        raise HTTPException(status_code=409, detail="The iPhone is being updated. Wait until that is done.")
 
 
 def _refuse_beside_another() -> None:
@@ -1479,6 +1502,24 @@ def api_send_to_iphone(body: PhoneSend):
     return _phone_does(lambda: phone.send(body.look, body.delete))
 
 
+@app.get("/api/iphone/auto")
+def api_iphone_by_itself():
+    """Which iPhones are updated when they are plugged in, how that went, and what it asks (src/plugged_in.py)."""
+    return by_itself.about(DEFAULT_OUTPUT)
+
+
+@app.post("/api/iphone/auto")
+def api_switch_iphone_by_itself(body: PhoneSwitch):
+    _phone_does(lambda: by_itself.switch(DEFAULT_OUTPUT, body.id, body.on))
+    return by_itself.about(DEFAULT_OUTPUT)
+
+
+@app.post("/api/iphone/left", status_code=202)
+def api_songs_left_on_iphone(body: PhoneLeft):
+    """Keep or delete the songs that left their playlists while it was updated by itself."""
+    return _phone_does(lambda: phone.answer(DEFAULT_OUTPUT, body.id, body.delete))
+
+
 @app.post("/api/iphone/stop")
 def api_stop_iphone():
     """After the songs in hand."""
@@ -1622,11 +1663,13 @@ def hold_for_update() -> None:
     """Nothing is going on, and from here on nothing starts. Refuses otherwise."""
     with _starting:
         _refuse_while_running()
+        _refuse_beside_the_phone()
         updater.state = "installing"
 
 
 def refuse_while_busy() -> None:
     _refuse_while_running()
+    _refuse_beside_the_phone()
 
 
 @app.post("/api/system/update-app", status_code=202)
@@ -1634,7 +1677,7 @@ def api_update_app():
     """Get the newer version now (src/updater.py). The app closes and opens again."""
     if not updater.can():
         raise HTTPException(status_code=409, detail="This copy of Multi-MP3 doesn't update itself.")
-    _refuse_while_running()
+    refuse_while_busy()
     threading.Thread(target=updater.run, args=(DEFAULT_OUTPUT, hold_for_update), name="update", daemon=True).start()
     return updater.about()
 
