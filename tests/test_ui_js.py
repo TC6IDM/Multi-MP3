@@ -161,8 +161,12 @@ def test_the_library_sorted_and_filtered():
         {"name": "c", "key": "3", "provider": "spotify", "size_bytes": 5, "changed_at": 30, "unavailable": 2},
         {"name": "d", "key": "4", "provider": "youtube", "size_bytes": 0, "changed_at": 0, "failed": 0},
     ]
+    def view(*args):
+        return "".join(i["name"] for i in run("partsOf", "isIn", "libraryView",
+                                              script=f"return libraryView(...{json.dumps([items, *args])})"))
+
     def names(sort, show="all"):
-        return "".join(i["name"] for i in js("libraryView", [items, sort, show])[0])
+        return view(sort, show)
 
     assert [names(s) for s in ("name", "size", "changed", "failures")] == ["abcd", "bacd", "cadb", "cabd"]
     assert [names("name", s) for s in ("failed", "youtube", "spotify", "soundcloud")] == ["ac", "ad", "c", ""]
@@ -171,8 +175,12 @@ def test_the_library_sorted_and_filtered():
     assert [names(s) for s in ("name", "size", "failures")] == ["cdab", "cdba", "cdab"]
     assert names("name", "failed") == "ca"
     gym = [{"provider": p, "key": k} for p, k in (("youtube", "1"), ("spotify", "3"), ("youtube", "3"))]
-    assert "".join(i["name"] for i in js("libraryView", [items, "name", "group:Gym", gym])[0]) == "ca"
-    assert js("libraryView", [items, "name", "group:Gym", []]) == [[]]
+    assert view("name", "group:Gym", gym) == "ca" and view("name", "group:Gym", []) == ""
+    # Combined playlists are one row, found by each of them (#387)
+    items.append({"name": "e", "key": "Mix", "provider": "", "parts": [{"provider": "soundcloud", "key": "5"},
+                                                                       {"provider": "spotify", "key": "6"}]})
+    assert names("name", "soundcloud") == "e" and names("name", "spotify") == "ce"
+    assert view("name", "group:Gym", [{"provider": "spotify", "key": "6"}]) == "e"
 
 
 def test_the_percentage_in_the_tab():

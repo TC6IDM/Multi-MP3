@@ -31,6 +31,7 @@ from fastapi.responses import (
     HTMLResponse,
     JSONResponse,
     PlainTextResponse,
+    RedirectResponse,
     Response,
     StreamingResponse,
 )
@@ -39,6 +40,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from src import (
     __version__,
     acoustid,
+    combined_page,
     events,
     groups,
     health,
@@ -64,6 +66,9 @@ from src import (
 )
 from src import links as links_file
 from src.chosen import LinkError, song_link, what_went_wrong
+from src.combined import CombinedError
+from src.combining import delete as take_apart
+from src.combining import save as save_combination
 from src.coordinator import Coordinator
 from src.downloaders.ytdlp_engine import classify
 from src.event_bus import EventBus
@@ -90,6 +95,7 @@ from src.utils import get_spotify_creds, provider_for
 from src.web_handler import SSELogHandler
 from src.web_input import (
     BodyLimit,
+    Combination,
     CookieFile,
     EmptyRemoved,
     Group,
@@ -112,6 +118,7 @@ from src.web_input import (
     SongName,
     Switch,
     Targets,
+    Together,
     say_what_is_wrong,
 )
 from src.web_progress import WebProgress
@@ -131,6 +138,7 @@ SHUTDOWN_SECONDS = 45
 # The running job's thread, for a server that is closing to wait for.
 _job_thread: threading.Thread | None = None
 _unleveller = Unleveller()
+_in_order = combined_page.PuttingInOrder()      # never beside a run either (#387)
 music = MusicApp()
 phone = iphone.IPhone()
 by_itself = PluggedIn(phone)        # once its switch is on (#390)
@@ -151,6 +159,7 @@ def _stop_for_good() -> None:
     _closing.set()
     _sign_in.cancel()                       # its profile would stay behind, with the sign-in
     _unleveller.stop(SHUTDOWN_SECONDS)      # never beside a run, so there is only one to wait for
+    _in_order.stop(SHUTDOWN_SECONDS)
     by_itself.close()
     phone.close(SHUTDOWN_SECONDS)
     mgr = JobManager()
@@ -504,7 +513,10 @@ def show_playlist(name: str):
         # name ends in a space, and lists it all the same.
         store = StateStore(DEFAULT_OUTPUT)
         folder = playlist_dir.relative_to(DEFAULT_OUTPUT).as_posix()
-        records = playlist_page.records_of(store, folder)
+        if now_in := combined_page.instead_of(store, folder):
+            return RedirectResponse("/playlist/" + quote(now_in))
+        combination = combined_page.with_folder(store, folder)
+        records = combined_page.records(store, combination) if combination else playlist_page.records_of(store, folder)
         try:
             files = sorted(playlist_dir.iterdir())
         except OSError:
@@ -517,6 +529,12 @@ def show_playlist(name: str):
         page.status_code = 404
         return page
     songs = playlist_page.rows(DEFAULT_OUTPUT, files, records)
+    headings: dict[int, list[dict[str, str]]] = {}
+    about = records[0].summary() if records else None
+    if combination:
+        about = _combined_item(store, combination)
+        name = combination["name"]
+        songs, headings = combined_page.by_playlist(songs, records)
     counts = Counter(s.status for s in songs)
     counts["found"] = sum(s.found for s in songs)
     total_mb = round(sum(s.size for s in songs) / (1024 * 1024))
@@ -524,10 +542,11 @@ def show_playlist(name: str):
     if top.casefold() == REMOVED_DIR.casefold():
         name = f"{left}: removed songs"
     return render_template("playlist.html", name=name, folder=folder, songs=songs, total_mb=total_mb, counts=counts,
-                           record=records[0].summary() if records else None,
-                           iphone=iphone.offered() and bool(records) and bool(counts[DONE]),
+                           record=about, combined=combination, headings=headings,
+                           # A combination goes to the phone from the page for it (#395)
+                           iphone=iphone.offered() and bool(records) and bool(counts[DONE]) and not combination,
                            on_iphone=on_phone.since_last_time(DEFAULT_OUTPUT, records[0]) if records else "",
-                           cover=_cover_for(name, name))
+                           cover=about["cover"] if combination and about else _cover_for(name, name))
 
 
 # ── Status & links ───────────────────────────────────────────────────
@@ -716,6 +735,7 @@ def api_create_job(data: JobRequest):
     if problem := maintenance.cant_write(DEFAULT_OUTPUT):
         raise HTTPException(status_code=503, detail=problem)
     with _starting:
+        _in_order.stop(SHUTDOWN_SECONDS)        # the run puts the rest in order itself
         _refuse_while_changing()
         if not mgr.is_running():
             _refuse_beside_another()
@@ -890,6 +910,7 @@ def api_job_changes(job_id: str):
 def api_resume_queue():
     """Go on with the runs that Stop left waiting."""
     with _starting:
+        _in_order.stop(SHUTDOWN_SECONDS)
         _refuse_while_changing()
         if not JobManager().is_running():
             _refuse_beside_another()
@@ -1020,6 +1041,9 @@ def _refuse_while_changing() -> None:
         raise HTTPException(status_code=409, detail="yt-dlp is being updated. Try again in a minute.")
     if _fetching.is_set():
         raise HTTPException(status_code=409, detail="A song is being downloaded by itself. "
+                                                    "Try again in a minute.")
+    if _in_order.running:
+        raise HTTPException(status_code=409, detail="The songs of a combined playlist are getting their new numbers. "
                                                     "Try again in a minute.")
     if _unleveller.running:
         raise HTTPException(status_code=409, detail="Songs are being turned back to their own volume. "
@@ -1321,7 +1345,21 @@ def api_library():
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
     at_the_top = pins.pinned(DEFAULT_OUTPUT)
-    for s in StateStore(DEFAULT_OUTPUT).summaries():
+    store = StateStore(DEFAULT_OUTPUT)
+    parts: set[tuple[str, str]] = set()
+    for c in combined_page.all_of_them(DEFAULT_OUTPUT):         # one row for all of its playlists (#387)
+        item = _combined_item(store, c)
+        its = {(p["provider"], p["key"]) for p in item["parts"]}
+        # A playlist that was just downloaded for the first time has its own folder until the run is over
+        here = {f for f in (c["folder"], *(p["folder"] for p in item["parts"])) if f in folders}
+        stats = [maintenance.folder_stats(folders[f]) for f in here]
+        parts |= its
+        seen |= here
+        items.append({**item, "files": sum(n for n, _ in stats), "size_bytes": sum(size for _, size in stats),
+                      "has_folder": c["folder"] in folders, "pinned": bool(its & at_the_top)})
+    for s in store.summaries():
+        if (s["provider"], s["key"]) in parts:
+            continue
         folder = s.get("folder") or ""
         d = folders.get(folder)
         files, size = maintenance.folder_stats(d) if d else (0, 0)
@@ -1374,6 +1412,64 @@ def api_delete_group(name: str):
     return {"groups": groups.delete(DEFAULT_OUTPUT, name)}
 
 
+def _combined_item(store: StateStore, c: dict[str, Any]) -> dict[str, Any]:
+    """A combination as the Library and its page show a playlist. Its links run together."""
+    about = combined_page.about(store, c)
+    for p in about["parts"]:
+        p["cover"] = _cover_for(p["folder"], p["name"])
+    there = [p for p in about["parts"] if p["url"] and (about["gone_at"] or not p["gone_at"])]
+    covers = (_cover_for(c["folder"], c["name"]), *(p["cover"] for p in about["parts"]))
+    return {**about, "combined": True, "provider": "", "key": c["name"],
+            "url": "\n".join(p["url"] for p in there), "providers": sorted({p["provider"] for p in there}),
+            "cover": next(filter(None, covers), None)}
+
+
+def _combinations() -> dict[str, Any]:
+    store = StateStore(DEFAULT_OUTPUT)
+    return {"combined": [_combined_item(store, c) for c in combined_page.all_of_them(DEFAULT_OUTPUT)]}
+
+
+@app.get("/api/combined")
+def api_combined():
+    """The combined playlists, each with what is in it (#387)."""
+    return _combinations()
+
+
+@app.post("/api/combined/look")
+def api_look_at_combination(data: Together):
+    """How many songs these playlists would be as one. Changes nothing."""
+    return combined_page.look(StateStore(DEFAULT_OUTPUT), [(p.provider, p.key) for p in data.playlists])
+
+
+def _combine(change: Callable[[StateStore], object]) -> dict[str, Any]:
+    """Change the list, and move the files to match."""
+    if problem := maintenance.cant_write(DEFAULT_OUTPUT):
+        raise HTTPException(status_code=503, detail=problem)
+    with _starting:             # so that no run starts meanwhile
+        _in_order.stop(SHUTDOWN_SECONDS)        # an earlier change's tags: this one sees to them
+        _refuse_while_running()
+        _refuse_beside_the_phone()
+        try:
+            change(StateStore(DEFAULT_OUTPUT))
+        except CombinedError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from e
+        _in_order.start(lambda cancel: Coordinator(DEFAULT_OUTPUT, logging.getLogger("multi-mp3"), cancel_event=cancel))
+    return _combinations()
+
+
+@app.put("/api/combined")
+def api_save_combination(data: Combination):
+    """Make one playlist of several, or change the one that was called `was`."""
+    playlists = [(p.provider, p.key) for p in data.playlists]
+    return _combine(lambda store: save_combination(store, data.name, data.was, playlists))
+
+
+@app.delete("/api/combined")
+def api_take_apart(name: str):
+    """Each playlist gets its own folder back. Deletes no song."""
+    return _combine(lambda store: take_apart(store, name))
+
+
 @app.get("/api/library.csv")
 def api_library_csv() -> Response:
     """Every song on record, to open in Excel or Numbers."""
@@ -1389,7 +1485,8 @@ def api_listen():
         found = listening.playlists(DEFAULT_OUTPUT)
     except OSError as e:
         raise HTTPException(status_code=503, detail="The folder with your songs can’t be reached.") from e
-    return {"playlists": [{**p, "cover": _cover_for(p["folder"], p["name"])} for p in found]}
+    return {"playlists": [{**p, "cover": next(filter(None, (_cover_for(f, p["name"]) for f in p.pop("covers"))), None)}
+                          for p in found]}
 
 
 @app.get("/api/covers/{name}")

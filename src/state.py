@@ -315,6 +315,7 @@ class PlaylistState:
                                    if t.get("status") == DONE), default=0),
                 "reset_at": self.data.get("reset_at"),
                 "gone_at": self.gone_at,
+                "combined": self.combined.get("folder") or "",      # where its songs are, when not in its own
             }
 
     @property

@@ -224,11 +224,12 @@ class Coordinator:
             self.finisher.submit_playlist(st)
         return records
 
-    def combine(self) -> None:
+    def combine(self, moved: Callable[[], None] = lambda: None) -> None:
         """What a run does for the combinations, by itself: after playlists were combined or taken
-        apart on the page. Not beside a run."""
+        apart on the page. Not beside a run. Tells when the files have moved and only tags are left."""
         with in_use(self.output_dir):
             records = self._combine()
+            moved()
             self.finisher.close()
             aac.close_helpers()
             for st in records:

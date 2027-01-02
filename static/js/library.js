@@ -39,8 +39,8 @@ function renderLibrary() {
 function libraryView(items, sort, show, group) {
   const failures = i => (i.failed || 0) + (i.unavailable || 0);
   const by = { size: i => i.size_bytes || 0, changed: i => i.key ? i.changed_at || 0 : -1, failures }[sort];
-  const inIt = i => (group || []).some(p => p.provider === i.provider && p.key === i.key);
-  const shown = items.filter(i => show === 'all' || (show === 'failed' ? failures(i) > 0 : show.startsWith('group:') ? inIt(i) : i.provider === show));
+  const inIt = i => partsOf(i).some(p => isIn(group || [], p));
+  const shown = items.filter(i => show === 'all' || (show === 'failed' ? failures(i) > 0 : show.startsWith('group:') ? inIt(i) : partsOf(i).some(p => p.provider === show)));
   return shown.sort((a, b) => !!b.pinned - !!a.pinned || (by ? by(b) - by(a) : 0));
 }
 const libView = { sort: 'name', show: 'all' };
@@ -59,7 +59,7 @@ function setView(name, value) {
 }
 // Only the services there are. One that was chosen and is gone since would show nothing.
 function drawViewChoices() {
-  const here = Object.keys(PROVIDER_BRANDS).filter(p => libItems.some(i => i.provider === p));
+  const here = Object.keys(PROVIDER_BRANDS).filter(p => libItems.some(i => partsOf(i).some(x => x.provider === p)));
   const choices = [['all', 'All playlists'], ['failed', 'With failures'], ...here.map(p => [p, PROVIDER_BRANDS[p].label]), ...groupChoices()];
   const select = $('lib-show');
   if (!choices.some(c => c[0] === libView.show)) libView.show = 'all';
@@ -71,6 +71,9 @@ function drawViewChoices() {
 }
 // ── Several playlists at once (#294) ────────────────────────────────────
 
+// A combined playlist is one row (#387), and its buttons are for all the playlists in it.
+function targetsOf(items) { return items.flatMap(partsOf).map(p => ({ provider: p.provider, key: p.key })); }
+function servicesFor(items) { return [...new Set(items.flatMap(i => i.providers || [i.provider]))]; }
 let picking = false;
 const picked = new Set();       // "provider/key"
 let shownItems = [];
@@ -107,14 +110,14 @@ $('pick-all').addEventListener('click', () => {
 });
 $('pick-run').addEventListener('click', () => launchOnce($('pick-run'), async () => {
   const items = pickedItems();
-  if (await launchJob(items.map(i => i.url).join('\n'), [...new Set(items.map(i => i.provider))])) setPicking(false);
+  if (await launchJob(items.map(i => i.url).join('\n'), servicesFor(items))) setPicking(false);
 }));
 $('pick-retry').addEventListener('click', () => launchOnce($('pick-retry'), async () => {
   if (await retryAndRun(pickedItems().filter(i => i.failed || i.unavailable))) setPicking(false);
 }));
 $('pick-reset').addEventListener('click', () => {
   const items = pickedItems();
-  resetProgress(items.map(i => ({ provider: i.provider, key: i.key })), items[0].name);
+  resetProgress(targetsOf(items), items[0].name);
 });
 
 function drawLibrary(root) {
@@ -122,7 +125,8 @@ function drawLibrary(root) {
   drawViewChoices();
   const q = $('lib-search').value.trim().toLowerCase();
   const items = libraryView(libItems, libView.sort, libView.show, groupOf(libView.show.replace(/^group:/, '')))
-    .filter(i => (i.name || '').toLowerCase().includes(q) || (i.folder || '').toLowerCase().includes(q));
+    .filter(i => (i.name || '').toLowerCase().includes(q) || (i.folder || '').toLowerCase().includes(q)
+      || partsOf(i).some(p => (p.name || '').toLowerCase().includes(q)));
   $('btn-reset-all').disabled = !libItems.some(i => i.key) || isBusy();
   shownItems = items;
   $('btn-pick').hidden = !picking && libItems.filter(canPick).length < 2;
@@ -173,7 +177,7 @@ function libraryRow(it) {
     row.appendChild(img);
   } else {
     const ph = mk('div', 'cover');
-    ph.appendChild(it.provider ? brandMark(it.provider, 20) : icon('disc'));
+    ph.appendChild(partsOf(it)[0].provider ? brandMark(partsOf(it)[0].provider, 20) : icon('disc'));
     row.appendChild(ph);
   }
 
@@ -196,9 +200,10 @@ function libraryRow(it) {
   }
   main.appendChild(head);
   const meta = mk('div', 'lib-meta');
-  if (it.provider) meta.appendChild(mk('span', '', PROVIDER_BRANDS[it.provider]?.label || it.provider));
+  const service = it.parts ? listJoin(servicesOf(it).map(p => PROVIDER_BRANDS[p].label)) : PROVIDER_BRANDS[it.provider]?.label || it.provider;
+  if (service) meta.appendChild(mk('span', '', it.parts ? `${plural(it.parts.length, 'playlist')} from ${service}` : service));
   if (it.gone_at) {
-    const gone = mk('span', 'left', `Gone at ${PROVIDER_BRANDS[it.provider]?.label || it.provider}, deleted or made private. Files kept, runs skip it`);
+    const gone = mk('span', 'left', `Gone at ${service}, deleted or made private. Files kept, runs skip it`);
     meta.appendChild(gone);
   }
   if (it.key) {
@@ -233,8 +238,8 @@ function libraryRow(it) {
     go.type = 'button';
     go.dataset.act = 'go';
     const at = ` at ${speedName(selectedSpeed())} speed`;
-    go.title = it.gone_at ? `See if the playlist is back at ${PROVIDER_BRANDS[it.provider]?.label || it.provider}` : it.left ? `Download the ${plural(it.left, 'track')} still to do${at}` : `Re-check the playlist and fetch anything added since${at}`;
-    go.addEventListener('click', () => launchOnce(go, () => launchJob(it.url, [it.provider])));
+    go.title = it.gone_at ? `See if the playlist is back at ${service}` : it.left ? `Download the ${plural(it.left, 'track')} still to do${at}` : `Re-check the playlist and fetch anything added since${at}`;
+    go.addEventListener('click', () => launchOnce(go, () => launchJob(it.url, servicesFor([it]))));
     actions.appendChild(go);
     if (!it.gone_at && (it.failed || it.unavailable)) {
       const retry = mk('button', 'btn btn-sm btn-ghost', 'Retry failed');
@@ -248,7 +253,7 @@ function libraryRow(it) {
       const reset = mk('button', 'btn btn-sm btn-ghost-danger', 'Reset');
       reset.type = 'button';
       reset.dataset.act = 'reset';
-      reset.addEventListener('click', () => resetProgress([{ provider: it.provider, key: it.key }], it.name));
+      reset.addEventListener('click', () => resetProgress(targetsOf([it]), it.name));
       actions.appendChild(reset);
     }
   }
@@ -265,7 +270,9 @@ async function pinPlaylist(it) {
   it.pinned = pinned;
   renderLibrary();
   announce(pinned ? `${it.name} is pinned: at the top, and first in a run` : `${it.name} is no longer pinned`);
-  try { await api('/api/library/pin', { method: 'PUT', body: { provider: it.provider, key: it.key, pinned } }); } catch (e) {
+  try {
+    for (const p of targetsOf([{ parts: partsOf(it).filter(p => p.url) }])) await api('/api/library/pin', { method: 'PUT', body: { ...p, pinned } });
+  } catch (e) {
     it.pinned = !pinned;
     renderLibrary();
     toast(e.message, 'bad');
@@ -274,17 +281,16 @@ async function pinPlaylist(it) {
 
 async function retryAndRun(items) {
   try {
-    const r = await api('/api/state/retry', { method: 'POST', body: { targets: items.map(i => ({ provider: i.provider, key: i.key })) } });
+    const r = await api('/api/state/retry', { method: 'POST', body: { targets: targetsOf(items) } });
     toast(`Retrying ${plural(r.tracks, 'track')}.`);
   } catch (e) { toast(e.message, 'bad'); return; }
-  const byProvider = [...new Set(items.map(i => i.provider))];
-  return launchJob(items.map(i => i.url).join('\n'), byProvider);
+  return launchJob(items.map(i => i.url).join('\n'), servicesFor(items));
 }
 
 // Reset keeps the files: each one is replaced only once its re-download has
 // completely finished, so a rate-limited run never leaves fewer files.
 async function resetProgress(targets, name) {
-  const items = libItems.filter(i => i.key && (targets ? targets.some(t => t.provider === i.provider && t.key === i.key) : !i.gone_at));
+  const items = libItems.filter(i => i.key && (targets ? partsOf(i).some(p => isIn(targets, p)) : !i.gone_at));
   const songs = items.reduce((s, i) => s + i.done, 0);
   // Two links to one playlist share its folder, so a folder's size can be more than this one's songs.
   const bytes = items.reduce((s, i) => s + (i.files ? i.size_bytes * Math.min(1, i.done / i.files) : 0), 0);
@@ -292,7 +298,7 @@ async function resetProgress(targets, name) {
     ? `The next run downloads ${songs.toLocaleString()} ${songs === 1 ? 'song' : 'songs'} (about ${fmtBytes(bytes)}) again and replaces the files you have. Each file stays until its replacement has fully downloaded.`
     : 'Nothing here is downloaded yet, so the next run only tries every song again.';
   const ok = await confirmDialog({
-    title: !targets ? 'Reset every playlist?' : targets.length > 1 ? `Reset ${plural(targets.length, 'playlist')}?` : `Reset “${name}”?`,
+    title: !targets ? 'Reset every playlist?' : items.length > 1 ? `Reset ${plural(items.length, 'playlist')}?` : `Reset “${name}”?`,
     body: cost,
     ok: 'Reset',
   });

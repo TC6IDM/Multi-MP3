@@ -34,6 +34,8 @@ class Row:
     found: bool = False             # and the playlist's own service didn't have it
     provider: str = ""              # and its key in the record: which song its buttons mean
     key: str = ""
+    playlist: str = ""              # the record's own key and folder, in a combination of several (#387)
+    folder: str = ""
     source: tuple[str, str] = ("", "")          # its title and artist there, whatever somebody typed (#295)
 
 
@@ -61,7 +63,7 @@ def rows(root: Path, files: Iterable[Path], records: list[PlaylistState]) -> lis
             st, t = tracks[row.path]
             row.title, row.artist = _said(t, *song_for(st.provider, t))
             row.source = _said(t, *source_song(st.provider, t))
-            row.provider, row.key = st.provider, t["key"]
+            row.provider, row.key, row.playlist, row.folder = st.provider, t["key"], st.key, st.folder
             row.video = _video(t.get("match"))
             # Every song of an Apple Music playlist comes from YouTube, so there it says nothing
             row.found = row.video is not None and st.provider != "applemusic" and not row.video["by_hand"]
@@ -88,18 +90,20 @@ def _video(match: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def _missing(records: list[PlaylistState], there: set[str]) -> list[Row]:
     """The songs on record without a file here."""
-    found: dict[tuple[str, str], Row] = {}          # each once, also in a playlist under two links
+    found: dict[tuple[str, str, str], Row] = {}     # each once, also in a playlist under two links
     for st in records:
         for t in st.ordered():
-            if t.get("file") in there:
+            if t.get("file") in there or (st.combined and t.get("double")):     # another playlist's is there for it
                 continue
             title = known(song_for(st.provider, t)[0]) or f"Track {t.get('index')}"
-            number = t.get("file_index") if st.provider == "spotify" else t.get("index")
+            number = (t.get("place") if st.combined else
+                      t.get("file_index") if st.provider == "spotify" else t.get("index"))
             status = str(t.get("status")) if t.get("status") in (FAILED, UNAVAILABLE, IGNORED) else PENDING
-            found.setdefault((st.provider, t["key"]), Row(
+            found.setdefault((st.provider, t["key"], st.folder), Row(
                 title, int(number) if number is not None else None, status=status,
                 artist=", ".join(str(a) for a in t.get("artists") or [] if a),
-                why=_why(st.provider, status, t), provider=st.provider, key=t["key"]))
+                why=_why(st.provider, status, t), provider=st.provider, key=t["key"],
+                playlist=st.key, folder=st.folder))
     return list(found.values())
 
 

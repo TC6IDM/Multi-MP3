@@ -97,7 +97,7 @@ On Mac and Linux, cron does it: `0 4 * * * cd /path/to/Multi-MP3 && .venv/bin/py
 
 | Tab | What it's for |
 |-----|---------------|
-| **Links** | Your playlists. Add by pasting a link, on any tab (it says first what is behind it, or why it isn't a playlist), rename with a label, switch one off without deleting it, take one off the list (**Undo**, or Ctrl+Z, puts the line back where it was), move one by its handle (drag it, use the arrow keys, or press it for buttons; comments in `links.txt` stay where they are), and see at a glance which are up to date (`Up to date · 182`, `14 of 182 to do`, `New`). Pick providers and a **Speed**, then **Download**. **Groups** (such as *Gym* or *Study*) show some playlists by themselves, and **Download** then takes only the ones in that group that are on; a playlist can be in several. *Spotify Liked Songs* brings those in [from a file](#spotifys-liked-songs). *Edit links.txt as text* is there for bulk changes. |
+| **Links** | Your playlists. Add by pasting a link, on any tab (it says first what is behind it, or why it isn't a playlist), rename with a label, switch one off without deleting it, take one off the list (**Undo**, or Ctrl+Z, puts the line back where it was), move one by its handle (drag it, use the arrow keys, or press it for buttons; comments in `links.txt` stay where they are), and see at a glance which are up to date (`Up to date · 182`, `14 of 182 to do`, `New`). Pick providers and a **Speed**, then **Download**. **Groups** (such as *Gym* or *Study*) show some playlists by themselves, and **Download** then takes only the ones in that group that are on; a playlist can be in several. **Combine** makes [one playlist of several](#several-playlists-as-one). *Spotify Liked Songs* brings those in [from a file](#spotifys-liked-songs). *Edit links.txt as text* is there for bulk changes. |
 | **Live** | The run in progress: one section per provider with its download rate or rate-limit countdown and, once five songs are through, about how long is left (from how fast this run really goes), one row per playlist, and every track's state (downloaded, downloading, to do, failed with the reason, unavailable). **Refreshing the page mid-run rebuilds all of it**, and other tabs or devices can watch the same run. The browser's own tab shows how far it is (`42% · Multi-MP3`, with a ring for an icon), and how it ended until you look. |
 | **Library** | Every playlist with its cover, progress, size and failures. **Resume**, **Retry failed**, **Reset**, search, sort (name, size, last change, failures), show one service, one group or only those with failures, **pin** the ones that matter most (they stay at the top, and go first among their service's playlists in every run), **Save as spreadsheet** (every song with its artist, playlist, service, status and link, as a CSV for Excel or Numbers), and **Failed tracks**: everything that couldn't be downloaded, why, and YouTube/SoundCloud search links to find it by hand. Click a playlist to play it in the browser. |
 | **History** | Past runs: result, tracks done/failed/left, speed, and how long they took. Open one to see, for each playlist, which songs were new, came from YouTube, failed, or left the playlist, with a **Retry failed** of its own. |
@@ -168,6 +168,10 @@ The key can only do these two things. The page keeps a fingerprint of it, never 
 | `GET` | `/api/groups` | The groups of playlists |
 | `PUT` | `/api/groups` | Make a group, or change the one called `was`: `{"name": …, "was": …, "playlists": [{"provider": …, "key": …}]}` |
 | `DELETE` | `/api/groups` | Delete the group called `?name=…`; its playlists stay |
+| `GET` | `/api/combined` | The combined playlists, each with its playlists and counts |
+| `POST` | `/api/combined/look` | How many songs these would be as one, and how many are in more than one: `{"playlists": [{"provider": …, "key": …}]}` |
+| `PUT` | `/api/combined` | Combine playlists, or change the combination called `was`: `{"name": …, "was": …, "playlists": [{"provider": …, "key": …}]}`. Not during a run |
+| `DELETE` | `/api/combined` | Take the one called `?name=…` apart; no song is deleted |
 | `PUT` | `/api/library/pin` | Pin a playlist, or unpin it: `{"provider": …, "key": …, "pinned": true}` |
 | `GET` | `/api/library.csv` | Every song on record, as a spreadsheet |
 | `GET` | `/api/listen` | Every playlist with the songs that are there, to play |
@@ -286,6 +290,17 @@ It can't see what you like later. Choose a newer file for that: new songs go at 
 ### Playlists that are gone
 
 When a playlist was deleted or made private, the run says so once and later runs skip it. Its files stay where they are, and the Library shows *Gone at YouTube, deleted or made private. Files kept, runs skip it*. **Check again** there (or a run with only that playlist) looks whether it's back.
+
+### Several playlists as one
+
+**Combine**, on the Links tab, makes one playlist of several, also of different services: one folder, one numbering
+and one `.m3u8`, in the order you tick them. Files that are there already only move, so nothing is downloaded again.
+New songs join the part they belong to, and a song that is in two of them is kept once (the other file waits in
+`.doubles/`). Links, the Library and Listen show it as one; its page has a heading for each playlist.
+
+Open its row on Links to **Change** it (the name, the order, which playlists) or to **Take apart**: each playlist then
+gets its own folder and numbers back, and no song is deleted. Neither works during a run. *Send to iPhone* doesn't
+send a combined playlist yet.
 
 ### Songs removed from a playlist
 
@@ -478,6 +493,7 @@ Every playlist has a record at `downloads/.state/<provider>/<playlist>.json` lis
 │   ├── liked.py                  # Spotify's Liked Songs, from a file
 │   ├── link_kinds.py             # A channel, an artist, Liked Songs: links that aren't a playlist
 │   ├── combined.py               # Which playlists are combined into one
+│   ├── combined_page.py          # What the pages show of them
 │   ├── combining.py              # Their songs in one folder, with one numbering and one .m3u8
 │   ├── groups.py                 # Groups of playlists, to show or download by themselves
 │   ├── pins.py                   # Pinned playlists: on top, and first in a run

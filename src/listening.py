@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from src import pins, playlist_page
+from src import combined_page, pins, playlist_page
 from src.layout import REMOVED_DIR
 from src.state import PlaylistState, StateStore
 
@@ -21,6 +21,11 @@ def playlists(root: Path) -> list[dict[str, Any]]:
     records: dict[str, list[PlaylistState]] = {}
     for st in StateStore(root).all():
         records.setdefault(st.folder.casefold(), []).append(st)
+    combined = {c["folder"].casefold(): c for c in combined_page.all_of_them(root)}         # one playlist here (#387)
+    for folder, c in combined.items():
+        known = {(st.provider, st.key): st for of_it in records.values() for st in of_it}
+        wanted = [(p["provider"], p["key"]) for p in c["playlists"]]
+        records[folder] = [known[one] for one in wanted if one in known]
     at_the_top = pins.pinned(root)
     found = []
     for folder in os.listdir(root):
@@ -35,6 +40,9 @@ def playlists(root: Path) -> list[dict[str, Any]]:
                  for row in playlist_page.rows(root, files, of_it) if row.path]
         if songs:
             name = of_it[0].summary()["name"] if of_it else ""
+            if folder.casefold() in combined:
+                name = combined[folder.casefold()]["name"]
             found.append({"name": name or folder, "folder": folder, "songs": songs,
+                          "covers": [folder, *(st.folder for st in of_it if st.folder != folder)],
                           "pinned": any((st.provider, st.key) in at_the_top for st in of_it)})
     return sorted(found, key=lambda p: (not p["pinned"], p["name"].casefold()))

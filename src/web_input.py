@@ -97,6 +97,18 @@ class Group(BaseModel):
     playlists: list[Target] = Field(max_length=MAX_ENTRIES)
 
 
+class Combination(BaseModel):
+    """Playlists that become one, in this order (#387). `was`: the name it had, for one that is there already."""
+    name: str = Field(max_length=100)
+    was: str | None = Field(None, max_length=MAX_LINE)
+    playlists: list[Target] = Field(max_length=MAX_ENTRIES)
+
+
+class Together(BaseModel):
+    """Playlists to count before they are combined."""
+    playlists: list[Target] = Field(max_length=MAX_ENTRIES)
+
+
 class Targets(BaseModel):
     """Which playlists. None at all means every one, so a misspelled name mustn't pass for that."""
     model_config = ConfigDict(extra="forbid")

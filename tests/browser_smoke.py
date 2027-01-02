@@ -870,6 +870,61 @@ def group_of_playlists(page: Page, base: str, problems: Problems, view: str) -> 
         problems.add("a deleted group can still be chosen")
 
 
+def playlists_as_one(page: Page, base: str, problems: Problems, view: str) -> None:
+    """Three playlists become one row, move and switch as one, have a page together, and are taken apart (#387)."""
+    problems.where = f"{view}, combined playlists"
+    visit(page, f"{base}/#links", TABS["links"], problems)
+    before = page.request.get(f"{base}/api/links").json()
+    rows = page.locator(".link-row:visible")
+    first, button = rows.count(), page.locator("#btn-start-label").inner_text()
+    dialog = page.get_by_role("dialog", name="Combine playlists")
+    page.get_by_role("button", name="Combine", exact=True).press("Enter")
+    dialog.wait_for()
+    problems.on_purpose = "409"
+    page.keyboard.press("Enter")        # it opens at the name
+    dialog.get_by_text("Give it a name.").wait_for()
+    problems.on_purpose = ""
+    names = ["Lo-fi Study Mix", "Café Électrique", "GYM ROTATION"]
+    for name in names:
+        dialog.get_by_role("checkbox", name=re.compile(re.escape(name))).press("Space")
+    if (order := dialog.locator(".combine-nr:not(:empty)").all_inner_texts()) != ["2", "1", "3"]:
+        problems.add(f"ticked as 1, 2 and 3, the rows say {order}")
+    dialog.get_by_label("Name", exact=True).fill("Night Mix")
+    fits(page, problems)
+    big_enough(page, "#combine input[type=text], #combine .btn, #combine label:has(input)", 44, problems)
+    dialog.get_by_role("button", name="Combine 3 playlists").click()
+    dialog.wait_for(state="hidden")
+    if rows.count() != first - 2 or page.locator("#btn-start-label").inner_text() == button:
+        problems.add(f"three of {first} rows became one, and there are {rows.count()}")
+    page.get_by_role("button", name="Move “Night Mix”").press("Home")
+    page.wait_for_timeout(600)          # saved by then
+    links = [e["label"] for e in page.request.get(f"{base}/api/links").json()["entries"]]
+    if sorted(links[:3]) != sorted(names):
+        problems.add(f"moved to the top, links.txt begins with {links[:3]}")
+    page.get_by_role("button", name="Playlists in “Night Mix”").press("Enter")
+    fits(page, problems)
+    big_enough(page, ".link-inside .btn, .link-open", 44, problems)
+    visit(page, f"{base}/#library", TABS["library"], problems)
+    page.get_by_role("link", name="Night Mix").click()
+    page.locator(".song-from").first.wait_for()
+    if (heads := page.locator(".song-from h2").all_text_contents()) != [
+            "Lo-fi Study Mix, from YouTube", "Café Électrique, from Spotify", "GYM ROTATION, from SoundCloud"]:
+        problems.add(f"the headings on its page are {heads}")
+    if page.locator(".song-from .brand-svg").count() != 3:
+        problems.add("a heading has no logo")
+    fits(page, problems)
+    page.get_by_role("link", name="Combined from 3").click()
+    page.get_by_role("button", name="Take apart: Night Mix").click()
+    page.get_by_role("dialog", name="Take “Night Mix” apart?").get_by_role("button", name="Take apart").click()
+    page.locator(".link-row.combined").wait_for(state="detached")
+    while page.request.post(f"{base}/api/state/reset", data={"targets": []}).status == 409:
+        page.wait_for_timeout(500)      # the demo's songs are no songs, so their tags take a while
+    now = page.request.get(f"{base}/api/links").json()
+    page.request.put(f"{base}/api/links", data={"version": now["version"], "text": before["text"]})
+    page.reload()
+    page.locator(".link-row").first.wait_for()
+
+
 def several_at_once(page: Page, base: str, problems: Problems, view: str) -> None:
     """Playlists are chosen with the keyboard, and one run is asked for all of them (#294)."""
     problems.where = f"{view}, several playlists"
@@ -1417,6 +1472,7 @@ def look_around(page: Page, base: str, problems: Problems, view: str) -> None:
 
     sort_and_filter(page, base, problems, view)
     group_of_playlists(page, base, problems, view)
+    playlists_as_one(page, base, problems, view)
     several_at_once(page, base, problems, view)
 
     problems.where = f"{view}, the failed tracks"

@@ -1,0 +1,6 @@
+{# The headings of a combined playlist's page: each of its playlists, above its songs (#387) #}
+{% macro heading(parts) -%}
+{% for part in parts -%}
+<li class="song-from" data-provider="{{ part.provider }}"><h2>{{ part.name }}<span class="sr-only">, from {{ part.service }}</span></h2><span class="muted">{{ part.count }}</span></li>
+{%- endfor %}
+{%- endmacro %}

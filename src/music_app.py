@@ -21,10 +21,12 @@ import subprocess
 import sys
 import threading
 from collections import Counter
+from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
+from src import combined_page
 from src.layout import web_file
 from src.maintenance import in_docker
 from src.naming import plan_for, title_counts
@@ -37,6 +39,7 @@ _AT_ONCE = 20           # songs in one go: what is in is noted after each
 _GONE = "gone"
 _SURE = "sure"          # "given" has only songs that really went in
 _logger = logging.getLogger("multi-mp3")
+_Ours = dict[str, tuple[Path, dict[str, str]]]          # a playlist's songs in order: the file, and its tags
 
 # Names come in as arguments, never as part of the script. The lists come back as blocks
 # with a form feed between them, one line for each song.
@@ -204,10 +207,10 @@ class MusicApp:
             songs = lists = 0
             try:
                 kept = self._read(output_dir)
-                for st in StateStore(output_dir).all():
+                for which, name, ours in _lists(StateStore(output_dir), kept["playlists"]):
                     if self._stop.is_set():
                         return
-                    added = self._playlist(output_dir, kept, st)
+                    added = self._playlist(output_dir, kept, which, name, ours)
                     songs, lists = songs + added, lists + bool(added)
                 self.said = f"{songs} new song{'s' * (songs != 1)} went into {lists} playlist{'s' * (lists != 1)}." \
                     if songs else "Music has every song."
@@ -219,19 +222,12 @@ class MusicApp:
             finally:
                 self.running = False
 
-    def _playlist(self, output_dir: Path, kept: dict[str, Any], st: PlaylistState) -> int:
-        titles = title_counts(st)
-        ours: dict[str, tuple[Path, dict[str, str]]] = {}
-        for t in st.ordered():
-            path = st.file_path(t) if t.get("status") == DONE else None
-            if path is not None and path.is_file():
-                ours[t["key"]] = (path, plan_for(st, t, titles=titles).tags)
-        known = kept["playlists"].setdefault(f"{st.provider}:{st.key}", {"id": "", "given": []})
+    def _playlist(self, output_dir: Path, kept: dict[str, Any], which: str, name: str, ours: _Ours) -> int:
+        known = kept["playlists"].setdefault(which, {"id": "", "given": []})
         given = set(known["given"])
         as_it_was = known.get(_SURE) and set(ours) <= given and known.get("sorted") == _order(ours)
         if known.get(_GONE) or not ours or (known["id"] and as_it_was):
             return 0
-        name = " ".join(str(st.data.get("name") or Path(st.folder).name).split())
         playlist = _tell("open", known["id"], name)
         if playlist == _GONE:
             known[_GONE] = True
@@ -275,7 +271,7 @@ class MusicApp:
         return added
 
     @staticmethod
-    def _sort(playlist: str, ours: dict[str, tuple[Path, dict[str, str]]]) -> None:
+    def _sort(playlist: str, ours: _Ours) -> None:
         """A new song at the top moves all the others down, and Music has the numbers they came with."""
         want: dict[tuple[str, str], str] = {}
         twice = Counter(_song(tags.get("TIT2", ""), tags.get("TPE1", "")) for _, tags in ours.values())
@@ -289,6 +285,35 @@ class MusicApp:
             _tell("sort", playlist, *wrong[i:i + 200])
 
 
-def _order(ours: dict[str, tuple[Path, dict[str, str]]]) -> str:
+def _lists(store: StateStore, kept: dict[str, Any]) -> Iterator[tuple[str, str, _Ours]]:
+    """Every playlist with what it is noted under, its name there and its songs. Combined ones are
+    one here too (#387), in place of the playlists they are made of."""
+    def songs(st: PlaylistState) -> Iterator[tuple[dict[str, Any], Path, dict[str, str]]]:
+        titles = title_counts(st)
+        for t in st.ordered():
+            path = st.file_path(t) if t.get("status") == DONE else None
+            if path is not None and path.is_file():
+                yield t, path, plan_for(st, t, titles=titles).tags
+
+    combined = combined_page.all_of_them(store.root)
+    now = {f"combined:{c['folder']}" for c in combined}
+    for c in combined:
+        its = [(t["place"], f"{st.provider}:{st.key}:{t['key']}", path, tags)
+               for st in combined_page.records(store, c) for t, path, tags in songs(st) if t.get("place")]
+        ours = {key: (path, tags) for _, key, path, tags in sorted(its, key=lambda s: s[0])}
+        which = f"combined:{c['folder']}"
+        if which not in kept:       # another name is another folder. It goes on with the playlist it has in Music
+            if old := next((k for k, v in kept.items() if k.startswith("combined:") and k not in now
+                            and set(v["given"]) & set(ours)), None):
+                kept[which] = kept.pop(old)
+        yield which, " ".join(c["name"].split()), ours
+    parts = {(p["provider"], p["key"]) for c in combined for p in c["playlists"]}
+    for st in store.all():
+        if (st.provider, st.key) not in parts:
+            name = " ".join(str(st.data.get("name") or Path(st.folder).name).split())
+            yield f"{st.provider}:{st.key}", name, {t["key"]: (path, tags) for t, path, tags in songs(st)}
+
+
+def _order(ours: _Ours) -> str:
     """Changes when a song gets another number or name."""
     return hashlib.sha1("\n".join(tags.get("TSOT", "") for _, tags in ours.values()).encode()).hexdigest()[:12]

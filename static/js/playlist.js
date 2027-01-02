@@ -96,12 +96,19 @@ document.getElementById('songs')?.addEventListener('click', async e => {
   facts.querySelectorAll('.read').forEach(old => old.remove());
   facts.prepend(said);
 });
+for (const from of document.querySelectorAll('.song-from')) from.prepend(brandMark(from.dataset.provider, 16));
 // "9 failed" is a link to #missing, so it can be opened from elsewhere too.
 function show(what) {
   const filters = Array.from(document.querySelectorAll('#filters button'));
   if (!filters.some(b => b.dataset.show === what)) return;
   for (const b of filters) b.setAttribute('aria-pressed', String(b.dataset.show === what));
   for (const row of document.querySelectorAll('.song')) row.hidden = Boolean(what) && !(what in row.dataset);
+  // A combined playlist's headings: one with none of these songs goes too (#387)
+  for (const from of document.querySelectorAll('.song-from')) {
+    let row = from.nextElementSibling;
+    while (row?.matches('.song[hidden]')) row = row.nextElementSibling;
+    from.hidden = Boolean(what) && !row?.matches('.song');
+  }
 }
 document.getElementById('filters')?.addEventListener('click', e => {
   const b = e.target.closest('button');
@@ -126,7 +133,7 @@ const saved = name => { try { return localStorage.getItem('mm3-' + name) || unde
 async function run() {
   resume.disabled = true;
   try {
-    const job = await post('/api/jobs', { links: resume.dataset.url, providers: [resume.dataset.provider],
+    const job = await post('/api/jobs', { links: resume.dataset.url, providers: resume.dataset.provider.split(','),
       speed: saved('speed'), format: saved('format'), quality: saved('quality') });
     if (job.status === 'running') { location.href = '/#live'; return; }
     toast(`Queued: it starts after the current run (#${job.position} in line).`, '');
@@ -148,16 +155,16 @@ function pageAgain() {
 // The server draws the page again and only what changed is put in its place: a reload
 // would stop the song that is playing.
 async function redraw(row) {
-  const { provider, key } = row.dataset;
+  const { provider, key, folder } = row.dataset;
   const now = await pageAgain();
   const next = row.nextElementSibling;
-  const same = Array.from(now.querySelectorAll('.song[data-key]')).find(s => s.dataset.provider === provider && s.dataset.key === key);
+  const same = Array.from(now.querySelectorAll('.song[data-key]')).find(s => s.dataset.provider === provider && s.dataset.key === key && s.dataset.folder === folder);
   if (same) { row.replaceWith(same); relist(row, same); }
   for (const id of ['meta', 'filters']) document.getElementById(id).replaceChildren(...now.getElementById(id).childNodes);
   document.getElementById('filters').hidden = now.getElementById('filters').hidden;
   if (resume) resume.lastChild.textContent = now.getElementById('resume').lastChild.textContent;
   show(location.hash.slice(1));
-  const stay = same && !same.hidden ? same : [next, ...document.querySelectorAll('.song')].find(s => s && !s.hidden);
+  const stay = same && !same.hidden ? same : [next, ...document.querySelectorAll('.song')].find(s => s?.matches('.song:not([hidden])'));
   stay?.querySelector('.song-open')?.focus();
 }
 
@@ -178,13 +185,13 @@ document.getElementById('songs')?.addEventListener('click', e => {
 document.getElementById('songs')?.addEventListener('submit', async e => {
   e.preventDefault();
   if (e.target.matches('.rename')) { rename(e.target); return; }
-  const form = e.target, row = form.closest('.song'), { provider, key } = row.dataset, title = titleOf(row);
+  const form = e.target, row = form.closest('.song'), { provider, key, folder } = row.dataset, title = titleOf(row);
   const field = form.querySelector('input'), button = form.querySelector('button');
   button.disabled = field.readOnly = true;
   button.textContent = 'Downloading…';
   form.querySelector('.bad')?.remove();
   try {
-    await post('/api/state/song/link', { folder: document.getElementById('songs').dataset.folder, provider, key, url: field.value, format: saved('format'), quality: saved('quality') });
+    await post('/api/state/song/link', { folder, provider, key, url: field.value, format: saved('format'), quality: saved('quality') });
     await redraw(row);
     toast(`“${title}” is downloaded from that link. A reset gets it from there again.`, '');
   } catch (err) {
@@ -208,12 +215,12 @@ document.getElementById('songs')?.addEventListener('click', e => {
   form.elements.title.select();
 });
 async function rename(form) {
-  const row = form.closest('.song'), { provider, key } = row.dataset, button = form.querySelector('button');
+  const row = form.closest('.song'), { provider, key, folder } = row.dataset, button = form.querySelector('button');
   button.disabled = true;
   button.textContent = 'Saving…';
   form.querySelector('.bad')?.remove();
   try {
-    await post('/api/state/song/name', { folder: document.getElementById('songs').dataset.folder, provider, key,
+    await post('/api/state/song/name', { folder, provider, key,
       title: form.elements.title.value, artist: form.elements.artist.value });
     await redraw(row);
     toast('Saved. Later runs keep it.', '');
@@ -242,7 +249,7 @@ document.getElementById('songs')?.addEventListener('click', async e => {
   button.lastChild.textContent = 'Looking for it…';
   more.querySelector(':scope > .bad')?.remove();
   try {
-    await post('/api/state/song/again', { folder: document.getElementById('songs').dataset.folder,
+    await post('/api/state/song/again', { folder: row.dataset.folder,
       provider: row.dataset.provider, key: row.dataset.key, format: saved('format'), quality: saved('quality') });
     await redraw(row);
     toast(`“${title}” is downloaded.`, '');
@@ -258,10 +265,10 @@ document.getElementById('songs')?.addEventListener('click', async e => {
 document.getElementById('songs')?.addEventListener('click', async e => {
   const button = e.target.closest('[data-do]');
   if (!button) return;
-  const row = button.closest('.song'), { provider, key } = row.dataset, title = titleOf(row);
+  const row = button.closest('.song'), { provider, key, folder } = row.dataset, title = titleOf(row);
   button.disabled = true;
   try {
-    await post('/api/state/song', { folder: document.getElementById('songs').dataset.folder, provider, key, do: button.dataset.do });
+    await post('/api/state/song', { folder, provider, key, do: button.dataset.do });
     await redraw(row);
     toast(button.dataset.do === 'ignore' ? `“${title}” is ignored: runs leave it out, and it no longer counts.`
       : `“${title}” is back: the next run looks for it.`, '');
